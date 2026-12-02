@@ -952,6 +952,23 @@
                     @endif
                 @endif
 
+                @if ($canManageEvent)
+                    <a href="#gate-scanner-links" class="elive-action-button" x-on:click.prevent="const section = document.getElementById('gate-scanner-links'); section.querySelector('details').open = true; section.scrollIntoView({block: 'nearest'})">
+                        @svg('heroicon-o-link')
+                        Scanner Links
+                    </a>
+                @endif
+            </div>
+        </section>
+
+        @if ($canManageEvent)
+            <section id="gate-scanner-links" class="elive-card elive-quick-wrap">
+                <details>
+                    <summary class="cursor-pointer font-semibold text-gray-900 dark:text-white">Gate Scanner Links</summary>
+                    <div class="mt-3 space-y-3">
+                        <div class="space-y-2">
+                            <h3 class="font-semibold text-sm">General shared link</h3>
+                            <p class="text-sm text-gray-600 dark:text-gray-300">One no-login link for this event. Scans are not individually attributed.</p>
                 @if ($canManageEvent && $event->gateShareUrl())
                     <div
                         x-data="{
@@ -984,9 +1001,9 @@
                             type="button"
                             class="elive-action-button"
                             wire:click="disableGateShare"
-                            wire:confirm="Disable this scanner link? Staff using it will lose access."
+                            wire:confirm="Disable the general scanner link? Individual officer links remain active."
                         >
-                            Disable Scanner Link
+                            Disable General Link
                         </button>
                     </div>
                 @elseif ($canManageEvent)
@@ -998,16 +1015,14 @@
                         wire:target="enableGateShare"
                     >
                         @svg('heroicon-o-link')
-                        Create Staff Scanner Link
+                        Create General Scanner Link
                     </button>
                 @endif
-            </div>
-        </section>
 
-        @if ($canManageEvent)
-            <section class="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900 space-y-3">
+                        </div>
+            <div class="space-y-3 border-t border-gray-200 pt-3 dark:border-gray-700">
                 <h2 class="font-semibold text-gray-900 dark:text-white">Individual scanner links</h2>
-                <p class="text-sm text-gray-600 dark:text-gray-300">Create a separate no-login link for each officer. Each link identifies its assigned officer and can be revoked independently.</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300">Assign a private link to each officer for individual scan history.</p>
                 <form wire:submit="createGateOfficerLink" class="flex flex-wrap items-end gap-2">
                     <div>
                         <label for="gateOfficerName" class="block text-sm">Officer name</label>
@@ -1028,14 +1043,20 @@
                             <p class="text-xs text-gray-500">{{ $officer->revoked_at ? 'Revoked' : 'Active' }}</p>
                         </div>
                         @unless($officer->revoked_at)
-                            <div x-data="{ url: @js($officer->scannerUrl()), copied: false }" class="flex flex-wrap gap-2">
-                                <button type="button" class="elive-action-button" x-on:click="try { await navigator.clipboard.writeText(url); copied = true } catch (e) { window.prompt('Copy scanner link:', url) }" x-text="copied ? 'Copied' : 'Copy Link'"></button>
+                            <div x-data="{ url: @js($officer->scannerUrl()), copied: false, async copyLink() { try { await navigator.clipboard.writeText(this.url); this.copied = true } catch (e) { window.prompt('Copy scanner link:', this.url) } }, shareLink() { window.open('https://wa.me/?text=' + encodeURIComponent('eLive Card Gate Scanner - ' + @js($event->title) + '\n' + this.url), '_blank', 'noopener,noreferrer') } }" class="flex flex-wrap gap-2">
+                                <button type="button" class="elive-action-button" x-on:click="copyLink()" x-text="copied ? 'Copied' : 'Copy Link'"></button>
+                                <button type="button" class="elive-action-button elive-action-success" x-on:click="shareLink()">Share</button>
                                 <a href="{{ $officer->scannerUrl() }}" target="_blank" rel="noopener noreferrer" class="elive-action-button">Open</a>
                                 <button type="button" class="elive-action-button" wire:click="revokeGateOfficerLink({{ $officer->id }})" wire:confirm="Revoke this officer link?">Revoke</button>
                             </div>
                         @endunless
                     </div>
                 @endforeach
+            </div>
+
+
+                    </div>
+                </details>
             </section>
         @endif
 
