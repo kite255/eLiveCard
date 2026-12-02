@@ -1004,6 +1004,41 @@
             </div>
         </section>
 
+        @if ($canManageEvent)
+            <section class="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900 space-y-3">
+                <h2 class="font-semibold text-gray-900 dark:text-white">Individual scanner links</h2>
+                <p class="text-sm text-gray-600 dark:text-gray-300">Create a separate no-login link for each officer. Each link identifies its assigned officer and can be revoked independently.</p>
+                <form wire:submit="createGateOfficerLink" class="flex flex-wrap items-end gap-2">
+                    <div>
+                        <label for="gateOfficerName" class="block text-sm">Officer name</label>
+                        <input id="gateOfficerName" wire:model="gateOfficerName" required maxlength="100" class="rounded-lg border-gray-300 dark:bg-gray-800 dark:border-gray-600" />
+                        @error('gateOfficerName') <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label for="gateOfficerEntrance" class="block text-sm">Entrance (optional)</label>
+                        <input id="gateOfficerEntrance" wire:model="gateOfficerEntrance" maxlength="100" class="rounded-lg border-gray-300 dark:bg-gray-800 dark:border-gray-600" />
+                        @error('gateOfficerEntrance') <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
+                    </div>
+                    <button type="submit" wire:loading.attr="disabled" class="elive-action-button">Create Officer Link</button>
+                </form>
+                @foreach (\App\Models\GateOfficerLink::query()->where('event_id', $event->getKey())->latest('id')->get() as $officer)
+                    <div wire:key="gate-officer-{{ $officer->id }}" class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 py-2 dark:border-gray-700">
+                        <div>
+                            <p class="font-medium">{{ $officer->name }} @if($officer->gate_name) · {{ $officer->gate_name }} @endif</p>
+                            <p class="text-xs text-gray-500">{{ $officer->revoked_at ? 'Revoked' : 'Active' }}</p>
+                        </div>
+                        @unless($officer->revoked_at)
+                            <div x-data="{ url: @js($officer->scannerUrl()), copied: false }" class="flex flex-wrap gap-2">
+                                <button type="button" class="elive-action-button" x-on:click="try { await navigator.clipboard.writeText(url); copied = true } catch (e) { window.prompt('Copy scanner link:', url) }" x-text="copied ? 'Copied' : 'Copy Link'"></button>
+                                <a href="{{ $officer->scannerUrl() }}" target="_blank" rel="noopener noreferrer" class="elive-action-button">Open</a>
+                                <button type="button" class="elive-action-button" wire:click="revokeGateOfficerLink({{ $officer->id }})" wire:confirm="Revoke this officer link?">Revoke</button>
+                            </div>
+                        @endunless
+                    </div>
+                @endforeach
+            </section>
+        @endif
+
         <section class="elive-stats-grid {{ $isCheckInOfficer ? 'elive-officer-stats' : '' }}">
             @foreach (($isCheckInOfficer ? $officerStats : $stats) as $stat)
                 <article class="elive-card elive-stat">
