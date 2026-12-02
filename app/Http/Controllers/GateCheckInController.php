@@ -36,6 +36,7 @@ class GateCheckInController extends Controller
             'recentCheckIns' => $recentCheckIns,
             'guestTotals' => $this->guestTotals($event),
             'usingSharedLink' => request()->routeIs('gate.share.*'),
+            'gateOfficerLink' => request()->attributes->get('gate_officer_link'),
         ]);
     }
 
@@ -133,6 +134,9 @@ class GateCheckInController extends Controller
             ->with('invitee.cardType')
             ->where('event_id', $event->id)
             ->where('status', CheckIn::STATUS_SUCCESS);
+        if ($officer = $request->attributes->get('gate_officer_link')) {
+            $query->where('gate_officer_link_id', $officer->id);
+        }
 
         if ($search !== '') {
             $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
@@ -329,6 +333,7 @@ class GateCheckInController extends Controller
                 method: CheckIn::METHOD_QR, expectedEventId: (int) $event->id,
                 expectedCheckedInCount: 0, expectedQrHash: hash('sha256', $searchValue), singleOnly: true,
                 requestKey: $requestKey,
+                gateOfficerLinkId: $request->attributes->get('gate_officer_link')?->id,
             );
             if ($requestKey && (! empty($result['replayed']) || ! ($result['success'] ?? false))
                 && ($replay = $this->admissionReplay($event, $invitee, $requestKey, 1))) {
@@ -489,6 +494,7 @@ class GateCheckInController extends Controller
             expectedEventId: (int) $event->id,
             expectedCheckedInCount: $validated['expected_checked_in_count'] ?? null,
             requestKey: $requestKey,
+                gateOfficerLinkId: $request->attributes->get('gate_officer_link')?->id,
         );
 
         if ($requestKey && (! empty($result['replayed']) || ! ($result['success'] ?? false))
@@ -556,7 +562,7 @@ class GateCheckInController extends Controller
             return null; // Existing clients remain compatible.
         }
         return hash('sha256', implode('|', [
-            $event->id, $invitee->id, $request->user()?->id ?? 'shared',
+            $event->id, $invitee->id, $request->attributes->get('gate_officer_link') ? 'officer:'.$request->attributes->get('gate_officer_link')->id : ($request->user()?->id ?? 'shared'),
             hash('sha256', $request->session()->token()), strtolower($requestId),
         ]));
     }
@@ -594,6 +600,7 @@ class GateCheckInController extends Controller
             'event' => $event->id, 'record' => $recordId,
             'session' => hash('sha256', $request->session()->token()),
             'user' => $request->user()?->id,
+            'officer' => $request->attributes->get('gate_officer_link')?->id,
             'expires' => now()->addSeconds(30)->timestamp,
         ], JSON_THROW_ON_ERROR));
     }
@@ -612,9 +619,10 @@ class GateCheckInController extends Controller
         }
         abort_unless((int) ($token['event'] ?? 0) === (int) $event->id
             && ($token['user'] ?? null) === $request->user()?->id
+            && ($token['officer'] ?? null) === $request->attributes->get('gate_officer_link')?->id
             && hash_equals(hash('sha256', $request->session()->token()), (string) ($token['session'] ?? ''))
             && (int) ($token['expires'] ?? 0) >= now()->timestamp, 403);
-        $result = $service->correctLatestAdmission((int) $event->id, (int) $token['record'], (int) $validated['guest_count'], $request->user());
+        $result = $service->correctLatestAdmission((int) $event->id, (int) $token['record'], (int) $validated['guest_count'], $request->user(), $request->attributes->get('gate_officer_link')?->id);
         return response()->json([
             'status' => $result['success'] ? 'success' : 'error',
             'message' => $result['message'],
