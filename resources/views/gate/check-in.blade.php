@@ -2026,6 +2026,50 @@
 
     // Retry the exact same serialized admission payload, never a new admission.
     let unresolvedAdmission = null;
+    const recoveryKey = 'elive.gate.pending.v1.' + @json($event->getKey());
+    const recoverySession = @json(hash('sha256', csrf_token().'|'.(auth()->id() ?? 'shared').'|'.$scannerRoute));
+    let recoveryBlocked = false;
+
+    function persistGateAdmission(kind, payload) {
+        // Write before sending, so a reload during an in-flight request is recoverable.
+        const record = {kind, payload, session: recoverySession};
+        sessionStorage.setItem(recoveryKey, JSON.stringify(record));
+    }
+
+    function clearGateAdmission() {
+        sessionStorage.removeItem(recoveryKey);
+        unresolvedAdmission = null;
+    }
+
+    function blockGateRecovery(message) {
+        recoveryBlocked = true;
+        unresolvedAdmission = {blocked:true};
+        showResult('warning', 'Attendance Verification Required', message);
+        stopScanner();
+    }
+
+    function restoreGateAdmission() {
+        try {
+            const raw = sessionStorage.getItem(recoveryKey);
+            if (!raw) return false;
+            const record = JSON.parse(raw);
+            if (record.session !== recoverySession || !['verify','confirm'].includes(record.kind)
+                || !record.payload?.request_id) {
+                blockGateRecovery('The previous admission belongs to a different session or is invalid. Ask the event manager to verify attendance before using a new scanner tab.');
+                return true;
+            }
+            const payload = record.payload;
+            unresolvedAdmission = payload;
+            showUnresolvedAdmission(() => record.kind === 'verify'
+                ? verifyValue(payload.scanned_value, 'scanner', null, payload)
+                : confirmCheckIn(null, payload));
+            return true;
+        } catch (_) {
+            blockGateRecovery('Browser recovery storage is unavailable. Verify attendance with the event manager before continuing.');
+            return true;
+        }
+    }
+
     function newGateRequestId() {
         return crypto.randomUUID();
     }
@@ -2041,9 +2085,10 @@
         for (let attempt = 0; attempt < 2; attempt++) {
             try {
                 response = await fetch(url, options);
-                if (response.status >= 500) throw new Error('Server response uncertain');
+                if (response.status >= 500 || [401,403,419,429].includes(response.status)) throw new Error('Server response uncertain');
                 if (!(response.headers.get('content-type') || '').includes('application/json')) throw new Error('Unexpected response');
                 const data = await response.json();
+                if (!['success','warning','error','multiple_matches'].includes(data.status)) throw new Error('Unexpected admission response');
                 return {response, data};
             } catch (error) {
                 if (signal?.aborted || attempt === 1) throw error;
@@ -2051,7 +2096,7 @@
         }
     }
     function showUnresolvedAdmission(retry) {
-        showResult('warning', 'Connection Problem', 'Unable to confirm check-in. Please try again.');
+        showResult('warning', 'Check-in Pending', 'The previous check-in may already be recorded. Try again to verify it safely before scanning another card.');
         manualMatchesOpen = true;
         const button = document.createElement('button');
         button.type = 'button';
@@ -2079,7 +2124,7 @@
             return;
         }
 
-        if (unresolvedAdmission && !retryPayload) return;
+        if (recoveryBlocked || (unresolvedAdmission && !retryPayload)) return;
         const payload = retryPayload || {scanned_value:value, search:value, source,
             selected_invitee_id:matchId, request_id:source === 'scanner' ? newGateRequestId() : null};
         verificationInProgress = true;
@@ -2094,12 +2139,16 @@
         showResult('warning', 'Verifying invitation...', 'Please wait while we validate this QR code.');
 
         try {
+            if (source === 'scanner') {
+                try { persistGateAdmission('verify', payload); }
+                catch (_) { blockGateRecovery('Browser recovery storage is unavailable. No new check-in was sent.'); return; }
+            }
             const {response, data} = await sendGateAdmission(verifyUrl, payload, verifyAbortController.signal);
-            unresolvedAdmission = null;
+            if (source === 'scanner') clearGateAdmission();
             if (data.replayed === true && response.ok) {
                 updateGateGuestTotals(data.guest_totals);
-                showResult('warning', 'Already Recorded', data.message, data.invitee);
                 clearSelection();
+                showCheckInPopup({...data, status:'warning'});
                 return;
             }
             const invitee = data.invitee || null;
@@ -2169,11 +2218,11 @@
             clearSelection();
             scheduleScannerRestart();
         } catch (error) {
-            if (error.name !== 'AbortError') {
-                if (source === 'scanner') {
-                    unresolvedAdmission = payload;
-                    showUnresolvedAdmission(() => verifyValue(value, source, matchId, payload));
-                } else {
+            if (source === 'scanner') {
+                unresolvedAdmission = payload;
+                showUnresolvedAdmission(() => verifyValue(value, source, matchId, payload));
+            } else if (error.name !== 'AbortError') {
+                {
                     showResult('error', 'Connection Error', 'Could not verify this invitee. Check the connection and try again.');
                     scheduleScannerRestart(1800);
                 }
@@ -2195,7 +2244,7 @@
     }
 
     async function confirmCheckIn(quantity = null, retryPayload = null) {
-        if (unresolvedAdmission && !retryPayload) return;
+        if (recoveryBlocked || (unresolvedAdmission && !retryPayload)) return;
         if ((!selectedInviteeId && !retryPayload) || checkInInProgress) {
             if (!selectedInviteeId) {
                 showResult(
@@ -2239,12 +2288,14 @@
         }
 
         try {
+            try { persistGateAdmission('confirm', payload); }
+            catch (_) { blockGateRecovery('Browser recovery storage is unavailable. No new check-in was sent.'); return; }
             const {response, data} = await sendGateAdmission(confirmUrl, payload);
-            unresolvedAdmission = null;
+            clearGateAdmission();
             if (data.replayed === true && response.ok) {
                 updateGateGuestTotals(data.guest_totals);
-                showResult('warning', 'Already Recorded', data.message, data.invitee);
                 clearSelection();
+                showCheckInPopup({...data, status:'warning'});
                 return;
             }
 
@@ -2686,6 +2737,7 @@
             document.getElementById('manualInput')?.focus();
         }
 
+        if (restoreGateAdmission()) return;
         window.setTimeout(() => {
             startScanner();
         }, 350);
