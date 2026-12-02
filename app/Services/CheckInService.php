@@ -351,7 +351,7 @@ class CheckInService
      * Administrative reversal of all admissions for one invitee.
      * Keep original records and request keys for audit and replay protection.
      */
-    public function uncheckInvitee(int $eventId, int $inviteeId, User $actor, int $expectedCount, int $expectedLatestId, string $reason): array
+    public function uncheckInvitee(int $eventId, int $inviteeId, User $actor, int $expectedCount, int $expectedLatestId, string $reason = 'Administrative reversal'): array
     {
         $event = \App\Models\Event::query()->findOrFail($eventId);
         abort_unless($actor->is_active && $actor->canManageEvent($event), 403);
