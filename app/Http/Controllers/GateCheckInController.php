@@ -190,11 +190,12 @@ class GateCheckInController extends Controller
      * - full /gate/verify/{token} URL
      * - full /i/{shortCode} URL
      */
-    public function verify(Request $request, Event $event): JsonResponse
+    public function verify(Request $request, Event $event, CheckInService $checkInService): JsonResponse
     {
         $this->authorizeGateAccess($event);
         $validated = $request->validate([
             'scanned_value' => ['nullable', 'string', 'max:255'],
+            'source' => ['nullable', 'in:scanner,manual'],
             'search' => ['nullable', 'string', 'max:255'],
         ]);
 
@@ -210,7 +211,11 @@ class GateCheckInController extends Controller
 
         $searchValue = $this->extractSearchValue($rawValue);
 
-        $invitee = $this->findInvitee($event, $searchValue);
+        $isScan = ($validated['source'] ?? null) === 'scanner';
+        $invitee = $isScan
+            ? Invitee::query()->with('cardType')->where('event_id', $event->id)
+                ->where('qr_token_hash', hash('sha256', $searchValue))->first()
+            : $this->findInvitee($event, $searchValue);
 
         if (! $invitee) {
             $otherEventInvitee = $request->routeIs('gate.share.*')
@@ -289,6 +294,28 @@ class GateCheckInController extends Controller
             ]);
         }
 
+        // Only exact QR matches with a single total entry can auto-admit.
+        if ($isScan && $gateLimit === 1 && $checkedInCount === 0
+            && ! in_array($invitee->rsvp_status, ['not_attending', 'declined'], true)) {
+            $result = $checkInService->checkIn(
+                invitee: $invitee, guestsCount: 1, user: $request->user(),
+                method: CheckIn::METHOD_QR, expectedEventId: (int) $event->id,
+                expectedCheckedInCount: 0, expectedQrHash: hash('sha256', $searchValue), singleOnly: true,
+            );
+            $invitee->refresh()->load('cardType');
+            $currentLimit = $this->gateGuestLimit($invitee);
+            $currentCount = (int) $invitee->checked_in_count;
+            return response()->json([
+                'status' => $result['success'] ? 'success' : 'warning',
+                'auto_checked_in' => $result['success'],
+                'title' => $result['title'],
+                'message' => $result['message'],
+                'check_in_id' => $result['check_in_id'] ?? null,
+                'invitee' => $this->inviteePayload($invitee, $this->allowedGuests($invitee),
+                    $this->confirmedGuests($invitee), $currentLimit, $currentCount, max(0, $currentLimit - $currentCount)),
+            ], $result['success'] ? 200 : 409);
+        }
+
         $verificationMessage = match ($invitee->rsvp_status ?? 'pending') {
             'attending', 'confirmed', 'yes' =>
                 'Attendance was confirmed. Select the number of guests entering now.',
@@ -332,6 +359,7 @@ class GateCheckInController extends Controller
         $validated = $request->validate([
             'invitee_id' => ['required', 'integer'],
             'guest_count' => ['required', 'integer', 'min:1'],
+            'expected_checked_in_count' => ['nullable', 'integer', 'min:0'],
             'checkin_method' => [
                 'nullable',
                 'string',
@@ -418,6 +446,7 @@ class GateCheckInController extends Controller
             user: $request->user(),
             method: $method,
             expectedEventId: (int) $event->id,
+            expectedCheckedInCount: $validated['expected_checked_in_count'] ?? null,
         );
 
         $invitee->refresh()->loadMissing('cardType');
