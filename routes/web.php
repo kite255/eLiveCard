@@ -36,7 +36,7 @@ Route::get('/events/{event}', [PublicEventController::class, 'show'])
     ->name('events.show');
 
 Route::prefix('g/{event:gate_share_token}')
-    ->where(['event' => '[a-f0-9]{24}'])
+    ->where(['event' => '(?:[A-Za-z0-9_-]{22}|[a-f0-9]{24})'])
     ->name('gate.share.')
     ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->group(function (): void {
@@ -50,7 +50,7 @@ Route::prefix('g/{event:gate_share_token}')
     });
 
 Route::prefix('go/{event:gate_officer_token}')
-    ->where(['event' => '[a-f0-9]{64}'])
+    ->where(['event' => '(?:[A-Za-z0-9_-]{22}|[a-f0-9]{64})'])
     ->name('gate.share.officer.')
     ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->group(function (): void {
