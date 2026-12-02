@@ -1422,7 +1422,7 @@
 
     @php
         $scannerRoute = isset($gateOfficerLink) ? 'gate.share.officer.' : (($usingSharedLink ?? false) ? 'gate.share.' : 'gate.check-in.');
-        $scannerEvent = isset($gateOfficerLink) ? $gateOfficerLink->token : (($usingSharedLink ?? false) ? $event->gate_share_token : $event->getKey());
+        $scannerEvent = isset($gateOfficerLink) ? $gateOfficerLink->token : (($usingSharedLink ?? false) ? $event->gateShareToken() : $event->getKey());
         $scanHistoryUrl = ($usingSharedLink ?? false) ? route($scannerRoute.'scans', ['event' => $scannerEvent]) : null;
     @endphp
     const verifyUrl = @json(route($scannerRoute.'verify', ['event' => $scannerEvent]));
