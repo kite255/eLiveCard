@@ -3,8 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Models\Event;
+use App\Services\AuditLogService;
 use Illuminate\Console\Command;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 
 class CompleteFinishedEvents extends Command
@@ -33,6 +33,19 @@ class CompleteFinishedEvents extends Command
                         'status' => Event::STATUS_COMPLETED,
                     ]);
 
+                    AuditLogService::record(
+                        action: 'event.automatically_completed',
+                        subject: $event,
+                        eventId: $event->getKey(),
+                        description: 'Event completed by the scheduled end-time command.',
+                        oldValues: ['status' => Event::STATUS_ACTIVE],
+                        newValues: ['status' => Event::STATUS_COMPLETED],
+                        metadata: [
+                            'source' => 'artisan_events_complete_finished',
+                            'scheduled_end' => $endsAt->toDateTimeString(),
+                        ],
+                    );
+
                     $completedCount++;
 
                     Log::info('Event automatically marked as completed.', [
@@ -56,34 +69,21 @@ class CompleteFinishedEvents extends Command
         return self::SUCCESS;
     }
 
-    private function resolveEventEndDateTime(Event $event): ?Carbon
+    private function resolveEventEndDateTime(Event $event): ?\Illuminate\Support\Carbon
     {
         if (! $event->event_date) {
             return null;
         }
 
-        $endsAt = $event->event_date->copy();
-
+        // Share the overnight end-time rule with the Event display status.
         if ($event->end_time) {
-            $endsAt->setTime(
-                $event->end_time->hour,
-                $event->end_time->minute,
-                $event->end_time->second
-            );
-
-            return $endsAt;
+            return $event->ends_at;
         }
 
-        if ($event->start_time) {
-            $endsAt->setTime(
-                $event->start_time->hour,
-                $event->start_time->minute,
-                $event->start_time->second
-            );
+        $endsAt = $event->starts_at;
 
-            return $endsAt->addHours(6);
-        }
-
-        return $endsAt->endOfDay();
+        return $event->start_time
+            ? $endsAt?->addHours(6)
+            : $event->event_date->copy()->endOfDay();
     }
 }

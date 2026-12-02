@@ -33,6 +33,48 @@ class Dashboard extends Page
 
     protected ?array $accessibleEventIdsCache = null;
 
+    // Protected instance properties are not persisted across Livewire requests.
+    // Cache only schema metadata, never event data or authorization decisions.
+    protected array $dashboardTableChecks = [];
+
+    protected array $dashboardColumnChecks = [];
+
+    protected array $dashboardMessageCounts = [];
+
+    /**
+     * Reuse grouped counts within the current render and event scope.
+     * No message counts are persisted in the application cache.
+     */
+    protected function countGroupedMessages($query, string $column, string $source, array $values): int
+    {
+        $key = $source.':'.$column.':'.(Auth::id() ?? 'guest').':'.($this->selectedEventId ?? 'all');
+
+        if (! array_key_exists($key, $this->dashboardMessageCounts)) {
+            $this->dashboardMessageCounts[$key] = $query
+                ->whereNotNull($column)
+                ->select($column)
+                ->selectRaw('COUNT(*) AS total')
+                ->groupBy($column)
+                ->pluck('total', $column)
+                ->all();
+        }
+
+        return (int) array_sum(array_intersect_key(
+            $this->dashboardMessageCounts[$key],
+            array_fill_keys($values, true),
+        ));
+    }
+
+    protected function dashboardHasTable(string $table): bool
+    {
+        return $this->dashboardTableChecks[$table] ??= Schema::hasTable($table);
+    }
+
+    protected function dashboardHasColumn(string $table, string $column): bool
+    {
+        return $this->dashboardColumnChecks[$table][$column] ??= Schema::hasColumn($table, $column);
+    }
+
     public function mount(): void
     {
         $storedEventId = session('elive_dashboard_event_id');
@@ -47,7 +89,7 @@ class Dashboard extends Page
         if ($this->isCheckInOfficer() && blank($this->selectedEventId)) {
             $this->selectedEventId = $this->eventQuery()
                 ->when(
-                    Schema::hasColumn('events', 'event_date'),
+                    $this->dashboardHasColumn('events', 'event_date'),
                     fn (Builder $query) => $query->orderBy('event_date'),
                 )
                 ->value('id');
@@ -96,6 +138,8 @@ class Dashboard extends Page
 
     protected function getViewData(): array
     {
+        $this->dashboardMessageCounts = [];
+
         $user = Auth::user();
         $isSuperAdmin = $this->isSuperAdmin();
         $isEventManager = $this->isEventManager();
@@ -171,6 +215,8 @@ class Dashboard extends Page
             'sending',
         ]);
 
+        $invitationDelivery = $this->invitationDeliveryCounts();
+
         // Feature 4: guest attendance and live check-in.
         $totalAllowedGuests = $this->sumAllowedGuests();
         $checkedInGuests = $this->sumCheckedInGuests();
@@ -224,6 +270,7 @@ class Dashboard extends Page
             'guestCheckInPercent' => $guestCheckInPercent,
             'recentCheckIns' => $this->getRecentCheckIns(),
 
+            'invitationDelivery' => $invitationDelivery,
             'whatsAppTotal' => $whatsAppTotal,
             'whatsAppSent' => $whatsAppSent,
             'whatsAppDelivered' => $whatsAppDelivered,
@@ -236,7 +283,7 @@ class Dashboard extends Page
             'pendingPhotos' => $this->countPendingPhotos(),
             'pendingWishes' => $this->countPendingWishes(),
 
-            'smsBalance' => $this->getSmsBalance(),
+            'smsBalance' => $isSuperAdmin ? $this->getSmsBalance() : 'Restricted',
 
             'smsTotal' => $this->countSms(),
             // These groups are mutually exclusive to avoid double counting.
@@ -292,7 +339,7 @@ class Dashboard extends Page
     protected function getEventOptions(): array
     {
         try {
-            if (! class_exists(Event::class) || ! Schema::hasTable('events')) {
+            if (! class_exists(Event::class) || ! $this->dashboardHasTable('events')) {
                 return [];
             }
 
@@ -322,7 +369,7 @@ class Dashboard extends Page
             if (
                 blank($this->selectedEventId)
                 || ! class_exists(Event::class)
-                || ! Schema::hasTable('events')
+                || ! $this->dashboardHasTable('events')
             ) {
                 return null;
             }
@@ -337,137 +384,29 @@ class Dashboard extends Page
 
     protected function getActiveEvent(): ?Event
     {
-        try {
-            if (! class_exists(Event::class) || ! Schema::hasTable('events')) {
-                return null;
-            }
+        $query = $this->eventQuery()
+            ->whereDate('event_date', today())
+            ->whereIn('status', ['active', 'ongoing', 'in_progress', 'published']);
 
-            /*
-             * When an event is selected, show it as the active dashboard event.
-             * Otherwise, prefer an event explicitly marked active.
-             */
-            if (filled($this->selectedEventId)) {
-                return $this->eventQuery()->find($this->selectedEventId);
-            }
-
-            if (Schema::hasColumn('events', 'status')) {
-                $activeEvent = $this->eventQuery()
-                    ->whereIn('status', [
-                        'active',
-                        'ongoing',
-                        'in_progress',
-                        'published',
-                    ])
-                    ->when(
-                        Schema::hasColumn('events', 'event_date'),
-                        fn (Builder $query) => $query->orderBy('event_date'),
-                    )
-                    ->first();
-
-                if ($activeEvent) {
-                    return $activeEvent;
-                }
-            }
-
-            /*
-             * Fallback: treat today's event as active when no status-based
-             * active event exists.
-             */
-            $dateColumn = $this->eventDateColumn();
-
-            if ($dateColumn) {
-                return $this->eventQuery()
-                    ->whereDate($dateColumn, today())
-                    ->orderBy($dateColumn)
-                    ->first();
-            }
-
-            return null;
-        } catch (\Throwable $e) {
-            report($e);
-
-            return null;
+        if ($this->selectedEventId !== null) {
+            $query->whereKey($this->selectedEventId);
         }
+
+        return $query->orderBy('start_time')->first();
     }
 
     protected function getNextUpcomingEvent(): ?Event
     {
-        try {
-            if (! class_exists(Event::class) || ! Schema::hasTable('events')) {
-                return null;
-            }
-
-            $dateColumn = $this->eventDateColumn();
-
-            if (! $dateColumn) {
-                return null;
-            }
-
-            $query = $this->eventQuery();
-
-            /*
-             * When an event is selected, find the next event after the selected
-             * event's date. Otherwise, find the closest future event.
-             */
-            if (filled($this->selectedEventId)) {
-                $selectedEvent = $this->eventQuery()->find($this->selectedEventId);
-
-                if ($selectedEvent && filled($selectedEvent->{$dateColumn})) {
-                    $query->whereDate(
-                        $dateColumn,
-                        '>',
-                        \Illuminate\Support\Carbon::parse(
-                            $selectedEvent->{$dateColumn},
-                        )->toDateString(),
-                    );
-                } else {
-                    $query->whereDate($dateColumn, '>', today());
-                }
-
-                $query->whereKeyNot($this->selectedEventId);
-            } else {
-                $activeEvent = $this->getActiveEvent();
-
-                if ($activeEvent && filled($activeEvent->{$dateColumn})) {
-                    $query->whereDate(
-                        $dateColumn,
-                        '>',
-                        \Illuminate\Support\Carbon::parse(
-                            $activeEvent->{$dateColumn},
-                        )->toDateString(),
-                    );
-                } else {
-                    $query->whereDate($dateColumn, '>', today());
-                }
-            }
-
-            if (Schema::hasColumn('events', 'status')) {
-                $query->whereNotIn('status', [
-                    'cancelled',
-                    'canceled',
-                    'archived',
-                    'completed',
-                ]);
-            }
-
-            return $query
-                ->orderBy($dateColumn)
-                ->when(
-                    Schema::hasColumn('events', 'start_time'),
-                    fn (Builder $query) => $query->orderBy('start_time'),
-                )
-                ->first();
-        } catch (\Throwable $e) {
-            report($e);
-
-            return null;
-        }
+        return $this->eventQuery()
+            ->whereDate('event_date', '>', today())
+            ->whereNotIn('status', ['cancelled', 'canceled', 'archived', 'completed', 'draft'])
+            ->orderBy('event_date')->orderBy('start_time')->first();
     }
 
     protected function eventDateColumn(): ?string
     {
         foreach (['event_date', 'date', 'starts_at'] as $column) {
-            if (Schema::hasColumn('events', $column)) {
+            if ($this->dashboardHasColumn('events', $column)) {
                 return $column;
             }
         }
@@ -478,7 +417,7 @@ class Dashboard extends Page
     protected function eventLabelColumn(): ?string
     {
         foreach (['title', 'name', 'event_name'] as $column) {
-            if (Schema::hasColumn('events', $column)) {
+            if ($this->dashboardHasColumn('events', $column)) {
                 return $column;
             }
         }
@@ -486,16 +425,22 @@ class Dashboard extends Page
         return null;
     }
 
+    /** Selected event is always intersected with the authenticated user's scope. */
+    protected function dashboardEventIds(): array
+    {
+        $ids = $this->accessibleEventIds();
+
+        return $this->selectedEventId === null
+            ? $ids
+            : array_values(array_intersect($ids, [$this->selectedEventId]));
+    }
+
     protected function inviteeQuery(): Builder
     {
         $query = Invitee::query();
 
-        if (Schema::hasColumn('invitees', 'event_id')) {
-            if (filled($this->selectedEventId)) {
-                $query->where('event_id', $this->selectedEventId);
-            } else {
-                $query->whereIn('event_id', $this->accessibleEventIds());
-            }
+        if ($this->dashboardHasColumn('invitees', 'event_id')) {
+            $query->whereIn('event_id', $this->dashboardEventIds());
         }
 
         return $query;
@@ -505,12 +450,8 @@ class Dashboard extends Page
     {
         $query = SmsLog::query();
 
-        if (Schema::hasColumn('sms_logs', 'event_id')) {
-            if (filled($this->selectedEventId)) {
-                $query->where('event_id', $this->selectedEventId);
-            } else {
-                $query->whereIn('event_id', $this->accessibleEventIds());
-            }
+        if ($this->dashboardHasColumn('sms_logs', 'event_id')) {
+            $query->whereIn('event_id', $this->dashboardEventIds());
         }
 
         return $query;
@@ -520,12 +461,8 @@ class Dashboard extends Page
     {
         $query = CheckIn::query();
 
-        if (Schema::hasColumn('check_ins', 'event_id')) {
-            if (filled($this->selectedEventId)) {
-                $query->where('event_id', $this->selectedEventId);
-            } else {
-                $query->whereIn('event_id', $this->accessibleEventIds());
-            }
+        if ($this->dashboardHasColumn('check_ins', 'event_id')) {
+            $query->whereIn('event_id', $this->dashboardEventIds());
         }
 
         return $query;
@@ -549,7 +486,7 @@ class Dashboard extends Page
     protected function countInvitees(): int
     {
         try {
-            if (! class_exists(Invitee::class) || ! Schema::hasTable('invitees')) {
+            if (! class_exists(Invitee::class) || ! $this->dashboardHasTable('invitees')) {
                 return 0;
             }
 
@@ -564,7 +501,7 @@ class Dashboard extends Page
     protected function countSms(): int
     {
         try {
-            if (! class_exists(SmsLog::class) || ! Schema::hasTable('sms_logs')) {
+            if (! class_exists(SmsLog::class) || ! $this->dashboardHasTable('sms_logs')) {
                 return 0;
             }
 
@@ -579,11 +516,11 @@ class Dashboard extends Page
     protected function countEventsThisMonth(): int
     {
         try {
-            if (! class_exists(Event::class) || ! Schema::hasTable('events')) {
+            if (! class_exists(Event::class) || ! $this->dashboardHasTable('events')) {
                 return 0;
             }
 
-            if (Schema::hasColumn('events', 'event_date')) {
+            if ($this->dashboardHasColumn('events', 'event_date')) {
                 return $this->eventQuery()
                     ->whereBetween('event_date', [
                         now()->startOfMonth()->toDateString(),
@@ -592,7 +529,7 @@ class Dashboard extends Page
                     ->count();
             }
 
-            if (Schema::hasColumn('events', 'date')) {
+            if ($this->dashboardHasColumn('events', 'date')) {
                 return $this->eventQuery()
                     ->whereBetween('date', [
                         now()->startOfMonth()->toDateString(),
@@ -601,7 +538,7 @@ class Dashboard extends Page
                     ->count();
             }
 
-            if (Schema::hasColumn('events', 'created_at')) {
+            if ($this->dashboardHasColumn('events', 'created_at')) {
                 return $this->eventQuery()
                     ->whereBetween('created_at', [
                         now()->startOfMonth(),
@@ -623,8 +560,8 @@ class Dashboard extends Page
         try {
             if (
                 ! class_exists(Invitee::class)
-                || ! Schema::hasTable('invitees')
-                || ! Schema::hasColumn('invitees', 'rsvp_status')
+                || ! $this->dashboardHasTable('invitees')
+                || ! $this->dashboardHasColumn('invitees', 'rsvp_status')
             ) {
                 return 0;
             }
@@ -644,8 +581,8 @@ class Dashboard extends Page
         try {
             if (
                 ! class_exists(Invitee::class)
-                || ! Schema::hasTable('invitees')
-                || ! Schema::hasColumn('invitees', 'rsvp_status')
+                || ! $this->dashboardHasTable('invitees')
+                || ! $this->dashboardHasColumn('invitees', 'rsvp_status')
             ) {
                 return 0;
             }
@@ -655,7 +592,7 @@ class Dashboard extends Page
                     $query
                         ->whereNull('rsvp_status')
                         ->orWhere('rsvp_status', '')
-                        ->orWhere('rsvp_status', 'pending');
+                        ->orWhereIn('rsvp_status', ['pending', 'maybe']);
                 })
                 ->count();
         } catch (\Throwable $e) {
@@ -668,14 +605,14 @@ class Dashboard extends Page
     protected function countCheckedInInvitees(): int
     {
         try {
-            if (class_exists(Invitee::class) && Schema::hasTable('invitees')) {
-                if (Schema::hasColumn('invitees', 'checked_in_count')) {
+            if (class_exists(Invitee::class) && $this->dashboardHasTable('invitees')) {
+                if ($this->dashboardHasColumn('invitees', 'checked_in_count')) {
                     return $this->inviteeQuery()
                         ->where('checked_in_count', '>', 0)
                         ->count();
                 }
 
-                if (Schema::hasColumn('invitees', 'check_in_status')) {
+                if ($this->dashboardHasColumn('invitees', 'check_in_status')) {
                     return $this->inviteeQuery()
                         ->whereIn('check_in_status', [
                             'checked_in',
@@ -684,7 +621,7 @@ class Dashboard extends Page
                         ->count();
                 }
 
-                if (Schema::hasColumn('invitees', 'checked_in_at')) {
+                if ($this->dashboardHasColumn('invitees', 'checked_in_at')) {
                     return $this->inviteeQuery()
                         ->whereNotNull('checked_in_at')
                         ->count();
@@ -693,8 +630,8 @@ class Dashboard extends Page
 
             if (
                 class_exists(CheckIn::class)
-                && Schema::hasTable('check_ins')
-                && Schema::hasColumn('check_ins', 'invitee_id')
+                && $this->dashboardHasTable('check_ins')
+                && $this->dashboardHasColumn('check_ins', 'invitee_id')
             ) {
                 return $this->checkInQuery()
                     ->whereNotNull('invitee_id')
@@ -715,15 +652,13 @@ class Dashboard extends Page
         try {
             if (
                 ! class_exists(SmsLog::class)
-                || ! Schema::hasTable('sms_logs')
-                || ! Schema::hasColumn('sms_logs', 'status')
+                || ! $this->dashboardHasTable('sms_logs')
+                || ! $this->dashboardHasColumn('sms_logs', 'status')
             ) {
                 return 0;
             }
 
-            return $this->smsQuery()
-                ->whereIn('status', $statuses)
-                ->count();
+            return $this->countGroupedMessages($this->smsQuery(), 'status', 'sms', $statuses);
         } catch (\Throwable $e) {
             report($e);
 
@@ -734,15 +669,13 @@ class Dashboard extends Page
     protected function countSmsByType(array $types): int
     {
         try {
-            if (! class_exists(SmsLog::class) || ! Schema::hasTable('sms_logs')) {
+            if (! class_exists(SmsLog::class) || ! $this->dashboardHasTable('sms_logs')) {
                 return 0;
             }
 
             foreach (['sms_type', 'message_type', 'type', 'category'] as $column) {
-                if (Schema::hasColumn('sms_logs', $column)) {
-                    return $this->smsQuery()
-                        ->whereIn($column, $types)
-                        ->count();
+                if ($this->dashboardHasColumn('sms_logs', $column)) {
+                    return $this->countGroupedMessages($this->smsQuery(), $column, 'sms', $types);
                 }
             }
 
@@ -757,7 +690,7 @@ class Dashboard extends Page
     protected function getUpcomingEvents()
     {
         try {
-            if (! class_exists(Event::class) || ! Schema::hasTable('events')) {
+            if (! class_exists(Event::class) || ! $this->dashboardHasTable('events')) {
                 return collect();
             }
 
@@ -767,7 +700,7 @@ class Dashboard extends Page
                     ->get();
             }
 
-            if (Schema::hasColumn('events', 'event_date')) {
+            if ($this->dashboardHasColumn('events', 'event_date')) {
                 return $this->eventQuery()
                     ->whereDate('event_date', '>=', now()->toDateString())
                     ->orderBy('event_date')
@@ -775,7 +708,7 @@ class Dashboard extends Page
                     ->get();
             }
 
-            if (Schema::hasColumn('events', 'date')) {
+            if ($this->dashboardHasColumn('events', 'date')) {
                 return $this->eventQuery()
                     ->whereDate('date', '>=', now()->toDateString())
                     ->orderBy('date')
@@ -797,7 +730,7 @@ class Dashboard extends Page
     protected function getRecentSmsLogs()
     {
         try {
-            if (! class_exists(SmsLog::class) || ! Schema::hasTable('sms_logs')) {
+            if (! class_exists(SmsLog::class) || ! $this->dashboardHasTable('sms_logs')) {
                 return collect();
             }
 
@@ -815,12 +748,12 @@ class Dashboard extends Page
     protected function sumAllowedGuests(): int
     {
         try {
-            if (! Schema::hasTable('invitees')) {
+            if (! $this->dashboardHasTable('invitees')) {
                 return 0;
             }
 
             foreach (['allowed_guests', 'guest_limit', 'allowed_people'] as $column) {
-                if (Schema::hasColumn('invitees', $column)) {
+                if ($this->dashboardHasColumn('invitees', $column)) {
                     return (int) $this->inviteeQuery()->sum($column);
                 }
             }
@@ -837,13 +770,13 @@ class Dashboard extends Page
     protected function sumConfirmedGuests(): int
     {
         try {
-            if (! Schema::hasTable('invitees')) {
+            if (! $this->dashboardHasTable('invitees')) {
                 return 0;
             }
 
             $query = $this->inviteeQuery();
 
-            if (Schema::hasColumn('invitees', 'rsvp_status')) {
+            if ($this->dashboardHasColumn('invitees', 'rsvp_status')) {
                 $query->whereIn('rsvp_status', [
                     'attending',
                     'yes',
@@ -852,7 +785,7 @@ class Dashboard extends Page
             }
 
             foreach (['confirmed_guests', 'rsvp_guest_count', 'guest_count'] as $column) {
-                if (Schema::hasColumn('invitees', $column)) {
+                if ($this->dashboardHasColumn('invitees', $column)) {
                     return (int) $query->sum($column);
                 }
             }
@@ -874,15 +807,15 @@ class Dashboard extends Page
     protected function sumCheckedInGuests(): int
     {
         try {
-            if (Schema::hasTable('invitees')) {
+            if ($this->dashboardHasTable('invitees')) {
                 foreach (['checked_in_count', 'checked_in_guests'] as $column) {
-                    if (Schema::hasColumn('invitees', $column)) {
+                    if ($this->dashboardHasColumn('invitees', $column)) {
                         return (int) $this->inviteeQuery()->sum($column);
                     }
                 }
             }
 
-            if (Schema::hasTable('check_ins')) {
+            if ($this->dashboardHasTable('check_ins')) {
                 $query = $this->checkInQuery();
 
                 foreach ([
@@ -892,7 +825,7 @@ class Dashboard extends Page
                     'checked_in_count',
                     'quantity',
                 ] as $column) {
-                    if (Schema::hasColumn('check_ins', $column)) {
+                    if ($this->dashboardHasColumn('check_ins', $column)) {
                         return (int) $query->sum($column);
                     }
                 }
@@ -910,25 +843,36 @@ class Dashboard extends Page
 
     protected function whatsAppQuery()
     {
-        if (! Schema::hasTable('message_logs')) {
+        if (! $this->dashboardHasTable('message_logs')) {
             return null;
         }
 
         $query = DB::table('message_logs');
 
-        if (Schema::hasColumn('message_logs', 'channel')) {
+        if ($this->dashboardHasColumn('message_logs', 'channel')) {
             $query->where('channel', 'whatsapp');
         }
 
-        if (Schema::hasColumn('message_logs', 'event_id')) {
-            if (filled($this->selectedEventId)) {
-                $query->where('event_id', $this->selectedEventId);
-            } else {
-                $query->whereIn('event_id', $this->accessibleEventIds());
-            }
+        if ($this->dashboardHasColumn('message_logs', 'event_id')) {
+            $query->whereIn('event_id', $this->dashboardEventIds());
         }
 
         return $query;
+    }
+
+    protected function invitationDeliveryCounts(): array
+    {
+        $result = ['whatsapp' => [], 'sms' => []];
+        $whatsapp = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->expression();
+        $sms = app(\App\Services\InvitationSmsReportStatusService::class)->expression();
+        foreach (['whatsapp' => $whatsapp, 'sms' => $sms] as $channel => $expression) {
+            $resolved = $this->inviteeQuery()->selectRaw("({$expression}) AS delivery_status");
+            $result[$channel] = DB::query()->fromSub($resolved, 'resolved_invitees')
+                ->select('delivery_status')->selectRaw('COUNT(*) AS total')
+                ->groupBy('delivery_status')->pluck('total', 'delivery_status')->map(fn ($count) => (int) $count)->all();
+        }
+
+        return $result;
     }
 
     protected function countWhatsAppMessages(): int
@@ -948,8 +892,8 @@ class Dashboard extends Page
     {
         try {
             if (
-                ! Schema::hasTable('message_logs')
-                || ! Schema::hasColumn('message_logs', 'status')
+                ! $this->dashboardHasTable('message_logs')
+                || ! $this->dashboardHasColumn('message_logs', 'status')
             ) {
                 return 0;
             }
@@ -957,7 +901,7 @@ class Dashboard extends Page
             $query = $this->whatsAppQuery();
 
             return $query
-                ? $query->whereIn('status', $statuses)->count()
+                ? $this->countGroupedMessages($query, 'status', 'whatsapp', $statuses)
                 : 0;
         } catch (\Throwable $e) {
             report($e);
@@ -969,13 +913,13 @@ class Dashboard extends Page
     protected function getRecentCheckIns()
     {
         try {
-            if (! Schema::hasTable('check_ins')) {
+            if (! $this->dashboardHasTable('check_ins')) {
                 return collect();
             }
 
             $query = $this->checkInQuery();
 
-            $dateColumn = Schema::hasColumn('check_ins', 'checked_in_at')
+            $dateColumn = $this->dashboardHasColumn('check_ins', 'checked_in_at')
                 ? 'checked_in_at'
                 : 'created_at';
 
@@ -994,11 +938,11 @@ class Dashboard extends Page
 
             if (
                 $inviteeIds->isNotEmpty()
-                && Schema::hasTable('invitees')
+                && $this->dashboardHasTable('invitees')
             ) {
-                $nameColumn = Schema::hasColumn('invitees', 'name')
+                $nameColumn = $this->dashboardHasColumn('invitees', 'name')
                     ? 'name'
-                    : (Schema::hasColumn('invitees', 'full_name') ? 'full_name' : null);
+                    : ($this->dashboardHasColumn('invitees', 'full_name') ? 'full_name' : null);
 
                 if ($nameColumn) {
                     $invitees = DB::table('invitees')
@@ -1040,13 +984,13 @@ class Dashboard extends Page
     protected function countInviteesWithoutPhone(): int
     {
         try {
-            if (! Schema::hasTable('invitees')) {
+            if (! $this->dashboardHasTable('invitees')) {
                 return 0;
             }
 
-            $phoneColumn = Schema::hasColumn('invitees', 'phone')
+            $phoneColumn = $this->dashboardHasColumn('invitees', 'phone')
                 ? 'phone'
-                : (Schema::hasColumn('invitees', 'phone_number') ? 'phone_number' : null);
+                : ($this->dashboardHasColumn('invitees', 'phone_number') ? 'phone_number' : null);
 
             if (! $phoneColumn) {
                 return 0;
@@ -1070,8 +1014,8 @@ class Dashboard extends Page
     {
         try {
             if (
-                ! Schema::hasTable('invitees')
-                || ! Schema::hasColumn('invitees', 'table_number')
+                ! $this->dashboardHasTable('invitees')
+                || ! $this->dashboardHasColumn('invitees', 'table_number')
             ) {
                 return 0;
             }
@@ -1094,36 +1038,35 @@ class Dashboard extends Page
     {
         try {
             if (
-                ! Schema::hasTable('invitees')
-                || ! Schema::hasTable('generated_cards')
-                || ! Schema::hasColumn('generated_cards', 'invitee_id')
+                ! $this->dashboardHasTable('invitees')
+                || ! $this->dashboardHasTable('generated_cards')
+                || ! $this->dashboardHasColumn('generated_cards', 'invitee_id')
             ) {
                 return 0;
             }
 
-            $inviteeIds = $this->inviteeQuery()->pluck('id');
+            $hasCardStatus = $this->dashboardHasColumn('generated_cards', 'status');
+            $hasCardEvent = $this->dashboardHasColumn('generated_cards', 'event_id');
 
-            if ($inviteeIds->isEmpty()) {
-                return 0;
-            }
+            // Keep the entire computation in PostgreSQL; do not materialize all
+            // invitee and card IDs in PHP for dashboard alerts.
+            return $this->inviteeQuery()
+                ->whereNotExists(function ($query) use ($hasCardStatus, $hasCardEvent): void {
+                    $query->selectRaw('1')
+                        ->from('generated_cards')
+                        ->whereColumn('generated_cards.invitee_id', 'invitees.id');
 
-            $generatedInviteeIds = DB::table('generated_cards')
-                ->whereIn('invitee_id', $inviteeIds)
-                ->when(
-                    filled($this->selectedEventId)
-                    && Schema::hasColumn('generated_cards', 'event_id'),
-                    fn ($query) => $query->where('event_id', $this->selectedEventId),
-                )
-                ->when(
-                    Schema::hasColumn('generated_cards', 'status'),
-                    fn ($query) => $query->whereIn('status', ['generated', 'sent']),
-                )
-                ->distinct()
-                ->pluck('invitee_id');
+                    if (filled($this->selectedEventId) && $hasCardEvent) {
+                        $query->where('generated_cards.event_id', $this->selectedEventId);
+                    }
 
-            return $inviteeIds->diff($generatedInviteeIds)->count();
-        } catch (\Throwable $e) {
-            report($e);
+                    if ($hasCardStatus) {
+                        $query->whereIn('generated_cards.status', ['generated', 'sent']);
+                    }
+                })
+                ->count();
+        } catch (\Throwable $exception) {
+            report($exception);
 
             return 0;
         }
@@ -1132,24 +1075,22 @@ class Dashboard extends Page
     protected function countPendingPhotos(): int
     {
         try {
-            if (! Schema::hasTable('invitee_uploads')) {
+            if (! $this->dashboardHasTable('invitee_uploads')) {
                 return 0;
             }
 
             $query = DB::table('invitee_uploads');
 
-            if (
-                filled($this->selectedEventId)
-                && Schema::hasColumn('invitee_uploads', 'event_id')
-            ) {
-                $query->where('event_id', $this->selectedEventId);
+            if (! $this->dashboardHasColumn('invitee_uploads', 'event_id')) {
+                return 0;
             }
+            $query->whereIn('event_id', $this->dashboardEventIds());
 
-            if (Schema::hasColumn('invitee_uploads', 'status')) {
+            if ($this->dashboardHasColumn('invitee_uploads', 'status')) {
                 $query->where('status', 'pending');
             }
 
-            if (Schema::hasColumn('invitee_uploads', 'type')) {
+            if ($this->dashboardHasColumn('invitee_uploads', 'type')) {
                 $query->whereIn('type', ['photo', 'image']);
             }
 
@@ -1164,17 +1105,15 @@ class Dashboard extends Page
     protected function countPendingWishes(): int
     {
         try {
-            if (Schema::hasTable('invitee_wishes')) {
+            if ($this->dashboardHasTable('invitee_wishes')) {
                 $query = DB::table('invitee_wishes');
 
-                if (
-                    filled($this->selectedEventId)
-                    && Schema::hasColumn('invitee_wishes', 'event_id')
-                ) {
-                    $query->where('event_id', $this->selectedEventId);
+                if (! $this->dashboardHasColumn('invitee_wishes', 'event_id')) {
+                    return 0;
                 }
+                $query->whereIn('event_id', $this->dashboardEventIds());
 
-                if (Schema::hasColumn('invitee_wishes', 'status')) {
+                if ($this->dashboardHasColumn('invitee_wishes', 'status')) {
                     $query->where('status', 'pending');
                 }
 
@@ -1182,20 +1121,18 @@ class Dashboard extends Page
             }
 
             if (
-                Schema::hasTable('invitee_uploads')
-                && Schema::hasColumn('invitee_uploads', 'type')
+                $this->dashboardHasTable('invitee_uploads')
+                && $this->dashboardHasColumn('invitee_uploads', 'type')
             ) {
                 $query = DB::table('invitee_uploads')
                     ->whereIn('type', ['wish', 'message']);
 
-                if (
-                    filled($this->selectedEventId)
-                    && Schema::hasColumn('invitee_uploads', 'event_id')
-                ) {
-                    $query->where('event_id', $this->selectedEventId);
+                if (! $this->dashboardHasColumn('invitee_uploads', 'event_id')) {
+                    return 0;
                 }
+                $query->whereIn('event_id', $this->dashboardEventIds());
 
-                if (Schema::hasColumn('invitee_uploads', 'status')) {
+                if ($this->dashboardHasColumn('invitee_uploads', 'status')) {
                     $query->where('status', 'pending');
                 }
 
@@ -1282,112 +1219,9 @@ class Dashboard extends Page
 
     protected function getSmsBalance(): string
     {
-        return Cache::remember(
-            'elive.dashboard.sms_balance',
-            now()->addMinutes(5),
-            function (): string {
-                try {
-                    $url = config('services.sms_balance.url');
-                    $apiKey = config('services.sms_balance.api_key');
-                    $apiSecret = config('services.sms_balance.api_secret');
-                    $timeout = (int) config('services.sms_balance.timeout', 30);
-
-                    if (blank($url) || blank($apiKey) || blank($apiSecret)) {
-                        return 'Not configured';
-                    }
-
-                    $response = Http::timeout($timeout)
-                        ->retry(2, 300, throw: false)
-                        ->acceptJson()
-                        ->withHeaders([
-                            'api_key' => (string) $apiKey,
-                            'api_secret' => (string) $apiSecret,
-                        ])
-                        ->get($url);
-
-                    if (! $response->successful()) {
-                        Log::warning('SMS balance request failed', [
-                            'status' => $response->status(),
-                            'body' => str($response->body())
-                                ->limit(500)
-                                ->toString(),
-                        ]);
-
-                        return 'Unavailable';
-                    }
-
-                    $payload = $response->json();
-
-                    // eLive returns the balance as data.totalSms.
-                    // Read that exact field first so the response code (200)
-                    // is never mistaken for the SMS balance.
-                    $balance = data_get($payload, 'data.totalSms')
-                        ?? data_get($payload, 'data.total_sms')
-                        ?? $this->extractSmsBalance($payload);
-
-                    if ($balance === null) {
-                        Log::warning(
-                            'SMS balance value was not found in provider response',
-                            [
-                                'response' => $response->json(),
-                            ],
-                        );
-
-                        return 'Check provider';
-                    }
-
-                    return number_format((float) $balance, 0);
-                } catch (\Throwable $e) {
-                    report($e);
-
-                    return 'Unavailable';
-                }
-            },
-        );
+        // Dashboard rendering must not depend on the availability of the SMS provider.
+        return app(\App\Services\DashboardSmsBalanceService::class)->cached();
     }
-
-    protected function extractSmsBalance(mixed $data): int|float|string|null
-    {
-        if (is_numeric($data)) {
-            return $data;
-        }
-
-        if (! is_array($data)) {
-            return null;
-        }
-
-      foreach ([
-    'balance',
-    'sms_balance',
-    'totalSms',
-    'total_sms',
-    'credits',
-    'credit',
-    'remaining',
-    'remaining_balance',
-    'available_balance',
-] as $key) {
-            if (array_key_exists($key, $data) && is_numeric($data[$key])) {
-                return $data[$key];
-            }
-        }
-
-        foreach ($data as $key => $value) {
-            // Ignore HTTP/provider metadata such as code => 200.
-            if (in_array((string) $key, ['code', 'status', 'status_code'], true)) {
-                continue;
-            }
-
-            $balance = $this->extractSmsBalance($value);
-
-            if ($balance !== null) {
-                return $balance;
-            }
-        }
-
-        return null;
-    }
-
 
     protected function eventQuery(): Builder
     {
@@ -1413,7 +1247,7 @@ class Dashboard extends Page
 
         if ($this->isEventManager()) {
             return $query->where(function (Builder $eventQuery) use ($user): void {
-                if (Schema::hasColumn('events', 'user_id')) {
+                if ($this->dashboardHasColumn('events', 'user_id')) {
                     $eventQuery->where('events.user_id', $user->getKey());
                 } else {
                     $eventQuery->whereRaw('1 = 0');
@@ -1451,7 +1285,7 @@ class Dashboard extends Page
         return $this->eventQuery()
             ->withCount('invitees')
             ->when(
-                Schema::hasColumn('events', 'event_date'),
+                $this->dashboardHasColumn('events', 'event_date'),
                 fn (Builder $query) => $query->orderBy('event_date'),
             )
             ->limit($this->isCheckInOfficer() ? 12 : 8)
@@ -1508,7 +1342,7 @@ class Dashboard extends Page
     protected function countCheckInTransactions(): int
     {
         try {
-            return Schema::hasTable('check_ins')
+            return $this->dashboardHasTable('check_ins')
                 ? $this->checkInQuery()->count()
                 : 0;
         } catch (\Throwable $e) {
@@ -1521,7 +1355,7 @@ class Dashboard extends Page
     protected function countFullyCheckedInInvitees(): int
     {
         try {
-            if (! Schema::hasTable('invitees')) {
+            if (! $this->dashboardHasTable('invitees')) {
                 return 0;
             }
 
@@ -1539,7 +1373,7 @@ class Dashboard extends Page
     protected function countPartiallyCheckedInInvitees(): int
     {
         try {
-            if (! Schema::hasTable('invitees')) {
+            if (! $this->dashboardHasTable('invitees')) {
                 return 0;
             }
 
@@ -1557,7 +1391,7 @@ class Dashboard extends Page
     protected function getOfficerRecentCheckIns()
     {
         try {
-            if (! Schema::hasTable('check_ins')) {
+            if (! $this->dashboardHasTable('check_ins')) {
                 return collect();
             }
 
@@ -1565,7 +1399,7 @@ class Dashboard extends Page
 
             if (
                 $this->isCheckInOfficer()
-                && Schema::hasColumn('check_ins', 'checked_in_by')
+                && $this->dashboardHasColumn('check_ins', 'checked_in_by')
             ) {
                 $query->where('checked_in_by', Auth::id());
             }
@@ -1573,7 +1407,7 @@ class Dashboard extends Page
             return $query
                 ->with(['invitee', 'event'])
                 ->orderByDesc(
-                    Schema::hasColumn('check_ins', 'checked_in_at')
+                    $this->dashboardHasColumn('check_ins', 'checked_in_at')
                         ? 'checked_in_at'
                         : 'created_at'
                 )

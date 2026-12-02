@@ -195,16 +195,39 @@ class EventResource extends Resource
                         Forms\Components\DatePicker::make('event_date')
                             ->label('Event Date')
                             ->required()
-                            ->native(false),
+                            ->native(false)
+                            ->live(),
 
                         Forms\Components\TimePicker::make('start_time')
                             ->label('Start Time')
                             ->required()
-                            ->seconds(false),
+                            ->seconds(false)
+                            ->live(),
 
                         Forms\Components\TimePicker::make('end_time')
                             ->label('End Time')
-                            ->seconds(false),
+                            ->seconds(false)
+                            ->live()
+                            ->helperText(function (Forms\Get $get): string {
+                                if (blank($get('end_time')) || blank($get('event_date'))) {
+                                    return 'Optional. Leave blank if the end time is not known. An earlier end time means the following day.';
+                                }
+
+                                try {
+                                    $date = Carbon::parse($get('event_date'))->startOfDay();
+                                    $end = Carbon::parse($get('end_time'));
+                                    $start = filled($get('start_time')) ? Carbon::parse($get('start_time')) : null;
+
+                                    if ($start && $end->format('H:i:s') <= $start->format('H:i:s')) {
+                                        $date->addDay();
+                                        return 'Ends the next day: '.$date->format('M j, Y').' at '.$end->format('g:i A').'.';
+                                    }
+
+                                    return 'Ends on '.$date->format('M j, Y').' at '.$end->format('g:i A').'.';
+                                } catch (\Throwable) {
+                                    return 'End times earlier than or equal to the start time are treated as the following day.';
+                                }
+                            }),
 
                         Forms\Components\Select::make('status')
                             ->label('Status')
@@ -461,7 +484,7 @@ class EventResource extends Resource
                     ->collapsible(),
 
                 Forms\Components\Section::make('WhatsApp Settings')
-                    ->description('The backend selects the invitation template automatically when automatic routing is enabled.')
+                    ->description('Choose the single WhatsApp template used by Send WhatsApp in Invitees.')
                     ->icon('heroicon-o-chat-bubble-left-right')
                     ->schema([
                         Forms\Components\Placeholder::make('automatic_whatsapp_template')
@@ -472,16 +495,16 @@ class EventResource extends Resource
                             ->visible(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
                             ->dehydrated(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
                             ->label('Default WhatsApp Template')
-                            ->default(fn () => \App\Models\MessageTemplate::query()
-                                ->whereNull('event_id')->where('channel', 'whatsapp')->where('type', 'invitation')
+                            ->default(fn (): ?int => \App\Models\MessageTemplate::query()
+                                ->whereNull('event_id')
+                                ->where('channel', 'whatsapp')
+                                ->where('type', 'invitation')
                                 ->where('status', 'active')
-                                ->where('whatsapp_template_name', config('whatsapp_templates.invitation.name'))
-                                ->where('whatsapp_language_code', config('whatsapp_templates.invitation.language'))
+                                ->where('whatsapp_template_name', 'elive_social_invitation_sw')
                                 ->value('id'))
                             ->options(function (?\App\Models\Event $record): array {
                                 return \App\Models\MessageTemplate::query()
                                     ->where('channel', 'whatsapp')
-                                    ->where('type', 'invitation')
                                     ->where('status', 'active')
                                     ->whereNotNull('whatsapp_template_name')
                                     ->where('whatsapp_template_name', '!=', '')
@@ -502,7 +525,7 @@ class EventResource extends Resource
                             })
                             ->searchable()
                             ->preload()
-                            ->helperText('Choose an active Meta-approved template here. The Invitees Send WhatsApp action will use only this template.')
+                            ->helperText('Defaults to eLive Social Invitation Swahili for new events. Existing events without a selection use this approved invitation template automatically. You can select another approved template.')
                             ->columnSpanFull(),
                     ])
                     ->collapsible(),
@@ -538,10 +561,11 @@ class EventResource extends Resource
                         Forms\Components\Select::make('auto_thank_you_scope')
                             ->label('Automatic Recipients')
                             ->options([
-                                'checked_in' => 'Checked-in Guests (recommended)',
-                                'attending' => 'Confirmed Attending Guests',
+                                'all_active' => 'All Invitees (active or used cards)',
                             ])
-                            ->default('checked_in')
+                            ->default('all_active')
+                            ->afterStateHydrated(fn (Forms\Components\Select $component) => $component->state('all_active'))
+                            ->helperText('Send to invited cardholders regardless of RSVP or check-in. Used cards count as valid attendees; cancelled cards are excluded.')
                             ->required(fn (Forms\Get $get): bool => $get('thank_you_mode') === 'automatic')
                             ->visible(fn (Forms\Get $get): bool => $get('thank_you_mode') === 'automatic'),
 
@@ -556,7 +580,7 @@ class EventResource extends Resource
 
                         Forms\Components\Placeholder::make('thank_you_notice')
                             ->label('Sending rules')
-                            ->content('Automatic mode requires an active SMS thank_you template and a running Laravel scheduler. Each eligible guest receives at most one automatic attempt. Thank-you messages use SMS only.')
+                            ->content('Automatic mode requires an active SMS thank_you template and a running Laravel scheduler. Each eligible invitee gets at most one automatic attempt. Only active or used cards with a phone number qualify. Review the thank-you message so it does not imply every recipient attended.')
                             ->visible(fn (Forms\Get $get): bool => $get('thank_you_mode') === 'automatic')
                             ->columnSpanFull(),
                     ])

@@ -63,6 +63,8 @@ class SmsInvitationRecipientsService
             ->where('event_id', $invitee->event_id)->where('invitee_id', $invitee->id)
             ->whereIn('sms_type', ['invitation', 'invitation_card'])
             ->whereIn('status', ['pending', 'queued', 'sending', 'sent', 'accepted', 'submitted', 'logged', 'delivered'])
+            ->when($invitee->invitation_phone_changed_at, fn ($query) =>
+                $query->where('id', '>', (int) $invitee->invitation_sms_reset_log_id))
             ->exists()) {
             return 'An invitation SMS is already in progress or accepted by the provider.';
         }
@@ -71,6 +73,8 @@ class SmsInvitationRecipientsService
             ->where('event_id', $invitee->event_id)->where('invitee_id', $invitee->id)
             ->where('channel', 'sms')->where('type', 'invitation')
             ->whereIn('status', ['pending', 'queued', 'submitted', 'accepted', 'sent', 'logged', 'delivered'])
+            ->when($invitee->invitation_phone_changed_at, fn ($query) =>
+                $query->where('id', '>', (int) $invitee->invitation_message_reset_log_id))
             ->exists()) {
             return 'An invitation SMS has already been logged or submitted.';
         }
@@ -83,6 +87,7 @@ class SmsInvitationRecipientsService
         if (! array_key_exists($scope, self::scopes())
             || $invitee->card_status !== Invitee::CARD_STATUS_ACTIVE
             || blank($invitee->phone) || blank($invitee->short_code)
+            || ! app(SmsService::class)->isTanzanianMobileNumber($invitee->phone)
             || $this->exclusionReason($invitee) !== null) {
             return false;
         }
@@ -148,7 +153,7 @@ class SmsInvitationRecipientsService
             && \Illuminate\Support\Carbon::parse($latest->updated_at)->lte(now()->subDay());
     }
 
-    public function counts(Event $event, string $scope): array
+    public function counts(Event $event, string $scope, ?array $targetIds = null): array
     {
         if (! array_key_exists($scope, self::scopes())) {
             return ['eligible' => 0, 'excluded' => 0];
@@ -157,7 +162,7 @@ class SmsInvitationRecipientsService
         $eligible = 0;
         $excluded = 0;
 
-        $this->candidateQuery($event)->chunkById(200, function ($invitees) use ($scope, &$eligible, &$excluded): void {
+        $this->candidateQuery($event)->when($targetIds !== null, fn ($query) => $query->whereKey($targetIds))->chunkById(200, function ($invitees) use ($scope, &$eligible, &$excluded): void {
             foreach ($invitees as $invitee) {
                 if ($this->eligible($invitee, $scope)) {
                     $eligible++;

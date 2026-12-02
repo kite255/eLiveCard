@@ -137,6 +137,11 @@ class SmsService
     ): array {
         $invitee->loadMissing(['event', 'cardType']);
 
+        // SMS is Tanzania-only in eLive Card. Keep international contacts for WhatsApp.
+        if (! $this->isTanzanianMobileNumber($invitee->phone)) {
+            throw new \InvalidArgumentException('SMS is available only for Tanzanian mobile numbers. Use WhatsApp for international contacts.');
+        }
+
         $phone = $this->formatPhone($invitee->phone);
         $message = trim($message);
         $reference = 'elive_' . $type . '_' . $invitee->id . '_' . Str::upper(Str::random(8));
@@ -811,17 +816,21 @@ class SmsService
      * may be unavailable or wrongly documented. This method must not crash the UI/job.
      * It returns a structured response instead.
      */
-    public function getDeliveryReport(string $shootId): array
+    public function getDeliveryReport(string $shootId, bool $auditRoutineLookup = true): array
     {
         $shootId = trim($shootId);
 
-        AuditLogService::system(
-            action: 'sms.delivery_report_requested',
-            description: 'SMS delivery report lookup was requested.',
-            metadata: [
-                'shoot_id' => $shootId,
-            ],
-        );
+        if ($auditRoutineLookup) {
+            AuditLogService::system(
+                action: 'sms.delivery_report_requested',
+                description: 'SMS delivery report lookup was requested.',
+                metadata: [
+                    'shoot_id' => $shootId,
+                ],
+            );
+        } else {
+            Log::debug('Scheduled SMS delivery report lookup');
+        }
 
         if (blank($shootId)) {
             return [
@@ -938,15 +947,16 @@ class SmsService
      * If the provider delivery endpoint fails, the SMS must remain "sent" because
      * the original send API already accepted/submitted the message.
      */
-    public function refreshDeliveryReport(string $shootId): array
+    public function refreshDeliveryReport(string $shootId, bool $auditRoutineLookup = true): array
     {
-        $reportResponse = $this->getDeliveryReport($shootId);
+        $reportResponse = $this->getDeliveryReport($shootId, $auditRoutineLookup);
 
         if (! ($reportResponse['success'] ?? false)) {
             $this->markDeliveryReportUnavailable(
                 shootId: $shootId,
                 message: $reportResponse['message'] ?? 'Delivery report unavailable.',
                 response: $reportResponse,
+                auditRoutineLookup: $auditRoutineLookup,
             );
 
             return $reportResponse;
@@ -961,22 +971,31 @@ class SmsService
         }
 
         if (! is_array($reports) || $reports === []) {
-            $providerStatus = $data['status']
-                ?? $data['provider_status']
+            $reports = [];
+            $providerStatus = $data['provider_status']
                 ?? $data['messageStatus']
                 ?? $data['message_status']
+                ?? $data['status']
                 ?? null;
 
-            if (filled($providerStatus)) {
-                $reports = [[
-                    'status' => $providerStatus,
-                    'message' => $data['message'] ?? null,
-                ]];
+            // A generic request success does not confirm delivery of the SMS.
+            if (is_string($providerStatus) && ! in_array(strtolower(trim($providerStatus)), ['', 'success', 'ok'], true)) {
+                $reports = [array_merge($data, ['status' => $providerStatus])];
             }
         }
 
+        $reports = array_filter($reports ?? [], static fn ($report): bool => is_array($report) && $report !== []);
+
+        if ($reports === []) {
+            $reportResponse['success'] = false;
+            $reportResponse['message'] = 'The provider returned no SMS delivery receipt.';
+            $this->markDeliveryReportUnavailable($shootId, $reportResponse['message'], $reportResponse, $auditRoutineLookup);
+
+            return $reportResponse;
+        }
+
         foreach ($reports as $report) {
-            $this->updateDeliveryReportLogs($shootId, is_array($report) ? $report : []);
+            $this->updateDeliveryReportLogs($shootId, $report);
         }
 
         return $reportResponse;
@@ -1032,20 +1051,38 @@ class SmsService
      * - Do NOT overwrite provider_response because it contains the original send response/shootId.
      * - Store the delivery-report error only in error/provider_status fields.
      */
-    protected function markDeliveryReportUnavailable(string $shootId, string $message, array $response = []): void
+    protected function markDeliveryReportUnavailable(string $shootId, string $message, array $response = [], bool $auditRoutineLookup = true): void
     {
         $now = now();
         $encodedResponse = json_encode($response);
 
-        AuditLogService::system(
-            action: 'sms.delivery_report_unavailable',
-            description: 'SMS delivery report was unavailable; the original sent status was preserved.',
-            metadata: [
-                'shoot_id' => $shootId,
-                'message' => $message,
-                'response' => $response,
-            ],
-        );
+        // Keep manual requests and the first unavailable state for a scheduled SMS.
+        // Repeated background failures remain visible in the SMS log and scheduler output.
+        $firstUnavailable = ! $auditRoutineLookup && filled($shootId)
+            && Schema::hasTable('sms_logs')
+            && Schema::hasColumn('sms_logs', 'provider_status')
+            && DB::table('sms_logs')->where('provider_message_id', $shootId)
+                ->where(function ($query): void {
+                    $query->whereNull('provider_status')
+                        ->orWhere('provider_status', '!=', 'delivery_report_unavailable');
+                })
+                ->where(function ($query): void {
+                    $query->whereNull('status')->orWhereNotIn('status', [
+                        'delivered', 'read', 'failed', 'undelivered', 'expired', 'rejected',
+                    ]);
+                })->exists();
+
+        if ($auditRoutineLookup || $firstUnavailable) {
+            AuditLogService::system(
+                action: 'sms.delivery_report_unavailable',
+                description: 'SMS delivery report was unavailable; the original sent status was preserved.',
+                metadata: [
+                    'shoot_id' => $shootId,
+                    'message' => $message,
+                    'response' => $response,
+                ],
+            );
+        }
 
         foreach (['message_logs', 'sms_logs'] as $table) {
             if (! Schema::hasTable($table)) {
@@ -1069,10 +1106,10 @@ class SmsService
             /*
              * Keep the display status honest:
              * - If the SMS is still sent/queued/sending/unknown, keep or set it to sent.
-             * - Never mark it as failed because only the report lookup failed.
+             * - Keep a previously confirmed terminal result if only the lookup failed.
              */
             if (in_array('status', $columns, true)) {
-                $update['status'] = DB::raw("CASE WHEN status IN ('delivered', 'failed', 'undelivered', 'expired', 'rejected') THEN status ELSE 'sent' END");
+                $update['status'] = 'sent';
             }
 
             $safeUpdate = Arr::only($update, $columns);
@@ -1093,6 +1130,13 @@ class SmsService
 
                     if (in_array('shoot_id', $columns, true)) {
                         $query->orWhere('shoot_id', $shootId);
+                    }
+                })
+                ->where(function ($query) use ($columns): void {
+                    if (in_array('status', $columns, true)) {
+                        $query->whereNull('status')->orWhereNotIn('status', [
+                            'delivered', 'read', 'failed', 'undelivered', 'expired', 'rejected',
+                        ]);
                     }
                 })
                 ->update($safeUpdate);
@@ -1152,7 +1196,7 @@ class SmsService
         ];
 
         if ($status === 'sent') {
-            $update['sent_at'] = DB::raw('COALESCE(sent_at, NOW())');
+            $update['sent_at'] = DB::raw('COALESCE(sent_at, CURRENT_TIMESTAMP)');
             $update['delivered_at'] = null;
             $update['failed_at'] = null;
             $update['error_message'] = null;
@@ -1191,6 +1235,14 @@ class SmsService
             $update['failed_at'] = null;
         }
 
+        // Provider responses can use +255, 255, 0-prefixed numbers, spaces,
+        // or hyphens. Match by the actual provider shoot ID first, and use a
+        // normalized phone only to disambiguate when a shoot ID has multiple
+        // recipients. Do not silently fail to update a unique receipt.
+        $mobile = $report['mobile'] ?? $report['phone'] ?? $report['recipient'] ?? null;
+        $normalizedMobile = $this->normalizeDeliveryReportPhone($mobile);
+        $terminalStatuses = ['delivered', 'read', 'failed', 'undelivered', 'expired', 'rejected'];
+
         foreach (['message_logs', 'sms_logs'] as $table) {
             if (! Schema::hasTable($table)) {
                 continue;
@@ -1199,45 +1251,93 @@ class SmsService
             $columns = Schema::getColumnListing($table);
             $safeUpdate = Arr::only($update, $columns);
 
-            if ($safeUpdate === []) {
+            if ($safeUpdate === [] || ! in_array('id', $columns, true)) {
                 continue;
             }
 
-            $query = DB::table($table)
-                ->where(function ($query) use ($columns, $shootId) {
-                    if (in_array('provider_message_id', $columns, true)) {
-                        $query->orWhere('provider_message_id', $shootId);
+            $referenceColumns = array_values(array_intersect(
+                ['provider_message_id', 'message_id', 'shoot_id'],
+                $columns,
+            ));
+
+            if ($referenceColumns === []) {
+                continue;
+            }
+
+            $matching = DB::table($table)
+                ->where(function ($query) use ($referenceColumns, $shootId): void {
+                    foreach ($referenceColumns as $column) {
+                        $query->orWhere($column, $shootId);
+                    }
+                })
+                ->get(array_values(array_unique(array_merge(
+                    ['id', 'status'],
+                    array_intersect(['phone', 'recipient', 'to'], $columns),
+                ))));
+
+            if ($matching->isEmpty()) {
+                Log::warning('SMS delivery receipt has no matching local record', [
+                    'table' => $table,
+                    'shoot_id' => $shootId,
+                ]);
+                continue;
+            }
+
+            $targets = $matching;
+            if ($normalizedMobile !== '' && $matching->count() > 1) {
+                $targets = $matching->filter(function ($row) use ($normalizedMobile): bool {
+                    foreach (['phone', 'recipient', 'to'] as $column) {
+                        if (isset($row->{$column})
+                            && $this->normalizeDeliveryReportPhone($row->{$column}) === $normalizedMobile) {
+                            return true;
+                        }
                     }
 
-                    if (in_array('message_id', $columns, true)) {
-                        $query->orWhere('message_id', $shootId);
-                    }
-
-                    if (in_array('shoot_id', $columns, true)) {
-                        $query->orWhere('shoot_id', $shootId);
-                    }
-                });
-
-            $mobile = $report['mobile'] ?? $report['phone'] ?? $report['recipient'] ?? null;
-
-            if (filled($mobile)) {
-                $query->where(function ($query) use ($columns, $mobile) {
-                    if (in_array('phone', $columns, true)) {
-                        $query->orWhere('phone', $mobile);
-                    }
-
-                    if (in_array('recipient', $columns, true)) {
-                        $query->orWhere('recipient', $mobile);
-                    }
-
-                    if (in_array('to', $columns, true)) {
-                        $query->orWhere('to', $mobile);
-                    }
+                    return false;
                 });
             }
 
-            $query->update($safeUpdate);
+            if ($targets->isEmpty()) {
+                Log::warning('SMS receipt mobile does not match multi-recipient shoot ID', [
+                    'table' => $table,
+                    'shoot_id' => $shootId,
+                ]);
+                continue;
+            }
+
+            foreach ($targets as $target) {
+                // A delayed submitted/unknown response must never erase a
+                // previously confirmed delivered or failed status.
+                if (in_array((string) $target->status, $terminalStatuses, true)
+                    && ! in_array($status, $terminalStatuses, true)) {
+                    continue;
+                }
+
+                DB::table($table)
+                    ->where('id', $target->id)
+                    ->when(
+                        ! in_array($status, $terminalStatuses, true),
+                        fn ($query) => $query->whereNotIn('status', $terminalStatuses),
+                    )
+                    ->update($safeUpdate);
+            }
         }
+    }
+
+    protected function normalizeDeliveryReportPhone(mixed $phone): string
+    {
+        $digits = preg_replace('/\\D+/', '', (string) $phone) ?? '';
+
+        // Tanzania domestic and international forms: 07..., 2557..., +2557...
+        if (strlen($digits) === 10 && str_starts_with($digits, '0')) {
+            return '255'.substr($digits, 1);
+        }
+
+        if (strlen($digits) === 9) {
+            return '255'.$digits;
+        }
+
+        return $digits;
     }
 
     protected function normalizeProviderDeliveryStatus(?string $providerStatus, ?string $providerStatusCode = null): string
@@ -1261,6 +1361,10 @@ class SmsService
                 'success',
                 'delivrd',
             ], true) => 'delivered',
+
+            // Provider Buffered means awaiting delivery, not handset-delivered.
+            // Check before ACK so an acknowledgement cannot override Buffered.
+            in_array($status, ['buffered', 'buffer', 'buffering'], true) => 'pending',
 
             in_array($status, [
                 'operator_submitted',
@@ -1332,9 +1436,9 @@ class SmsService
     protected function providerReportTime(array $report): ?Carbon
     {
         $time = $report['deliveryTime']
-            ?? $report['sentAt']
             ?? $report['deliveredAt']
             ?? $report['deliveryAt']
+            ?? $report['sentAt']
             ?? $report['updatedAt']
             ?? null;
 
@@ -1586,36 +1690,63 @@ class SmsService
         return $this->privateInvitationLink($invitee);
     }
 
+    /**
+     * Normalize Tanzanian local numbers and international E.164-style numbers
+     * for the SMS provider. This checks syntax, not provider country coverage.
+     *
+     * @throws \InvalidArgumentException
+     */
+    /**
+     * Sending policy: SMS is only allowed for Tanzanian mobile destinations.
+     * Formatting alone may accept E.164 international numbers for other purposes.
+     */
+    public function isTanzanianMobileNumber(?string $phone): bool
+    {
+        try {
+            $digits = $this->formatPhone($phone);
+
+            return (bool) preg_match('/^255[67]\\d{8}$/', $digits);
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
+    }
+
     public function formatPhone(?string $phone): string
     {
-        $hasCountryCode = str_starts_with(ltrim((string) $phone), '+');
-        $phone = preg_replace('/\D+/', '', (string) $phone);
+        $input = trim((string) $phone);
 
-        if (blank($phone)) {
-            throw new \Exception('Invitee phone number is missing.');
+        if ($input === '') {
+            throw new \InvalidArgumentException('Invitee phone number is missing.');
         }
 
-        if (str_starts_with($phone, '00255')) {
-            $phone = '255' . substr($phone, 5);
+        // Phone separators are allowed, but letters, extensions and symbols
+        // must never be silently stripped into a different destination.
+        if (! preg_match('/^\\+?[0-9\\s().-]+$/', $input)) {
+            throw new \InvalidArgumentException('Invalid phone number.');
         }
 
-        if (str_starts_with($phone, '2550')) {
-            $phone = '255' . substr($phone, 4);
+        $digits = preg_replace('/\\D+/', '', $input);
+
+        if (str_starts_with($digits, '00')) {
+            $digits = substr($digits, 2);
         }
 
-        if (str_starts_with($phone, '0') && strlen($phone) === 10) {
-            $phone = '255' . substr($phone, 1);
+        // Tanzania-only local notation: 07..., 06..., or 7... / 6....
+        if (preg_match('/^0[67]\\d{8}$/', $digits)) {
+            $digits = '255' . substr($digits, 1);
+        } elseif (preg_match('/^[67]\\d{8}$/', $digits) && ! str_starts_with($input, '+')) {
+            $digits = '255' . $digits;
+        } elseif (preg_match('/^2550[67]\\d{8}$/', $digits)) {
+            $digits = '255' . substr($digits, 4);
         }
 
-        if (! $hasCountryCode && strlen($phone) === 9 && preg_match('/^[67]/', $phone)) {
-            $phone = '255' . $phone;
+        // E.164 permits 8-15 digits in total and may not start with zero.
+        // The provider still decides whether a destination country is supported.
+        if (! preg_match('/^[1-9]\\d{7,14}$/', $digits)) {
+            throw new \InvalidArgumentException('Invalid phone number.');
         }
 
-        if (! preg_match('/^255[67]\d{8}$/', $phone)) {
-            throw new \Exception('Invalid Tanzania phone number: ' . $phone);
-        }
-
-        return $phone;
+        return $digits;
     }
 
     protected function classifySmsFailure(string $message): string
