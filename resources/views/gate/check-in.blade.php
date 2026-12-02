@@ -1177,7 +1177,7 @@
                 <span id="stickyInviteeSummary">Scan or search an invitee first.</span>
             </div>
 
-            <div class="sticky-guest-select">
+            <div class="sticky-guest-select" id="stickyGuestSelect">
                 <label for="stickyGuestCount">Guests</label>
                 <select id="stickyGuestCount">
                     <option value="1">1 guest</option>
@@ -1185,6 +1185,10 @@
             </div>
         </div>
 
+        <div id="doubleAdmissionActions" hidden style="display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%">
+            <button type="button" class="btn-primary" onclick="confirmCheckIn(2)">Check In Both Guests</button>
+            <button type="button" class="btn-light" onclick="confirmCheckIn(1)">Check In 1 Guest</button>
+        </div>
         <button
             type="button"
             id="stickyConfirmButton"
@@ -1295,6 +1299,7 @@
     let scanRequest = null;
 
     function switchGateTab(tab) {
+        if (checkInInProgress || verificationInProgress) return;
         ['scan', 'attendees', 'statistics', 'recent'].forEach(key => {
             document.getElementById('gateTab' + key.charAt(0).toUpperCase() + key.slice(1)).hidden = key !== tab;
             document.querySelector('[data-tab="' + key + '"]').classList.toggle('active', key === tab);
@@ -1599,6 +1604,12 @@
                 : 'Confirm Check-in';
         }
 
+        selectEl.value = String(remaining);
+        document.getElementById('stickyGuestSelect').hidden = gateLimit <= 2 || remaining === 1;
+        document.getElementById('doubleAdmissionActions').hidden = !(gateLimit === 2 && remaining === 2);
+        button.hidden = gateLimit === 2 && remaining === 2;
+        button.innerText = remaining === 1 ? 'Check In 1 Guest' : 'Check In ' + selectEl.value + ' Guests';
+        selectEl.onchange = () => { button.innerText = 'Check In ' + selectEl.value + (selectEl.value === '1' ? ' Guest' : ' Guests'); };
         bar.classList.toggle('active', remaining > 0);
     }
 
@@ -1611,6 +1622,7 @@
     }
 
     function hasCardField(invitee, key) {
+        if (['table_number','category'].includes(key) && ['', '-', 'N/A', 'null'].includes(String(invitee?.[key] ?? '').trim())) return false;
         const keys = invitee?.visible_card_fields || [];
         return keys.includes(key) || (key === 'allowed_guests' && keys.includes('guest_count'));
     }
@@ -1645,8 +1657,8 @@
         infoEl.innerHTML = `
             <div class="info-row"><span>Name</span><span>${escapeHtml(invitee.name)}</span></div>
 
-            ${hasCardField(invitee, 'serial_number') ? `<div class="info-row"><span>Serial</span><span>${escapeHtml(invitee.serial_number)}</span></div>` : ''}
-            ${hasCardField(invitee, 'card_type') ? `<div class="info-row"><span>Card Type</span><span>${escapeHtml(invitee.card_type)}</span></div>` : ''}
+            
+            <div class="info-row"><span>Card Type</span><span>${escapeHtml(invitee.card_type)}</span></div>
 
             ${hasCardField(invitee, 'allowed_guests') ? `<div class="info-row"><span>Allowed Guests</span><span>${escapeHtml(invitee.allowed_guests)}</span></div>` : ''}
 
@@ -1658,7 +1670,7 @@
         `;
 
         if (type === 'success' && remainingGuests > 0) {
-            guestControl.style.display = 'block';
+            guestControl.style.display = 'none';
             showStickyCheckInBar(invitee);
         }
     }
@@ -1762,11 +1774,21 @@
         document.getElementById('popupTime').innerText =
             checkedInTime ? `Checked in at ${checkedInTime}` : '';
 
+        document.getElementById('popupPreviouslyCheckedIn').closest('.popup-info').hidden = true;
+        document.getElementById('popupSerialNumber').closest('.popup-info').hidden = true;
+        document.getElementById('popupGuestsNow').closest('.popup-info').hidden = !details.guests_checked_in_now;
         popup.classList.add('active');
         document.body.style.overflow = 'hidden';
+        if (status === 'success') {
+            navigator.vibrate?.(100);
+            window.clearTimeout(popupAutoCloseTimer);
+            popupAutoCloseTimer = window.setTimeout(closeCheckInPopup, 1600);
+        }
     }
 
+    let popupAutoCloseTimer = null;
     function closeCheckInPopup() {
+        window.clearTimeout(popupAutoCloseTimer);
         const popup = document.getElementById('checkInPopup');
 
         if (popup) {
@@ -1779,8 +1801,6 @@
 
     function resetForNextGuest() {
         clearSelection();
-        lastScannedValue = null;
-        lastScannedAt = 0;
 
         const input = document.getElementById('manualInput');
         const resultBox = document.getElementById('resultBox');
@@ -1901,12 +1921,17 @@
             const invitee = data.invitee || null;
             const status = data.status || 'error';
 
+            if (data.auto_checked_in === true && response.ok) {
+                hideStickyCheckInBar();
+                showCheckInPopup(data);
+                return;
+            }
             const inviteeCanEnter = canAdmitInvitee(invitee);
 
             if (
                 invitee &&
                 inviteeCanEnter &&
-                (status === 'success' || status === 'warning')
+                status === 'success' && response.ok
             ) {
                 showResult(
                     'success',
@@ -1936,6 +1961,7 @@
                 return;
             }
 
+            clearSelection();
             scheduleScannerRestart();
         } catch (error) {
             if (error.name !== 'AbortError') {
@@ -1960,10 +1986,10 @@
         const input = document.getElementById('manualInput');
         const value = input?.value || '';
 
-        stopScanner().finally(() => verifyValue(value, 'manual'));
+        verifyValue(value, 'manual');
     }
 
-    async function confirmCheckIn() {
+    async function confirmCheckIn(quantity = null) {
         if (!selectedInviteeId || checkInInProgress) {
             if (!selectedInviteeId) {
                 showResult(
@@ -1977,7 +2003,7 @@
         }
 
         const guestCountInput = document.getElementById('stickyGuestCount');
-        const guestCount = Number.parseInt(guestCountInput?.value || '1', 10);
+        const guestCount = quantity ?? Number.parseInt(guestCountInput?.value || '1', 10);
 
         if (
             !Number.isInteger(guestCount) ||
@@ -1996,6 +2022,7 @@
         const confirmButton = document.getElementById('stickyConfirmButton');
 
         checkInInProgress = true;
+        document.querySelectorAll('#doubleAdmissionActions button').forEach(b => b.disabled = true);
 
         if (confirmButton) {
             confirmButton.disabled = true;
@@ -2015,6 +2042,7 @@
                 body: JSON.stringify({
                     invitee_id: selectedInviteeId,
                     guest_count: guestCount,
+                    expected_checked_in_count: Number(selectedInvitee?.checked_in_count ?? 0),
                 }),
             });
 
@@ -2054,10 +2082,11 @@
             );
         } finally {
             checkInInProgress = false;
+            document.querySelectorAll('#doubleAdmissionActions button').forEach(b => b.disabled = false);
 
             if (confirmButton && !document.getElementById('checkInPopup')?.classList.contains('active')) {
                 confirmButton.disabled = false;
-                confirmButton.innerText = 'Confirm Check-in';
+                confirmButton.innerText = 'Check In ' + (guestCountInput?.value || '1') + ' Guest(s)';
             }
         }
     }
@@ -2332,6 +2361,9 @@
 
                     if (
                         scanLocked ||
+                        selectedInviteeId ||
+                        document.getElementById('checkInPopup')?.classList.contains('active') ||
+                        document.getElementById('gateTabScan').hidden ||
                         verificationInProgress ||
                         checkInInProgress ||
                         (
@@ -2348,7 +2380,6 @@
 
                     setScannerStatus('warning', 'QR detected. Verifying invitation...');
 
-                    await stopScanner();
                     await verifyValue(decodedText, 'scanner');
                 },
                 () => {
