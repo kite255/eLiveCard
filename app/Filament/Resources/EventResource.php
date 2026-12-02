@@ -466,9 +466,16 @@ class EventResource extends Resource
                     ->schema([
                         Forms\Components\Select::make('default_whatsapp_template_id')
                             ->label('Default WhatsApp Template')
+                            ->default(fn () => \App\Models\MessageTemplate::query()
+                                ->whereNull('event_id')->where('channel', 'whatsapp')->where('type', 'invitation')
+                                ->where('status', 'active')
+                                ->where('whatsapp_template_name', config('whatsapp_templates.invitation.name'))
+                                ->where('whatsapp_language_code', config('whatsapp_templates.invitation.language'))
+                                ->value('id'))
                             ->options(function (?\App\Models\Event $record): array {
                                 return \App\Models\MessageTemplate::query()
                                     ->where('channel', 'whatsapp')
+                                    ->where('type', 'invitation')
                                     ->where('status', 'active')
                                     ->whereNotNull('whatsapp_template_name')
                                     ->where('whatsapp_template_name', '!=', '')

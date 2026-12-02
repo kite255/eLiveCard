@@ -310,7 +310,10 @@ class WhatsAppApiCloudService
             $imageUrl = url($imageUrl);
         }
 
-        $templateName = $campaign->whatsapp_template_name ?: 'contribution_card_sw';
+        $templateName = $campaign->whatsapp_template_name ?: config('whatsapp_templates.contribution.name');
+        $languageCode = $templateName === config('whatsapp_templates.contribution.name')
+            ? config('whatsapp_templates.contribution.language')
+            : ($campaign->whatsapp_language_code ?: MessageTemplate::LANGUAGE_SWAHILI);
         $components = [$this->imageHeaderComponent($imageUrl)];
 
         // contribution_plain has a static body: Meta rejects unexpected body parameters.
@@ -324,7 +327,7 @@ class WhatsAppApiCloudService
         return $this->sendTemplate(
             phone: $recipient->phone,
             templateName: $templateName,
-            languageCode: $campaign->whatsapp_language_code ?: MessageTemplate::LANGUAGE_SWAHILI,
+            languageCode: $languageCode,
             components: $components,
             messageType: MessageTemplate::TYPE_CONTRIBUTION,
             contributionRecipient: $recipient,
@@ -431,6 +434,8 @@ class WhatsAppApiCloudService
                 'A valid WhatsApp recipient phone number is required.'
             );
         }
+
+        \App\Support\WhatsAppStagingRecipient::ensureAllowed($recipient);
 
         // Log only the template structure, not phone numbers, image URLs, or tokens.
         if ($contributionRecipient) {
