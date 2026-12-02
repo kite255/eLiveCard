@@ -29,7 +29,7 @@ class InvitationWhatsAppDeliveryStatusService
                 END FROM whatsapp_template_sends wt
                 WHERE wt.event_id = invitees.event_id AND wt.invitee_id = invitees.id
                 AND wt.phone_generation = invitees.invitation_phone_generation
-                AND wt.message_template_id = (SELECT e.default_whatsapp_template_id FROM events e WHERE e.id = invitees.event_id)
+                AND EXISTS (SELECT 1 FROM message_templates mt WHERE mt.id = wt.message_template_id AND mt.channel = 'whatsapp' AND mt.type = 'invitation')
                 ORDER BY wt.id DESC LIMIT 1)" : 'NULL';
 
         $raw = "COALESCE({$receipt}, {$claim}, CASE WHEN invitees.whatsapp_status IN ('sent','submitted','delivered','read','failed','queued','sending','pending') THEN 'unknown' ELSE 'not_sent' END)";
@@ -44,6 +44,26 @@ class InvitationWhatsAppDeliveryStatusService
             WHEN 'sending' THEN 'queued' WHEN 'processing' THEN 'queued'
             WHEN 'logged' THEN 'logged_only' WHEN 'unverified' THEN 'unknown' WHEN 'not_sent' THEN 'not_sent'
             ELSE 'unknown' END";
+    }
+
+    /** Do not treat an active claim under any previous template as unsent. */
+    public function inFlightExpression(): string
+    {
+        return "EXISTS (SELECT 1 FROM whatsapp_template_sends wt
+            JOIN message_templates mt ON mt.id = wt.message_template_id
+            WHERE wt.event_id = invitees.event_id AND wt.invitee_id = invitees.id
+            AND wt.phone_generation = invitees.invitation_phone_generation
+            AND mt.channel = 'whatsapp' AND mt.type = 'invitation'
+            AND wt.status IN ('pending', 'queued', 'sending', 'processing', 'unverified'))";
+    }
+
+    public function submittedExpression(): string
+    {
+        return "EXISTS (SELECT 1 FROM message_logs ml
+            WHERE ml.event_id = invitees.event_id AND ml.invitee_id = invitees.id
+            AND ml.channel = 'whatsapp' AND ml.type = 'invitation'
+            AND (invitees.invitation_phone_changed_at IS NULL OR ml.id > COALESCE(invitees.invitation_message_reset_log_id, 0))
+            AND ml.status IN ('submitted', 'accepted', 'sent', 'delivered', 'read'))";
     }
 
     /** Timestamp from the same current invitation log, never a reminder. */
