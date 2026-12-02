@@ -632,7 +632,8 @@ class GateCheckInController extends Controller
 
     private function responseCodeForServiceResult(array $result): int
     {
-        return $this->responseStatusForServiceResult($result) === 'warning'
+        return ($result['title'] ?? null) === 'Invitation Changed'
+            || $this->responseStatusForServiceResult($result) === 'warning'
             ? 409
             : 422;
     }
