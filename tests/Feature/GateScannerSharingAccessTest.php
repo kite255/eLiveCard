@@ -219,4 +219,26 @@ class GateScannerSharingAccessTest extends TestCase
         $this->actingAs($officer)->get($scanner)->assertForbidden();
         $this->actingAs($officer)->get($namedScanner)->assertForbidden();
     }
+    public function test_camera_requires_exact_qr_and_single_card_is_admitted_once(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
+        $event = Event::query()->create(['user_id' => $owner->id, 'title' => 'Single gate',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE]);
+        $type = CardType::query()->create(['event_id' => $event->id, 'name' => 'Single',
+            'allowed_people' => 1, 'is_active' => true]);
+        $invitee = Invitee::query()->create(['event_id' => $event->id, 'card_type_id' => $type->id,
+            'name' => 'Single Guest', 'phone' => '255700000003', 'allowed_guests' => 1,
+            'card_status' => Invitee::CARD_STATUS_ACTIVE]);
+        $event->enableGateShare();
+        $url = $event->gateShareUrl();
+        $this->postJson($url.'/verify', ['source' => 'scanner', 'scanned_value' => 'Single Guest'])->assertNotFound();
+        $this->postJson($url.'/verify', ['source' => 'manual', 'search' => 'Single Guest'])->assertOk();
+        $this->assertSame(0, (int) $invitee->fresh()->checked_in_count);
+        $this->postJson($url.'/verify', ['source' => 'scanner', 'scanned_value' => $invitee->qr_token])
+            ->assertOk()->assertJsonPath('auto_checked_in', true);
+        $this->assertSame(1, (int) $invitee->fresh()->checked_in_count);
+        $this->postJson($url.'/verify', ['source' => 'scanner', 'scanned_value' => $invitee->qr_token])
+            ->assertOk()->assertJsonPath('status', 'warning');
+        $this->assertSame(1, (int) $invitee->fresh()->checked_in_count);
+    }
 }
