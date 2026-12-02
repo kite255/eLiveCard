@@ -8,6 +8,7 @@ use App\Services\AuditLogService;
 use App\Services\SmsService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Container\Container;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -30,7 +31,10 @@ class SendInvitationSmsJob implements ShouldQueue
         public ?string $customMessage = null,
         public bool $forceResend = false,
     ) {
-        $this->onQueue(self::QUEUE);
+        $queue = Container::getInstance()->bound('config')
+            ? (string) config('messaging.sms_queue', self::QUEUE)
+            : self::QUEUE;
+        $this->onQueue($queue);
     }
 
     public function middleware(): array
@@ -150,6 +154,25 @@ class SendInvitationSmsJob implements ShouldQueue
         }
 
         if ($invitee->card_status !== Invitee::CARD_STATUS_ACTIVE) {
+            return;
+        }
+
+        // Safety net for invitations queued before recipient-country validation.
+        // Do not retry or submit international numbers to the Tanzania-only SMS gateway.
+        if (! $smsService->isTanzanianMobileNumber($invitee->phone)) {
+            AuditLogService::record(
+                action: 'invitation_sms.country_unsupported',
+                subject: $invitee,
+                eventId: $event->id,
+                description: 'Invitation SMS skipped: international contacts must use WhatsApp.',
+                metadata: ['invitee_id' => $invitee->id],
+            );
+
+            Log::info('International invitation SMS skipped; WhatsApp remains available.', [
+                'event_id' => $event->id,
+                'invitee_id' => $invitee->id,
+            ]);
+
             return;
         }
 

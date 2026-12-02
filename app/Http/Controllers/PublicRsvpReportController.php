@@ -6,6 +6,7 @@ use App\Models\Event;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -77,16 +78,26 @@ class PublicRsvpReportController extends Controller
                 'in:attending,not_attending,declined,pending,maybe',
             ],
             'sms_delivery' => ['nullable', 'string', 'in:not_sent,queued,submitted,delivered,failed,logged_only,unknown'],
-            'whatsapp_delivery' => ['nullable', 'string', 'in:not_sent,queued,submitted,delivered,read,failed,logged_only,unknown'],
+            'whatsapp_delivery' => ['nullable', 'string', 'in:not_sent,queued,submitted,sent,delivered,read,failed,logged_only,unknown'],
+            'overall_delivery' => ['nullable', 'string', 'in:delivered,not_sent,unconfirmed'],
+            'per_page' => ['nullable', 'integer', 'in:10,25,50,100'],
         ]);
 
         $search = trim((string) ($validated['search'] ?? ''));
         $status = trim((string) ($validated['status'] ?? ''));
         $smsDelivery = trim((string) ($validated['sms_delivery'] ?? ''));
         $whatsappDelivery = trim((string) ($validated['whatsapp_delivery'] ?? ''));
-        $showPhoneNumbers = (bool) $event->rsvp_share_show_phone;
+        $overallDelivery = (string) ($validated['overall_delivery'] ?? '');
+        $perPage = (int) ($validated['per_page'] ?? self::PER_PAGE);
+        // Always display invitee phone numbers in the shared RSVP report.
+        $showPhoneNumbers = true;
 
+        $smsExpression = $this->deliveryExpression('sms');
+        $whatsappExpression = $this->deliveryExpression('whatsapp');
         $invitees = $event->invitees()
+            ->select('invitees.*')
+            ->selectRaw("({$smsExpression}) AS report_sms_status")
+            ->selectRaw("({$whatsappExpression}) AS report_whatsapp_status")
             ->with('cardType')
             ->when(
                 $search !== '',
@@ -143,16 +154,17 @@ class PublicRsvpReportController extends Controller
             )
             ->when($smsDelivery !== '', fn (Builder $query) => $this->filterDelivery($query, 'sms', $smsDelivery))
             ->when($whatsappDelivery !== '', fn (Builder $query) => $this->filterDelivery($query, 'whatsapp', $whatsappDelivery))
-            ->orderByRaw("
-                CASE
-                    WHEN rsvp_status = 'attending' THEN 1
-                    WHEN rsvp_status IN ('not_attending', 'declined') THEN 2
-                    WHEN rsvp_status = 'maybe' THEN 3
-                    ELSE 4
-                END
-            ")
-            ->orderBy('name')
-            ->paginate(self::PER_PAGE)
+            ->when($overallDelivery !== '', function (Builder $query) use ($overallDelivery, $smsExpression, $whatsappExpression): void {
+                $query->whereRaw(match ($overallDelivery) {
+                    'delivered' => "(({$smsExpression}) = 'delivered' OR ({$whatsappExpression}) IN ('delivered', 'read'))",
+                    'not_sent' => "(({$smsExpression}) = 'not_sent' AND ({$whatsappExpression}) = 'not_sent')",
+                    default => "(({$smsExpression}) <> 'delivered' AND ({$whatsappExpression}) NOT IN ('delivered', 'read'))",
+                });
+            })
+            // First added, first shown; ID breaks ties for imported records.
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->paginate($perPage)
             ->withQueryString();
 
         // Retrieve only invitation delivery records for the invitees on this page.
@@ -160,6 +172,7 @@ class PublicRsvpReportController extends Controller
         $inviteeIds = $invitees->getCollection()->pluck('id')->all();
         $deliveryStatuses = [];
         $deliveryTimes = [];
+        $smsDeliveryNotes = [];
 
         foreach ($inviteeIds as $id) {
             $deliveryTimes[$id] = ['whatsapp' => null, 'sms' => null];
@@ -177,6 +190,14 @@ class PublicRsvpReportController extends Controller
             $latestWhatsApp = \Illuminate\Support\Facades\DB::table('message_logs')
                 ->where('event_id', $event->id)
                 ->whereIn('invitee_id', $inviteeIds)
+                ->whereExists(function ($query): void {
+                    $query->selectRaw('1')->from('invitees')
+                        ->whereColumn('invitees.id', 'message_logs.invitee_id')
+                        ->where(function ($query): void {
+                            $query->whereNull('invitees.invitation_phone_changed_at')
+                                ->orWhereRaw('message_logs.id > COALESCE(invitees.invitation_message_reset_log_id, 0)');
+                        });
+                })
                 ->where('channel', 'whatsapp')
                 ->where('type', 'invitation')
                 ->orderByDesc('id')
@@ -185,7 +206,8 @@ class PublicRsvpReportController extends Controller
 
             foreach ($latestWhatsApp as $log) {
                 $deliveryStatuses[$log->invitee_id]['whatsapp'] =
-                    $this->deliveryLabel($log->status);
+                    $log->status === 'sent' ? 'Sent' : $this->deliveryLabel($log->status);
+                $log->channel = 'whatsapp';
                 $deliveryTimes[$log->invitee_id]['whatsapp'] = $this->deliveryTime($log);
             }
         }
@@ -196,11 +218,19 @@ class PublicRsvpReportController extends Controller
             $latestSmsMessages = \Illuminate\Support\Facades\DB::table('message_logs')
                 ->where('event_id', $event->id)
                 ->whereIn('invitee_id', $inviteeIds)
+                ->whereExists(function ($query): void {
+                    $query->selectRaw('1')->from('invitees')
+                        ->whereColumn('invitees.id', 'message_logs.invitee_id')
+                        ->where(function ($query): void {
+                            $query->whereNull('invitees.invitation_phone_changed_at')
+                                ->orWhereRaw('message_logs.id > COALESCE(invitees.invitation_message_reset_log_id, 0)');
+                        });
+                })
                 ->where('channel', 'sms')
                 ->where('type', 'invitation')
                 ->orderByDesc('id')
                 ->get(array_merge(['invitee_id', 'status'], array_values(array_intersect(
-                    ['sent_at', 'delivered_at', 'read_at', 'failed_at'],
+                    ['sent_at', 'delivered_at', 'read_at', 'failed_at', 'provider_status'],
                     Schema::getColumnListing('message_logs')
                 ))))
                 ->unique('invitee_id');
@@ -209,6 +239,7 @@ class PublicRsvpReportController extends Controller
                 $deliveryStatuses[$log->invitee_id]['sms'] =
                     $this->deliveryLabel($log->status);
                 $deliveryTimes[$log->invitee_id]['sms'] = $this->deliveryTime($log);
+                $smsDeliveryNotes[$log->invitee_id] = $this->smsDeliveryNote($log);
             }
         }
 
@@ -216,15 +247,51 @@ class PublicRsvpReportController extends Controller
             $latestSms = \Illuminate\Support\Facades\DB::table('sms_logs')
                 ->where('event_id', $event->id)
                 ->whereIn('invitee_id', $inviteeIds)
+                ->whereExists(function ($query): void {
+                    $query->selectRaw('1')->from('invitees')
+                        ->whereColumn('invitees.id', 'sms_logs.invitee_id')
+                        ->where(function ($query): void {
+                            $query->whereNull('invitees.invitation_phone_changed_at')
+                                ->orWhereRaw('sms_logs.id > COALESCE(invitees.invitation_sms_reset_log_id, 0)');
+                        });
+                })
                 ->whereIn('sms_type', ['invitation', 'invitation_card'])
                 ->orderByDesc('id')
-                ->get(['invitee_id', 'status', 'sent_at', 'delivered_at', 'failed_at'])
+                ->get(['invitee_id', 'status', 'sent_at', 'delivered_at', 'failed_at', 'provider_status'])
                 ->unique('invitee_id');
 
             foreach ($latestSms as $log) {
                 $deliveryStatuses[$log->invitee_id]['sms'] =
                     $this->deliveryLabel($log->status);
                 $deliveryTimes[$log->invitee_id]['sms'] = $this->deliveryTime($log);
+                $smsDeliveryNotes[$log->invitee_id] = $this->smsDeliveryNote($log);
+            }
+        }
+
+        foreach ($invitees as $invitee) {
+            foreach (['sms', 'whatsapp'] as $channel) {
+                $statusKey = $invitee->{'report_'.$channel.'_status'};
+                $label = match ($statusKey) {
+                    'not_sent' => 'Not Sent',
+                    'unknown' => 'Unverified',
+                    'logged_only' => 'Logged Only',
+                    default => ucfirst($statusKey),
+                };
+                if ($deliveryStatuses[$invitee->id][$channel] !== $label) {
+                    $deliveryTimes[$invitee->id][$channel] = null;
+                    if ($channel === 'sms') unset($smsDeliveryNotes[$invitee->id]);
+                }
+                $deliveryStatuses[$invitee->id][$channel] = $label;
+                if ($channel === 'whatsapp' && !$deliveryTimes[$invitee->id][$channel]) {
+                    $at = match ($label) {
+                        'Read' => $invitee->whatsapp_read_at,
+                        'Delivered' => $invitee->whatsapp_delivered_at,
+                        'Failed' => $invitee->whatsapp_failed_at,
+                        'Submitted', 'Sent' => $invitee->whatsapp_sent_at,
+                        default => null,
+                    };
+                    $deliveryTimes[$invitee->id][$channel] = $at?->timezone('Africa/Dar_es_Salaam')->format('d M Y H:i');
+                }
             }
         }
 
@@ -279,6 +346,26 @@ class PublicRsvpReportController extends Controller
             ? (int) round(($responded / $total) * 100)
             : 0;
 
+        // Count invitations by card type across the entire event. Inactive
+        // types are included if used, but unused types are omitted.
+        $usedCardTypes = DB::table('invitees')
+            ->join('card_types', function ($join) use ($event): void {
+                $join->on('card_types.id', '=', 'invitees.card_type_id')
+                    ->where('card_types.event_id', '=', $event->id);
+            })
+            ->where('invitees.event_id', $event->id)
+            ->select('card_types.id', 'card_types.name')
+            ->selectRaw('COUNT(invitees.id) AS card_count')
+            ->groupBy('card_types.id', 'card_types.name')
+            ->orderBy('card_types.name')
+            ->orderBy('card_types.id')
+            ->get();
+        $cardTypesUsed = $usedCardTypes->count();
+        $cardTypeCounts = $usedCardTypes->map(fn ($row): array => [
+            'name' => (string) $row->name,
+            'count' => (int) $row->card_count,
+        ])->all();
+
         /*
         |--------------------------------------------------------------------------
         | Only show report columns that are actually used by this event
@@ -319,6 +406,7 @@ class PublicRsvpReportController extends Controller
         return view('public.rsvp-report', [
             'event' => $event,
             'invitees' => $invitees,
+            'perPage' => $perPage,
             'total' => $total,
             'attending' => $attending,
             'notAttending' => $notAttending,
@@ -326,14 +414,18 @@ class PublicRsvpReportController extends Controller
             'responded' => $responded,
             'responseRate' => $responseRate,
             'confirmedGuests' => $confirmedGuests,
+            'cardTypesUsed' => $cardTypesUsed,
+            'cardTypeCounts' => $cardTypeCounts,
             'search' => $search,
             'status' => $status,
             'smsDelivery' => $smsDelivery,
+            'overallDelivery' => $overallDelivery,
             'whatsappDelivery' => $whatsappDelivery,
             'showPhoneNumbers' => $showPhoneNumbers,
             'visibleFields' => $visibleFields,
             'deliveryStatuses' => $deliveryStatuses,
             'deliveryTimes' => $deliveryTimes,
+            'smsDeliveryNotes' => $smsDeliveryNotes,
         ]);
     }
 
@@ -344,40 +436,14 @@ class PublicRsvpReportController extends Controller
      */
     private function filterDelivery(Builder $query, string $channel, string $wanted): Builder
     {
-        $latestMessage = Schema::hasTable('message_logs')
-            ? "(SELECT ml.status FROM message_logs ml
-                WHERE ml.event_id = invitees.event_id
-                AND ml.invitee_id = invitees.id
-                AND ml.channel = '".$channel."'
-                AND ml.type = 'invitation'
-                ORDER BY ml.id DESC LIMIT 1)"
-            : 'NULL';
+        return $query->whereRaw('('.$this->deliveryExpression($channel).') = ?', [$wanted]);
+    }
 
-        $raw = $latestMessage;
-
-        if ($channel === 'sms' && Schema::hasTable('sms_logs')) {
-            $latestSms = "(SELECT sl.status FROM sms_logs sl
-                WHERE sl.event_id = invitees.event_id
-                AND sl.invitee_id = invitees.id
-                AND sl.sms_type IN ('invitation', 'invitation_card')
-                ORDER BY sl.id DESC LIMIT 1)";
-            $raw = "COALESCE({$latestSms}, {$latestMessage})";
-        }
-
-        // Canonical labels mirror deliveryLabel(), not invitees.sms_status.
-        $normalized = "LOWER(TRIM(COALESCE({$raw}, 'not_sent')))";
-        $sql = "CASE
-            WHEN {$normalized} = 'delivered' THEN 'delivered'
-            WHEN {$normalized} = 'read' THEN 'read'
-            WHEN {$normalized} IN ('failed', 'undelivered', 'expired', 'rejected') THEN 'failed'
-            WHEN {$normalized} IN ('queued', 'pending', 'sending') THEN 'queued'
-            WHEN {$normalized} IN ('submitted', 'accepted', 'sent', 'success') THEN 'submitted'
-            WHEN {$normalized} = 'logged' THEN 'logged_only'
-            WHEN {$normalized} = 'not_sent' THEN 'not_sent'
-            ELSE 'unknown'
-        END";
-
-        return $query->whereRaw("({$sql}) = ?", [$wanted]);
+    private function deliveryExpression(string $channel): string
+    {
+        return $channel === 'whatsapp'
+            ? app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->expression()
+            : app(\App\Services\InvitationSmsReportStatusService::class)->expression();
     }
 
     /**
@@ -386,12 +452,12 @@ class PublicRsvpReportController extends Controller
      */
     private function deliveryTime(object $log): ?string
     {
-        $label = $this->deliveryLabel($log->status ?? null);
+        $label = ($log->status ?? null) === 'sent' && ($log->channel ?? null) === 'whatsapp' ? 'Sent' : $this->deliveryLabel($log->status ?? null);
         $field = match ($label) {
             'Read' => 'read_at',
             'Delivered' => 'delivered_at',
             'Failed' => 'failed_at',
-            'Submitted' => 'sent_at',
+            'Submitted', 'Sent' => 'sent_at',
             default => null,
         };
 
@@ -414,6 +480,22 @@ class PublicRsvpReportController extends Controller
             'submitted', 'accepted', 'sent', 'success' => 'Submitted',
             'logged' => 'Logged Only',
             default => 'Unknown',
+        };
+    }
+
+    private function smsDeliveryNote(object $log): ?string
+    {
+        if ($this->deliveryLabel($log->status) === 'Submitted') {
+            return in_array(strtolower(trim($log->provider_status ?? '')), [
+                'delivery_report_unavailable', 'report_failed',
+            ], true) ? 'Delivery report unavailable' : 'Awaiting delivery';
+        }
+
+        return match (strtolower(trim((string) $log->status))) {
+            'undelivered' => 'Undelivered',
+            'expired' => 'Expired',
+            'rejected' => 'Rejected',
+            default => null,
         };
     }
 

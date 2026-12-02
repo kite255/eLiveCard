@@ -116,6 +116,23 @@ class InviteesRelationManager extends RelationManager
             && static::userCanManageInvitees(auth()->user());
     }
 
+    /**
+     * Show optional table information only when the event has actual data.
+     * The query is event-scoped and does not depend on pagination or filters.
+     */
+    protected function eventHasInviteeColumnValue(string $column): bool
+    {
+        if (! in_array($column, ['table_number'], true)) {
+            return false;
+        }
+
+        return Invitee::query()
+            ->where('event_id', $this->getOwnerRecord()->getKey())
+            ->whereNotNull($column)
+            ->where($column, '<>', '')
+            ->exists();
+    }
+
     protected function canGenerateCardsForOwner(): bool
     {
         $user = auth()->user();
@@ -171,7 +188,8 @@ class InviteesRelationManager extends RelationManager
         return Notification::make()
             ->icon('heroicon-o-check-badge')
             ->iconColor('primary')
-            ->color('primary');
+            ->color('primary')
+            ->duration(6000);
     }
 
     public function form(Form $form): Form
@@ -301,24 +319,110 @@ class InviteesRelationManager extends RelationManager
             ]);
     }
 
+    /** Render-only data, never persisted in Livewire state or used to authorize sends. */
+    protected ?array $inviteeDisplayData = null;
+
+    /** Formatted SMS receipts for the current table render only. */
+    protected array $inviteeSmsDisplayStates = [];
+
+    protected function inviteeDisplayData(): array
+    {
+        if ($this->inviteeDisplayData !== null) {
+            return $this->inviteeDisplayData;
+        }
+
+        $records = $this->getTableRecords();
+        $rows = $records instanceof \Illuminate\Database\Eloquent\Collection
+            ? $records
+            : collect($records->items());
+        $ids = $rows->pluck('id')->all();
+        $event = $this->getOwnerRecord();
+        $sms = collect();
+        $whatsapp = collect();
+
+        if ($ids !== [] && Schema::hasTable('sms_logs')) {
+            $latestIds = DB::table('sms_logs as receipt')
+                ->join('invitees as recipient', 'recipient.id', '=', 'receipt.invitee_id')
+                ->where('receipt.event_id', $event->getKey())
+                ->where('recipient.event_id', $event->getKey())
+                ->whereIn('receipt.invitee_id', $ids)
+                ->whereIn('receipt.sms_type', [\App\Models\SmsLog::TYPE_INVITATION, \App\Models\SmsLog::TYPE_INVITATION_CARD])
+                ->where(function ($query): void {
+                    $query->whereNull('recipient.invitation_phone_changed_at')
+                        ->orWhereRaw('receipt.id > COALESCE(recipient.invitation_sms_reset_log_id, 0)');
+                })
+                ->groupBy('receipt.invitee_id')
+                ->selectRaw('MAX(receipt.id)');
+            $sms = \App\Models\SmsLog::query()->whereIn('id', $latestIds)->get()->keyBy('invitee_id');
+        }
+
+        if ($ids !== [] && $event->default_whatsapp_template_id && Schema::hasTable('whatsapp_template_sends')) {
+            $whatsapp = DB::table('whatsapp_template_sends as tracked')
+                ->join('invitees as recipient', 'recipient.id', '=', 'tracked.invitee_id')
+                ->where('tracked.event_id', $event->getKey())
+                ->where('recipient.event_id', $event->getKey())
+                ->whereIn('tracked.invitee_id', $ids)
+                ->where('tracked.message_template_id', $event->default_whatsapp_template_id)
+                ->whereColumn('tracked.phone_generation', 'recipient.invitation_phone_generation')
+                ->pluck('tracked.status', 'tracked.invitee_id');
+        }
+
+        return $this->inviteeDisplayData = [
+            'ids' => array_fill_keys($ids, true),
+            'sms' => $sms,
+            'whatsapp' => $whatsapp,
+        ];
+    }
+
+    protected function displaySmsStatus(Invitee $record): array
+    {
+        $data = $this->inviteeDisplayData();
+        $service = app(\App\Services\InvitationSmsDeliveryStatusService::class);
+        if (! isset($data['ids'][$record->id])) {
+            return $service->forInvitee($record);
+        }
+        return $this->inviteeSmsDisplayStates[$record->id] ??= $service->fromLog(
+            $record,
+            $data['sms']->get($record->id),
+        );
+    }
+
+    protected function displayWhatsAppStatus(Invitee $record): ?string
+    {
+        $data = $this->inviteeDisplayData();
+        if (isset($data['ids'][$record->id])) {
+            return $data['whatsapp']->get($record->id);
+        }
+        $templateId = $this->getOwnerRecord()->default_whatsapp_template_id;
+        if (! $templateId || ! Schema::hasTable('whatsapp_template_sends')) {
+            return null;
+        }
+        return DB::table('whatsapp_template_sends')
+            ->where('event_id', $record->event_id)
+            ->where('invitee_id', $record->id)
+            ->where('message_template_id', $templateId)
+            ->where('phone_generation', (int) $record->invitation_phone_generation)
+            ->value('status');
+    }
+
     public function table(Table $table): Table
     {
         return $table
             ->recordTitleAttribute('name')
-            ->searchPlaceholder('Search name, phone, serial, short code, email, table, category, status, or card type')
+            ->searchPlaceholder('Search name, phone, serial number or card type')
             ->searchDebounce('500ms')
             ->striped()
-            ->paginated([10, 25, 50])
-            ->defaultPaginationPageOption(10)
+            ->paginated(fn (): array => $this->allowedInviteePageSizes())
+            ->defaultPaginationPageOption(25)
             ->emptyStateHeading('No invitees yet')
             ->emptyStateDescription('Add invitees manually or import them from Excel for this event.')
             ->emptyStateIcon('heroicon-o-users')
             ->defaultSort('created_at', 'desc')
             ->modifyQueryUsing(
-                fn (Builder $query): Builder => $query->with([
-                    'cardType',
-                    'latestGeneratedCard',
-                ])
+                fn (Builder $query): Builder => $query->select('invitees.*')
+                    ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->expression().') AS report_whatsapp_status')
+                    ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->timestampExpression().') AS report_whatsapp_status_at')
+                    ->with(['cardType', 'latestGeneratedCard'])
             )
             ->columns([
                 Tables\Columns\TextColumn::make('name')
@@ -328,10 +432,18 @@ class InviteesRelationManager extends RelationManager
                     })
                     ->sortable()
                     ->weight('bold')
-                    ->description(fn (Invitee $record): ?string => collect([
-                        $record->phone,
-                        $record->email,
-                    ])->filter()->implode(' • ') ?: null)
+                    ->description(function (Invitee $record): ?string {
+                        $record->setRelation('event', $this->getOwnerRecord());
+                        $others = app(\App\Services\SharedInviteePhoneService::class)->others($record);
+                        $parts = array_filter([$record->phone, $record->email]);
+                        if ($others !== []) {
+                            $names = implode(', ', array_slice(array_column($others, 'name'), 0, 3));
+                            $parts[] = 'Shared number ('.(count($others) + 1).' invitees): '.$names
+                                .(count($others) > 3 ? ' +'.(count($others) - 3).' more' : '');
+                        }
+
+                        return implode(' • ', $parts) ?: null;
+                    })
                     ->wrap(),
 
                 Tables\Columns\TextColumn::make('phone')
@@ -368,7 +480,7 @@ class InviteesRelationManager extends RelationManager
                         );
                         $remaining = max(0, $allowed - $confirmed);
 
-                        return "{$remaining} remaining";
+                        return "{$remaining} unconfirmed";
                     })
                     ->badge()
                     ->color(function (Invitee $record): string {
@@ -393,6 +505,7 @@ class InviteesRelationManager extends RelationManager
                     ->label('Table')
                     ->placeholder('-')
                     ->alignCenter()
+                    ->hidden(fn (): bool => ! $this->eventHasInviteeColumnValue('table_number'))
                     ->toggleable(),
 
                 Tables\Columns\TextColumn::make('serial_number')
@@ -402,7 +515,7 @@ class InviteesRelationManager extends RelationManager
                     ->copyMessage('Serial number copied')
                     ->copyMessageDuration(1500)
                     ->placeholder('-')
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\IconColumn::make('qr_ready')
                     ->label('QR')
@@ -436,8 +549,10 @@ class InviteesRelationManager extends RelationManager
                     })
                     ->sortable(),
 
+                // Keep the operational card lifecycle available through column settings;
+                // the main table prioritizes generation progress instead.
                 Tables\Columns\TextColumn::make('card_status')
-                    ->label('Card Status')
+                    ->label('Card Lifecycle Status')
                     ->badge()
                     ->formatStateUsing(fn (?string $state): string => match ($state) {
                         Invitee::CARD_STATUS_PENDING => 'Pending',
@@ -456,10 +571,11 @@ class InviteesRelationManager extends RelationManager
                         Invitee::CARD_STATUS_USED => 'info',
                         default => 'gray',
                     })
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('latestGeneratedCard.status')
-                    ->label('Card Generation')
+                    ->label('Generated Card')
                     ->badge()
                     ->default('Not Generated')
                     ->formatStateUsing(fn (?string $state): string => match ($state) {
@@ -489,7 +605,7 @@ class InviteesRelationManager extends RelationManager
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('checked_in_count')
-                    ->label('Checked In')
+                    ->label('Check-in')
                     ->alignCenter()
                     ->badge()
                     ->description(fn (Invitee $record): ?string =>
@@ -500,72 +616,80 @@ class InviteesRelationManager extends RelationManager
                     ->color(fn ($state): string => (int) $state > 0 ? 'success' : 'gray')
                     ->sortable(),
 
-                Tables\Columns\TextColumn::make('message_status_summary')
-                    ->label('Message Status')
-                    ->state(function (Invitee $record): string {
-                        $sms = app(\App\Services\InvitationSmsDeliveryStatusService::class)
-                            ->forInvitee($record);
+                Tables\Columns\ViewColumn::make('message_status_summary')
+                    ->label('Delivery Status')
+                    ->view('filament.tables.columns.invitation-delivery-status')
+                    ->state(function (Invitee $record): array {
+                        $sms = $this->displaySmsStatus($record);
+                        $whatsapp = match ($record->report_whatsapp_status) {
+                            'queued' => 'Pending',
+                            'unknown' => 'Needs Review',
+                            'logged_only' => 'Logged Only',
+                            default => ucfirst(str_replace('_', ' ', $record->report_whatsapp_status ?? 'not_sent')),
+                        };
 
-                        return 'SMS: '.$sms['label']
-                            .($sms['status_time'] ? ' • '.$sms['status_time'] : '');
-                    })
-                    ->description(function (Invitee $record): string {
-                        $trackedStatus = null;
-                        $eventTemplateId = app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp')?->id;
+                        $at = $record->report_whatsapp_status_at
+                            ? \Illuminate\Support\Carbon::parse($record->report_whatsapp_status_at)->timezone('Africa/Dar_es_Salaam')
+                            : null;
 
-                        if ($eventTemplateId && Schema::hasTable('whatsapp_template_sends')) {
-                            $trackedStatus = DB::table('whatsapp_template_sends')
-                                ->where('invitee_id', $record->id)
-                                ->where('message_template_id', $eventTemplateId)
-                                ->value('status');
+                        // Imported invitees have no delivery outcome until an invitation is attempted.
+                        $whatsappLabel = $whatsapp === 'Not Sent'
+                            ? ($record->invitation_phone_changed_at ? 'Not Sent — Phone Updated' : '')
+                            : $whatsapp;
+
+                        // No SMS log or sending attempt: do not label a new import as unverified.
+                        $smsLabel = (string) $sms['label'];
+                        if ($smsLabel === 'Unverified') {
+                            $smsLabel = $record->last_message_channel === 'sms'
+                                ? 'Needs Review'
+                                : '';
                         }
 
-                        $whatsapp = match ($record->whatsapp_status) {
-                            'delivered' => 'Delivered',
-                            'read' => 'Read',
-                            default => match ($trackedStatus) {
-                                'pending' => 'Pending',
-                                'failed' => 'Failed',
-                                'submitted' => 'Submitted',
-                                default => match ($record->whatsapp_status) {
-                                    'queued', 'sending' => 'Pending',
-                                    'submitted' => 'Submitted',
-                                    'sent' => 'Sent',
-                                    'failed' => 'Failed',
-                                    default => 'Not Sent',
-                                },
-                            },
+                        $whatsappColor = match ($whatsapp) {
+                            'Read' => 'info',
+                            'Delivered' => 'success',
+                            'Pending', 'Submitted' => 'warning',
+                            'Failed' => 'danger',
+                            default => 'gray',
                         };
 
-                        $at = match ($whatsapp) {
-                            'Read' => $record->whatsapp_read_at,
-                            'Delivered' => $record->whatsapp_delivered_at,
-                            'Failed' => $record->whatsapp_failed_at,
-                            'Sent', 'Submitted' => $record->whatsapp_sent_at,
-                            default => null,
-                        };
-
-                        return 'WhatsApp: '.$whatsapp.($at ? ' • '.$at->format('d M Y, H:i') : '');
-                    })
-                    ->badge()
-                    ->color(fn (Invitee $record): string => app(\App\Services\InvitationSmsDeliveryStatusService::class)
-                        ->forInvitee($record)['color'])
-                    ->wrap(),
+                        return [
+                            [
+                                'name' => 'SMS',
+                                'label' => $smsLabel,
+                                'color' => (string) $sms['color'],
+                                'time' => $sms['status_time'] ? (string) $sms['status_time'] : null,
+                            ],
+                            [
+                                'name' => 'WhatsApp',
+                                'label' => $whatsappLabel,
+                                'color' => $whatsappColor,
+                                'time' => $at ? $at->format('d M Y, H:i') : null,
+                            ],
+                        ];
+                    }),
 
                 Tables\Columns\TextColumn::make('sms_delivery_status')
                     ->label('SMS Delivery')
-                    ->state(fn (Invitee $record): string => app(\App\Services\InvitationSmsDeliveryStatusService::class)
-                        ->forInvitee($record)['label'])
-                    ->description(function (Invitee $record): string {
-                        $state = app(\App\Services\InvitationSmsDeliveryStatusService::class)->forInvitee($record);
+                    ->state(function (Invitee $record): ?string {
+                        $label = (string) $this->displaySmsStatus($record)['label'];
+                        return $label === 'Unverified'
+                            ? ($record->last_message_channel === 'sms' ? 'Needs Review' : null)
+                            : $label;
+                    })
+                    ->description(function (Invitee $record): ?string {
+                        $state = $this->displaySmsStatus($record);
+                        if ($state['label'] === 'Unverified' && $record->last_message_channel !== 'sms') {
+                            return null;
+                        }
                         return ($state['status_time'] ? ($state['status_time_label'].' at '.$state['status_time'].' | ') : '')
                             .$state['description'];
                     })
-                    ->color(fn (Invitee $record): string => app(\App\Services\InvitationSmsDeliveryStatusService::class)
-                        ->forInvitee($record)['color'])
+                    ->color(fn (Invitee $record): string => $this->displaySmsStatus($record)['color'])
                     ->badge()
                     ->wrap()
-                    ->toggleable(),
+                    ->tooltip(fn (Invitee $record): ?string => $this->displaySmsStatus($record)['label'] === 'Unverified' ? null : $this->displaySmsStatus($record)['description'])
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('sms_status')
                     ->label('SMS Status')
@@ -584,21 +708,20 @@ class InviteesRelationManager extends RelationManager
 
                 Tables\Columns\TextColumn::make('whatsapp_status')
                     ->label('WhatsApp Status')
+                    ->state(fn (Invitee $record): ?string => $record->report_whatsapp_status === 'not_sent' && ! $record->invitation_phone_changed_at ? null : ($record->report_whatsapp_status ?? 'unknown'))
                     ->description(function (Invitee $record): ?string {
-                        $status = strtolower((string) $record->whatsapp_status);
-                        $at = match ($status) {
-                            'read' => $record->whatsapp_read_at,
-                            'delivered' => $record->whatsapp_delivered_at,
-                            'failed' => $record->whatsapp_failed_at,
-                            'sent', 'submitted' => $record->whatsapp_sent_at,
-                            default => null,
-                        };
+                        $at = $record->report_whatsapp_status_at
+                            ? \Illuminate\Support\Carbon::parse($record->report_whatsapp_status_at)->timezone('Africa/Dar_es_Salaam')
+                            : null;
                         return $at ? 'Status at '.$at->format('d M Y, H:i') : null;
                     })
                     ->badge()
-                    ->formatStateUsing(fn (?string $state): string => match ($state) {
-                        'not_sent', null, '' => 'Not Sent',
-                        'sending' => 'Sending',
+                    ->formatStateUsing(fn (?string $state, Invitee $record): string => match ($state) {
+                        'not_sent', null, '' => $record->invitation_phone_changed_at
+                            ? 'Not Sent — Phone Updated' : '',
+                        'sending', 'queued' => 'Pending',
+                        'unknown' => 'Needs Review',
+                        'logged_only' => 'Logged Only',
                         'submitted' => 'Submitted',
                         'sent' => 'Sent',
                         'delivered' => 'Delivered',
@@ -612,7 +735,7 @@ class InviteesRelationManager extends RelationManager
                         'failed' => 'danger',
                         default => 'gray',
                     })
-                    ->sortable()
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderBy('report_whatsapp_status', $direction))
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('whatsapp_delivered_at')
@@ -630,7 +753,7 @@ class InviteesRelationManager extends RelationManager
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('last_reply_message')
-                    ->label('Receiver Comment')
+                    ->label('Reply')
                     ->limit(55)
                     ->wrap()
                     ->placeholder('-')
@@ -721,7 +844,7 @@ class InviteesRelationManager extends RelationManager
                     ->preload(),
 
                 Tables\Filters\TernaryFilter::make('has_phone')
-                    ->label('Valid Phone')
+                    ->label('Phone Present')
                     ->queries(
                         true: fn (Builder $query): Builder => $query
                             ->whereNotNull('phone')
@@ -733,7 +856,7 @@ class InviteesRelationManager extends RelationManager
                     ),
 
                 Tables\Filters\SelectFilter::make('generated_card_status')
-                    ->label('Generated Card')
+                    ->label('Generated Card Status')
                     ->options([
                         'not_generated' => 'Not Generated',
                         GeneratedCard::STATUS_PENDING => 'Pending',
@@ -756,30 +879,117 @@ class InviteesRelationManager extends RelationManager
                         return $query->whereHas('latestGeneratedCard', fn ($query) => $query->where('status', $value));
                     }),
 
+                Tables\Filters\SelectFilter::make('sms_invitation_delivery')
+                    ->label('SMS Delivery')
+                    ->options([
+                        'delivered' => 'Delivered',
+                        'failed' => 'Failed',
+                        'submitted' => 'Submitted',
+                        'pending' => 'Pending / Queued / Processing',
+                        'logged' => 'Logged Only',
+                        'unverified' => 'No SMS Record',
+                    ])
+                    ->query(function (Builder $query, array $data): Builder {
+                        $value = $data['value'] ?? null;
+                        if (blank($value) || ! Schema::hasTable('sms_logs')) {
+                            return $query;
+                        }
+
+                        $latest = DB::table('sms_logs as invitation_sms')
+                            ->select('invitation_sms.status')
+                            ->whereColumn('invitation_sms.event_id', 'invitees.event_id')
+                            ->whereColumn('invitation_sms.invitee_id', 'invitees.id')
+                            ->whereIn('invitation_sms.sms_type', [\App\Models\SmsLog::TYPE_INVITATION, \App\Models\SmsLog::TYPE_INVITATION_CARD])
+                            ->where(function ($logs): void {
+                                $logs->whereNull('invitees.invitation_phone_changed_at')
+                                    ->orWhereColumn('invitation_sms.id', '>', 'invitees.invitation_sms_reset_log_id');
+                            })
+                            ->orderByDesc('invitation_sms.id')
+                            ->limit(1);
+
+                        $queued = static fn ($q) => $q->where('invitees.last_message_channel', 'sms')
+                            ->whereIn('invitees.last_message_status', ['queued', 'pending', 'sending', 'processing'])
+                            ->where('invitees.sms_status', Invitee::SMS_STATUS_PENDING);
+
+                        $statuses = match ($value) {
+                            'delivered' => ['delivered'],
+                            'failed' => ['failed', 'rejected', 'undelivered', 'expired'],
+                            'submitted' => ['sent', 'submitted', 'accepted'],
+                            'pending' => ['queued', 'pending', 'sending', 'processing'],
+                            'logged' => ['logged'],
+                            default => [],
+                        };
+
+                        return $query->where(function (Builder $matches) use ($value, $latest, $queued, $statuses): void {
+                            if ($value === 'pending') {
+                                $matches->where($queued)->orWhereIn($latest, $statuses);
+                                return;
+                            }
+
+                            // A newer queued invitation takes precedence over its old receipt.
+                            $matches->whereNot(function ($q) use ($queued): void {
+                                $q->whereRaw("COALESCE(invitees.last_message_channel, '') = ?", ['sms'])
+                                    ->whereIn(DB::raw("COALESCE(invitees.last_message_status, '')"), ['queued', 'pending', 'sending', 'processing'])
+                                    ->whereRaw("COALESCE(invitees.sms_status, '') = ?", [Invitee::SMS_STATUS_PENDING]);
+                            });
+
+                            if ($value === 'unverified') {
+                                $matches->whereNull($latest);
+                            } elseif ($statuses !== []) {
+                                $matches->whereIn($latest, $statuses);
+                            }
+                        });
+                    }),
+
                 Tables\Filters\SelectFilter::make('whatsapp_status')
-                    ->label('WhatsApp Status')
+                    ->label('WhatsApp Delivery')
                     ->options([
                         'not_sent' => 'Not Sent',
-                        'sending' => 'Sending',
+                        'sending' => 'Pending',
                         'submitted' => 'Submitted',
                         'sent' => 'Sent',
                         'delivered' => 'Delivered',
                         'read' => 'Read',
                         'failed' => 'Failed',
-                    ]),
+                        'unknown' => 'Needs Review',
+                        'logged_only' => 'Logged Only',
+                    ])
+                    ->query(function (Builder $query, array $data): Builder {
+                        $value = $data['value'] ?? null;
+                        if (blank($value)) {
+                            return $query;
+                        }
 
-                Tables\Filters\Filter::make('checked_in')
-                    ->label('Checked In')
-                    ->query(fn ($query) => $query->where('checked_in_count', '>', 0)),
+                        $sql = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->expression();
+                        return $query->whereRaw('('.$sql.') = ?', [$value === 'sending' ? 'queued' : $value]);
+                    }),
 
-                Tables\Filters\Filter::make('not_checked_in')
-                    ->label('Not Checked In')
-                    ->query(fn ($query) => $query->where(function ($query) {
-                        $query->whereNull('checked_in_count')
-                            ->orWhere('checked_in_count', 0);
-                    })),
+                Tables\Filters\TernaryFilter::make('check_in_status')
+                    ->label('Check-in')
+                    ->trueLabel('Checked In')
+                    ->falseLabel('Not Checked In')
+                    ->queries(
+                        true: fn (Builder $query): Builder => $query->where('checked_in_count', '>', 0),
+                        false: fn (Builder $query): Builder => $query->where(fn (Builder $q) => $q->whereNull('checked_in_count')->orWhere('checked_in_count', 0)),
+                    ),
+
+                Tables\Filters\TernaryFilter::make('invitee_reply')
+                    ->label('Reply')
+                    ->trueLabel('Has Reply')
+                    ->falseLabel('No Reply')
+                    ->queries(
+                        true: fn (Builder $query): Builder => $query->whereNotNull('last_reply_message')->where('last_reply_message', '!=', ''),
+                        false: fn (Builder $query): Builder => $query->where(fn (Builder $q) => $q->whereNull('last_reply_message')->orWhere('last_reply_message', '')),
+                    ),
             ])
+            ->filtersLayout(Tables\Enums\FiltersLayout::AboveContentCollapsible)
             ->filtersFormColumns(3)
+            ->deferFilters()
+            ->filtersTriggerAction(fn (Tables\Actions\Action $action): Tables\Actions\Action => $action
+                ->button()
+                ->label('Filters')
+                ->icon('heroicon-o-funnel')
+                ->color('primary'))
             ->headerActions([
                 Tables\Actions\ActionGroup::make([
                     Tables\Actions\Action::make('add_manual_invitee')
@@ -922,7 +1132,7 @@ class InviteesRelationManager extends RelationManager
                                 report($generationException);
 
                                 $this->brandedNotification()
-                                    ->title('eLive Card • Invitee saved')
+                                    ->title('eLive Card • Invitee saved: '.$invitee->name)
                                     ->body('The invitee was saved successfully, but card generation could not be started automatically. Use Generate / Regenerate Card from the invitee menu.')
                                     ->warning()
                                     ->persistent()
@@ -932,7 +1142,7 @@ class InviteesRelationManager extends RelationManager
                             }
 
                             $this->brandedNotification()
-                                ->title('eLive Card • Invitee added')
+                                ->title('eLive Card • Invitee added: '.$invitee->name)
                                 ->body('The invitee was saved successfully. Serial number, QR code, private link, and card generation have been started automatically.')
                                 ->success()
                                 ->send();
@@ -989,6 +1199,293 @@ class InviteesRelationManager extends RelationManager
                     ->icon('heroicon-o-user-plus')
                     ->button()
                     ->color('primary'),
+
+                Tables\Actions\Action::make('export_invitees')
+                    ->label('Export')
+                    ->tooltip('Export Invitees')
+                    ->visible(fn (): bool => $this->canViewReportsForOwner())
+                    ->icon('heroicon-o-arrow-down-tray')
+                    ->color('gray')
+                    ->form($this->toolbarTargetFields())
+                    ->action(function (array $data) {
+                        abort_unless($this->canViewReportsForOwner(), 403);
+                        $ids = $this->toolbarTargetIds((string) ($data['target_scope'] ?? ''));
+                        $event = $this->getOwnerRecord();
+
+                        $eventName = Str::slug((string) ($event->title ?? $event->name ?? 'event-' . $event->id));
+
+                        AuditLogService::exported(
+                            subject: $event,
+                            eventId: $event->id,
+                            description: 'Invitees report was exported.',
+                            metadata: [
+                                'report' => 'invitees',
+                                'format' => 'xlsx',
+                            ],
+                        );
+
+                        return Excel::download(
+                            new EventInviteesExport((int) $event->id, $ids),
+                            $eventName . '-invitees-report.xlsx'
+                        );
+                    }),
+
+                Tables\Actions\Action::make('send_message')
+                    ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                    ->label('Send SMS')
+                    ->tooltip('Send SMS Invitations')
+                    ->icon('heroicon-o-envelope')
+                    ->color('primary')
+                    ->modalHeading('Send SMS Invitations')
+                    ->modalDescription('Send SMS invitations to eligible invitees in the current filtered results. Shared phone numbers are skipped.')
+                    ->modalSubmitActionLabel('Send SMS')
+                    ->form([
+                        Forms\Components\Select::make('recipient_scope')
+                            ->label('Send To')
+                            ->options([
+                                \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT => 'Not Yet Sent SMS',
+                                \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP => 'Failed WhatsApp',
+                                \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED => 'WhatsApp Sent — Not Delivered (24h+)',
+                                \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE => 'All Active Invitees',
+                            ])
+                            ->default(\App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT)
+                            ->required()
+                            ->live(),
+                        Forms\Components\Placeholder::make('eligible_sms_recipients')
+                            ->label('Eligible Recipients')
+                            ->content(fn (Forms\Get $get): string => (string) $this->smsEligibleCount(
+                                (string) ($get('recipient_scope') ?: \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT),
+                                $this->toolbarTargetIds('filtered'),
+                            )),
+                    ])
+                    ->requiresConfirmation()
+                    ->action(function (array $data): void {
+                        $scope = (string) ($data['recipient_scope'] ?? '');
+                        abort_unless(in_array($scope, [
+                            \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT,
+                            \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP,
+                            \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED,
+                            \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE,
+                        ], true), 422);
+
+                        $this->sendSmsInvitationsFromToolbar($scope, 'skip', $this->toolbarTargetIds('filtered'));
+                    }),
+
+                Tables\Actions\Action::make('send_whatsapp')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->label('Send WhatsApp')
+                    ->tooltip('Send WhatsApp Invitations')
+                        ->icon('heroicon-o-chat-bubble-left-right')
+                        ->color('success')
+                        ->modalHeading('Send WhatsApp Invitations')
+                        ->modalSubmitActionLabel('Confirm & Send')
+                        ->modalDescription(fn (): string => 'Send invitations to '.$this->whatsappUnsentCount($this->toolbarTargetIds('filtered')).' unsent invitees?')
+                        ->requiresConfirmation()
+                        ->action(function (array $data): void {
+                            $templateId = (int) ($this->getOwnerRecord()->fresh()->default_whatsapp_template_id ?? 0);
+                            $selectedTemplate = $templateId > 0 ? $this->messageTemplateById($templateId, 'whatsapp') : null;
+
+                            if (! $selectedTemplate || $selectedTemplate->type !== MessageTemplate::TYPE_INVITATION) {
+                                $this->brandedNotification()
+                                    ->title('eLive Card • WhatsApp template not found')
+                                    ->body('Choose an active WhatsApp template in Event Settings before sending.')
+                                    ->danger()
+                                    ->send();
+
+                                return;
+                            }
+
+                            $this->sendEventMessagesFromToolbar(
+                                channel: 'whatsapp',
+                                templateType: MessageTemplate::TYPE_INVITATION,
+                                recipientScope: 'not_sent',
+                                actionTitle: 'WhatsApp invitations processed',
+                                messageTemplateId: $selectedTemplate->id,
+                                targetIds: $this->toolbarTargetIds('filtered'),
+                            );
+                        }),
+
+                    Tables\Actions\Action::make('send_reminder')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && ! (bool) $this->getOwnerRecord()->auto_sms_reminders_enabled)
+                        ->label('Reminder')
+                    ->tooltip('Send Reminder')
+                        ->icon('heroicon-o-bell')
+                        ->color('primary')
+                        ->modalHeading('Send Reminder')
+                        ->modalDescription('Choose the SMS reminder type and recipients.')
+                        ->modalSubmitActionLabel('Send Reminder')
+                        ->form([
+                            ...$this->toolbarTargetFields(),
+                            Forms\Components\Select::make('template_type')
+                                ->label('Reminder Option')
+                                ->options([
+                                    'rsvp_pending_reminder' => 'RSVP Pending Reminder',
+                                    'attending_reminder' => 'One Day Before Reminder',
+                                    'event_day_reminder' => 'Event Day Reminder',
+                                ])
+                                ->default('rsvp_pending_reminder')
+                                ->required(),
+
+                            Forms\Components\Select::make('recipient_scope')
+                                ->label('Send To')
+                                ->options([
+                                    'pending_rsvp' => 'Pending RSVP Invitees',
+                                    'attending' => 'Attending Invitees',
+                                    'all_active' => 'All Active Invitees',
+                                ])
+                                ->default('pending_rsvp')
+                                ->required(),
+                        ])
+                        ->requiresConfirmation()
+                        ->action(function (array $data): void {
+                            $this->sendEventMessagesFromToolbar(
+                                channel: 'sms',
+                                templateType: $data['template_type'],
+                                recipientScope: $data['recipient_scope'],
+                                actionTitle: 'Reminder messages processed',
+                                targetIds: $this->toolbarTargetIds((string) ($data['target_scope'] ?? '')),
+                            );
+                        }),
+
+                    Tables\Actions\Action::make('thank_you_message')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->getOwnerRecord()->thank_you_mode !== 'automatic')
+                        ->label('Thank You')
+                    ->tooltip('Send Thank You')
+                        ->icon('heroicon-o-heart')
+                        ->color('primary')
+                        ->modalHeading('Send Thank You Message')
+                        ->modalDescription('Send a thank-you SMS now. Configure automatic delivery in Event Settings.')
+                        ->modalSubmitActionLabel('Send Thank You')
+                        ->form([
+                            ...$this->toolbarTargetFields(),
+                            Forms\Components\Select::make('recipient_scope')
+                                ->label('Send To')
+                                ->options([
+                                    'all_active' => 'All Invitees (active cards)',
+                                    'attending' => 'Confirmed Attending',
+                                    'checked_in' => 'Checked-in Guests',
+                                ])
+                                ->default(fn (): string => $this->getOwnerRecord()->manual_thank_you_scope ?: 'all_active')
+                                ->required(),
+
+                            Forms\Components\Placeholder::make('note')
+                                ->label('Template Source')
+                                ->content('Uses the active SMS thank_you template. This action sends immediately.'),
+                        ])
+                        ->requiresConfirmation()
+                        ->action(function (array $data): void {
+                            $this->sendEventMessagesFromToolbar(
+                                channel: 'sms',
+                                templateType: 'thank_you',
+                                recipientScope: $data['recipient_scope'],
+                                actionTitle: 'Thank you messages processed',
+                                targetIds: $this->toolbarTargetIds((string) ($data['target_scope'] ?? '')),
+                            );
+                        }),
+
+
+                    Tables\Actions\Action::make('reminder_scheduled')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && (bool) $this->getOwnerRecord()->auto_sms_reminders_enabled)
+                        ->label(fn (): string => $this->getOwnerRecord()->auto_rsvp_pending_reminder_enabled || $this->getOwnerRecord()->auto_one_day_reminder_enabled || $this->getOwnerRecord()->auto_event_day_reminder_enabled ? 'Reminder Scheduled' : 'Reminder Setup Required')
+                        ->icon('heroicon-o-calendar-days')
+                        ->color('success')
+                        ->outlined()
+                        ->modalHeading('Automatic SMS Reminders')
+                        ->modalSubmitAction(false)
+                        ->modalContent(fn () => view('filament.components.automatic-message-status', [
+                            'mode' => 'reminder',
+                            'event' => $this->getOwnerRecord()->fresh(),
+                        ])),
+
+                    Tables\Actions\Action::make('thank_you_scheduled')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->getOwnerRecord()->thank_you_mode === 'automatic')
+                        ->label(fn (): string => MessageTemplate::query()->where('channel', 'sms')->where('type', 'thank_you')->where('status', 'active')->where(fn (Builder $query) => $query->where('event_id', $this->getOwnerRecord()->id)->orWhereNull('event_id'))->exists() ? 'Thank You Scheduled' : 'Thank You Setup Required')
+                        ->icon('heroicon-o-calendar-days')
+                        ->color('success')
+                        ->outlined()
+                        ->modalHeading('Automatic Thank You SMS')
+                        ->modalSubmitAction(false)
+                        ->modalContent(fn () => view('filament.components.automatic-message-status', [
+                            'mode' => 'thank_you',
+                            'event' => $this->getOwnerRecord()->fresh(),
+                        ])),
+
+                Tables\Actions\ActionGroup::make([
+                Tables\Actions\Action::make('shared_phone_numbers')
+                    ->label('Shared Phone Numbers')
+                    ->icon('heroicon-o-users')
+                    ->color('gray')
+                    ->visible(fn (): bool => $this->canViewReportsForOwner())
+                    ->modalHeading('Shared Phone Numbers')
+                    ->modalDescription('Find contacts shared by multiple invitees in this event. Each invitee keeps an individual invitation, QR code and RSVP.')
+                    ->modalWidth('4xl')
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Close')
+                    ->extraModalFooterActions([
+                        Tables\Actions\Action::make('download_shared_phone_csv')
+                            ->label('Download CSV')
+                            ->icon('heroicon-o-arrow-down-tray')
+                            ->color('primary')
+                            ->action(fn () => $this->downloadSharedPhoneNumbers()),
+                    ])
+                    ->form([
+                        Forms\Components\TextInput::make('shared_phone_search')
+                            ->label('Search by name or phone')
+                            ->placeholder('Enter an invitee name or phone number')
+                            ->prefixIcon('heroicon-o-magnifying-glass')
+                            ->live(debounce: 350),
+                        Forms\Components\Select::make('shared_phone_minimum')
+                            ->label('Number of invitees')
+                            ->options([2 => '2 or more', 3 => '3 or more', 4 => '4 or more'])
+                            ->default(2)
+                            ->live(),
+                        Forms\Components\Select::make('shared_phone_sort')
+                            ->label('Sort by')
+                            ->options([
+                                'count_desc' => 'Most invitees first',
+                                'count_asc' => 'Fewest invitees first',
+                                'phone_asc' => 'Phone number (A–Z)',
+                                'phone_desc' => 'Phone number (Z–A)',
+                            ])
+                            ->default('count_desc')
+                            ->live(),
+                        Forms\Components\Placeholder::make('shared_phone_summary')
+                            ->label('Matching shared contacts')
+                            ->content(fn (Forms\Get $get): \Illuminate\Support\HtmlString => $this->sharedPhoneReportHtml(
+                                (string) ($get('shared_phone_search') ?? ''),
+                                (int) ($get('shared_phone_minimum') ?? 2),
+                                (string) ($get('shared_phone_sort') ?? 'count_desc'),
+                            )),
+                    ]),
+
+                    Tables\Actions\Action::make('retry_failed_whatsapp')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->label('Retry Failed WhatsApp')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('gray')
+                        ->modalHeading('Retry Failed WhatsApp Messages')
+                        ->modalDescription('Retry only failed attempts for the WhatsApp template configured in Event Settings. Accepted messages will not be resent.')
+                        ->modalSubmitActionLabel('Retry Failed')
+                        ->requiresConfirmation()
+                        ->action(function (): void {
+                            $templateId = (int) ($this->getOwnerRecord()->fresh()->default_whatsapp_template_id ?? 0);
+                            $template = $templateId > 0 ? $this->messageTemplateById($templateId, 'whatsapp') : null;
+
+                            if (! $template || $template->type !== MessageTemplate::TYPE_INVITATION) {
+                                $this->brandedNotification()->title('WhatsApp invitation template not configured')
+                                    ->body('Configure an active WhatsApp template in Event Settings.')
+                                    ->danger()->send();
+                                return;
+                            }
+
+                            $this->sendEventMessagesFromToolbar(
+                                channel: 'whatsapp',
+                                templateType: $template->type,
+                                recipientScope: 'retry_failed',
+                                actionTitle: 'Failed WhatsApp messages retried',
+                                messageTemplateId: $template->id,
+                            );
+                        }),
 
                 Tables\Actions\Action::make('generate_missing_cards')
                     ->label('Generate Cards')
@@ -1059,223 +1556,6 @@ class InviteesRelationManager extends RelationManager
                             ->send();
                     }),
 
-                Tables\Actions\Action::make('export_invitees')
-                    ->label('Export Invitees')
-                    ->visible(fn (): bool => $this->canViewReportsForOwner())
-                    ->icon('heroicon-o-arrow-down-tray')
-                    ->color('info')
-                    ->action(function () {
-                        $event = $this->getOwnerRecord();
-
-                        $eventName = Str::slug((string) ($event->title ?? $event->name ?? 'event-' . $event->id));
-
-                        AuditLogService::exported(
-                            subject: $event,
-                            eventId: $event->id,
-                            description: 'Invitees report was exported.',
-                            metadata: [
-                                'report' => 'invitees',
-                                'format' => 'xlsx',
-                            ],
-                        );
-
-                        return Excel::download(
-                            new EventInviteesExport((int) $event->id),
-                            $eventName . '-invitees-report.xlsx'
-                        );
-                    }),
-
-                Tables\Actions\Action::make('send_message')
-                    ->visible(fn (): bool => $this->canSendMessagesForOwner())
-                    ->label('Send SMS Invitations')
-                    ->icon('heroicon-o-envelope')
-                    ->color('primary')
-                    ->modalHeading('Send SMS Invitations')
-                    ->modalDescription('Send the active SMS invitation template. WhatsApp fallback is manual; submitted SMS invitations are excluded to prevent duplicate messages.')
-                    ->modalSubmitActionLabel('Queue Eligible SMS Invitations')
-                    ->form([
-                        Forms\Components\Select::make('recipient_scope')
-                            ->label('Recipients')
-                            ->options(\App\Services\SmsInvitationRecipientsService::scopes())
-                            ->default(\App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT)
-                            ->live()
-                            ->required(),
-                        Forms\Components\Placeholder::make('recipient_preview')
-                            ->label('Recipient Review')
-                            ->content(function (Forms\Get $get): string {
-                                $scope = (string) ($get('recipient_scope') ?: \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT);
-                                $counts = app(\App\Services\SmsInvitationRecipientsService::class)
-                                    ->counts($this->getOwnerRecord(), $scope);
-
-                                return "Eligible to queue: {$counts['eligible']}. Excluded: {$counts['excluded']}. "
-                                    .'These are current estimates; recipient eligibility is checked again when submitting. '
-                                    .'Queued means awaiting processing, not delivered.';
-                            }),
-                    ])
-                    ->requiresConfirmation()
-                    ->action(fn (array $data) => $this->sendSmsInvitationsFromToolbar(
-                        (string) ($data['recipient_scope'] ?? ''),
-                    )),
-
-                    Tables\Actions\Action::make('send_whatsapp')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
-                        ->label('Send WhatsApp Invitations')
-                        ->icon('heroicon-o-chat-bubble-left-right')
-                        ->color('success')
-                        ->modalHeading('Send WhatsApp Invitations')
-                        ->modalSubmitActionLabel('Queue WhatsApp Invitations')
-                        ->modalDescription('Send the configured WhatsApp invitation template only to invitees who have not received it.')
-                        ->requiresConfirmation()
-                        ->action(function (): void {
-                            $selectedTemplate = app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp');
-
-                            if (! $selectedTemplate || $selectedTemplate->type !== MessageTemplate::TYPE_INVITATION) {
-                                $this->brandedNotification()
-                                    ->title('eLive Card • WhatsApp template not found')
-                                    ->body('The configured invitation template must be active before sending.')
-                                    ->danger()
-                                    ->send();
-
-                                return;
-                            }
-
-                            $this->sendEventMessagesFromToolbar(
-                                channel: 'whatsapp',
-                                templateType: MessageTemplate::TYPE_INVITATION,
-                                recipientScope: 'not_sent',
-                                actionTitle: 'WhatsApp invitations processed',
-                                messageTemplateId: $selectedTemplate->id,
-                            );
-                        }),
-
-                    Tables\Actions\Action::make('retry_failed_whatsapp')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
-                        ->label('Retry Failed WhatsApp')
-                        ->icon('heroicon-o-arrow-path')
-                        ->color('gray')
-                        ->modalHeading('Retry Failed WhatsApp Messages')
-                        ->modalDescription('Retry only failed attempts for the configured WhatsApp invitation template. Accepted messages will not be resent.')
-                        ->modalSubmitActionLabel('Retry Failed')
-                        ->requiresConfirmation()
-                        ->action(function (): void {
-                            $template = app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp');
-
-                            if (! $template || $template->type !== MessageTemplate::TYPE_INVITATION) {
-                                $this->brandedNotification()->title('WhatsApp invitation template not configured')
-                                    ->body('The configured invitation template must be active.')
-                                    ->danger()->send();
-                                return;
-                            }
-
-                            $this->sendEventMessagesFromToolbar(
-                                channel: 'whatsapp',
-                                templateType: $template->type,
-                                recipientScope: 'retry_failed',
-                                actionTitle: 'Failed WhatsApp messages retried',
-                                messageTemplateId: $template->id,
-                            );
-                        }),
-
-                    Tables\Actions\Action::make('send_reminder')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && ! (bool) $this->getOwnerRecord()->auto_sms_reminders_enabled)
-                        ->label('Send Reminder')
-                        ->icon('heroicon-o-bell')
-                        ->color('primary')
-                        ->modalHeading('Send Reminder')
-                        ->modalDescription('Choose the SMS reminder type and recipients.')
-                        ->modalSubmitActionLabel('Send Reminder')
-                        ->form([
-                            Forms\Components\Select::make('template_type')
-                                ->label('Reminder Option')
-                                ->options([
-                                    'rsvp_pending_reminder' => 'RSVP Pending Reminder',
-                                    'attending_reminder' => 'One Day Before Reminder',
-                                    'event_day_reminder' => 'Event Day Reminder',
-                                ])
-                                ->default('rsvp_pending_reminder')
-                                ->required(),
-
-                            Forms\Components\Select::make('recipient_scope')
-                                ->label('Send To')
-                                ->options([
-                                    'pending_rsvp' => 'Pending RSVP Invitees',
-                                    'attending' => 'Attending Invitees',
-                                    'all_active' => 'All Active Invitees',
-                                ])
-                                ->default('pending_rsvp')
-                                ->required(),
-                        ])
-                        ->requiresConfirmation()
-                        ->action(function (array $data): void {
-                            $this->sendEventMessagesFromToolbar(
-                                channel: 'sms',
-                                templateType: $data['template_type'],
-                                recipientScope: $data['recipient_scope'],
-                                actionTitle: 'Reminder messages processed',
-                            );
-                        }),
-
-                    Tables\Actions\Action::make('thank_you_message')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->getOwnerRecord()->thank_you_mode !== 'automatic')
-                        ->label('Send Thank You')
-                        ->icon('heroicon-o-heart')
-                        ->color('primary')
-                        ->modalHeading('Send Thank You Message')
-                        ->modalDescription('Send a thank-you SMS now. Configure automatic delivery in Event Settings.')
-                        ->modalSubmitActionLabel('Send Thank You')
-                        ->form([
-                            Forms\Components\Select::make('recipient_scope')
-                                ->label('Send To')
-                                ->options([
-                                    'all_active' => 'All Invitees (active cards)',
-                                    'attending' => 'Confirmed Attending',
-                                    'checked_in' => 'Checked-in Guests',
-                                ])
-                                ->default(fn (): string => $this->getOwnerRecord()->manual_thank_you_scope ?: 'all_active')
-                                ->required(),
-
-                            Forms\Components\Placeholder::make('note')
-                                ->label('Template Source')
-                                ->content('Uses the active SMS thank_you template. This action sends immediately.'),
-                        ])
-                        ->requiresConfirmation()
-                        ->action(function (array $data): void {
-                            $this->sendEventMessagesFromToolbar(
-                                channel: 'sms',
-                                templateType: 'thank_you',
-                                recipientScope: $data['recipient_scope'],
-                                actionTitle: 'Thank you messages processed',
-                            );
-                        }),
-
-
-                    Tables\Actions\Action::make('reminder_scheduled')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && (bool) $this->getOwnerRecord()->auto_sms_reminders_enabled)
-                        ->label(fn (): string => $this->getOwnerRecord()->auto_rsvp_pending_reminder_enabled || $this->getOwnerRecord()->auto_one_day_reminder_enabled || $this->getOwnerRecord()->auto_event_day_reminder_enabled ? 'Reminder Scheduled' : 'Reminder Setup Required')
-                        ->icon('heroicon-o-calendar-days')
-                        ->color('success')
-                        ->outlined()
-                        ->modalHeading('Automatic SMS Reminders')
-                        ->modalSubmitAction(false)
-                        ->modalContent(fn () => view('filament.components.automatic-message-status', [
-                            'mode' => 'reminder',
-                            'event' => $this->getOwnerRecord()->fresh(),
-                        ])),
-
-                    Tables\Actions\Action::make('thank_you_scheduled')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->getOwnerRecord()->thank_you_mode === 'automatic')
-                        ->label(fn (): string => MessageTemplate::query()->where('channel', 'sms')->where('type', 'thank_you')->where('status', 'active')->where(fn (Builder $query) => $query->where('event_id', $this->getOwnerRecord()->id)->orWhereNull('event_id'))->exists() ? 'Thank You Scheduled' : 'Thank You Setup Required')
-                        ->icon('heroicon-o-calendar-days')
-                        ->color('success')
-                        ->outlined()
-                        ->modalHeading('Automatic Thank You SMS')
-                        ->modalSubmitAction(false)
-                        ->modalContent(fn () => view('filament.components.automatic-message-status', [
-                            'mode' => 'thank_you',
-                            'event' => $this->getOwnerRecord()->fresh(),
-                        ])),
-
-                Tables\Actions\ActionGroup::make([
                     Tables\Actions\Action::make('export_rsvp')
                     ->label('Export RSVP')
                     ->visible(fn (): bool => $this->canViewReportsForOwner())
@@ -1302,6 +1582,32 @@ class InviteesRelationManager extends RelationManager
                         );
                     }),
 
+                    Tables\Actions\Action::make('audit_missing_invitation_sms_logs')
+                        ->label('Check Missing SMS Delivery Logs')
+                        ->icon('heroicon-o-magnifying-glass')
+                        ->color('info')
+                        ->visible(fn (): bool => $this->canViewReportsForOwner())
+                        ->modalHeading('Invitees without invitation SMS logs')
+                        ->modalDescription('Read-only check of invitation SMS logs for this event. An absent log does not prove the message was never sent.')
+                        ->modalSubmitAction(false)
+                        ->modalWidth('3xl')
+                        ->modalContent(function (): \Illuminate\Contracts\View\View {
+                            $eventId = $this->getOwnerRecord()->id;
+                            $missingQuery = Invitee::query()
+                                ->where('event_id', $eventId)
+                                ->whereDoesntHave('smsLogs', function (Builder $query) use ($eventId): void {
+                                    $query->where('event_id', $eventId)
+                                        ->whereIn('sms_type', ['invitation', 'invitation_card']);
+                                });
+
+                            return view('filament.resources.event-resource.partials.missing-invitation-sms-logs', [
+                                'missingCount' => (clone $missingQuery)->count(),
+                                'missingInvitees' => $missingQuery->orderBy('name')
+                                    ->limit(20)
+                                    ->get(['id', 'name', 'phone']),
+                            ]);
+                        }),
+
                     Tables\Actions\Action::make('refresh_status')
                         ->label('Refresh Status')
                         ->icon('heroicon-o-arrow-path')
@@ -1314,7 +1620,8 @@ class InviteesRelationManager extends RelationManager
                         }),
 
                 ])
-                    ->label('Reports & Tools')
+                    ->label('More')
+                    ->tooltip('More Actions')
                     ->visible(fn (): bool => $this->canViewReportsForOwner() || $this->canManageInviteesForOwner())
                     ->icon('heroicon-o-ellipsis-horizontal')
                     ->button()
@@ -1322,14 +1629,8 @@ class InviteesRelationManager extends RelationManager
             ])
             ->actionsPosition(Tables\Enums\ActionsPosition::AfterColumns)
             ->actions([
+                // Seven everyday actions. Keep this dropdown brief and readable.
                 Tables\Actions\ActionGroup::make([
-                    // Invitee details, card management and private links.
-                    Tables\Actions\ActionGroup::make([
-                    Tables\Actions\ViewAction::make()
-                        ->label('View')
-                        ->icon('heroicon-o-eye')
-                        ->modalHeading(fn ($record): string => 'View Invitee: ' . $record->name),
-
                     Tables\Actions\Action::make('edit_invitee')
                         ->label('Edit Invitee')
                         ->visible(fn (): bool => $this->canManageInviteesForOwner())
@@ -1515,78 +1816,10 @@ class InviteesRelationManager extends RelationManager
                             }
 
                             $this->brandedNotification()
-                                ->title('eLive Card • Invitee updated successfully')
+                                ->title('eLive Card • Invitee updated: '.$record->name)
                                 ->body($shouldRegenerateCard
                                     ? 'Card-related details changed, so card regeneration has started automatically.'
                                     : 'Invitee details updated. Card regeneration was not needed.')
-                                ->success()
-                                ->send();
-                        }),
-
-                    Tables\Actions\Action::make('generate_card')
-                        ->label('Generate / Regenerate Card')
-                        ->visible(fn (): bool => $this->canGenerateCardsForOwner())
-                        ->icon('heroicon-o-photo')
-                        ->color('success')
-                        ->requiresConfirmation()
-                        ->modalHeading('Generate or regenerate invitation card')
-                        ->modalDescription('This will generate the personalized card in the background.')
-                        ->action(function (Invitee $record): void {
-                            if ($record->latestGeneratedCard?->status === GeneratedCard::STATUS_GENERATING) {
-                                $this->brandedNotification()
-                                    ->title('eLive Card • Card is already generating')
-                                    ->warning()
-                                    ->send();
-
-                                return;
-                            }
-
-                            $this->queueAutomaticCardGeneration($record, true);
-
-                            AuditLogService::record(
-                                action: 'invitee.card_generation_queued',
-                                subject: $record,
-                                eventId: $record->event_id,
-                                description: 'Invitation card generation or regeneration was queued.',
-                                metadata: [
-                                    'force_regenerate' => true,
-                                ],
-                            );
-
-                            $this->brandedNotification()
-                                ->title('eLive Card • Card generation started')
-                                ->body('Click Refresh Status after a few seconds to update the Card Gen column from Generating to Generated.')
-                                ->success()
-                                ->send();
-                        }),
-
-                    Tables\Actions\Action::make('view_generated_card')
-                        ->label('View Generated Card')
-                        ->icon('heroicon-o-photo')
-                        ->color('info')
-                        ->url(fn (Invitee $record): ?string => $record->generated_card_url)
-                        ->openUrlInNewTab()
-                        ->visible(fn (Invitee $record): bool => filled($record->generated_card_url)),
-
-                    Tables\Actions\Action::make('retry_failed_card')
-                        ->label('Retry Failed Card')
-                        ->icon('heroicon-o-arrow-path')
-                        ->color('warning')
-                        ->requiresConfirmation()
-                        ->visible(fn (Invitee $record): bool => $this->canGenerateCardsForOwner() && $record->latestGeneratedCard?->status === GeneratedCard::STATUS_FAILED)
-                        ->action(function (Invitee $record): void {
-                            $this->queueAutomaticCardGeneration($record, true);
-
-                            AuditLogService::record(
-                                action: 'invitee.card_generation_retried',
-                                subject: $record,
-                                eventId: $record->event_id,
-                                description: 'Failed invitation card generation was retried.',
-                            );
-
-                            $this->brandedNotification()
-                                ->title('eLive Card • Card generation restarted')
-                                ->body('Click Refresh Status after a few seconds to update the Card Gen column.')
                                 ->success()
                                 ->send();
                         }),
@@ -1598,31 +1831,69 @@ class InviteesRelationManager extends RelationManager
                         ->openUrlInNewTab()
                         ->visible(fn ($record): bool => filled($record->short_code)),
 
-                    Tables\Actions\Action::make('show_private_link')
-                        ->label('Show Private Link')
-                        ->icon('heroicon-o-link')
-                        ->action(function ($record) {
-                            $this->brandedNotification()
-                                ->title('eLive Card • Private invitee link')
-                                ->body(route('invitee.page', $record->short_code))
-                                ->success()
-                                ->persistent()
-                                ->send();
+                    Tables\Actions\Action::make('reply_whatsapp_message')
+                        ->label('Reply on WhatsApp')
+                        ->icon('heroicon-o-chat-bubble-left-right')
+                        ->color('success')
+                        ->visible(function (Invitee $record): bool {
+                            $user = auth()->user();
+
+                            return $this->canSendMessagesForOwner()
+                                && $user
+                                && ((method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin())
+                                    || (method_exists($user, 'isEventAdmin') && $user->isEventAdmin()))
+                                && filled($record->last_reply_message);
                         })
-                        ->visible(fn ($record): bool => filled($record->short_code)),
+                        ->modalHeading(fn (Invitee $record): string => 'Reply to '.$record->name)
+                        ->modalDescription('Send a personal WhatsApp reply from the admin panel. Free-form replies require an inbound message within the last 24 hours. This does not resend an invitation.')
+                        ->modalSubmitActionLabel('Send Reply')
+                        ->form([
+                            Forms\Components\Placeholder::make('incoming_whatsapp_reply')
+                                ->label('Invitee message')
+                                ->content(fn (Invitee $record): string => (string) ($record->last_reply_message ?: 'No message')),
+                            Forms\Components\Placeholder::make('incoming_whatsapp_time')
+                                ->label('Received')
+                                ->content(fn (Invitee $record): string => $record->last_reply_at?->format('d M Y H:i') ?? 'Unknown'),
+                            Forms\Components\Textarea::make('reply')
+                                ->label('Your reply')
+                                ->required()
+                                ->maxLength(1000)
+                                ->rows(3),
+                        ])
+                        ->action(function (Invitee $record, array $data): void {
+                            $user = auth()->user();
+                            abort_unless(
+                                $this->canSendMessagesForOwner()
+                                    && $user
+                                    && ((method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin())
+                                        || (method_exists($user, 'isEventAdmin') && $user->isEventAdmin()))
+                                    && (int) $record->event_id === (int) $this->getOwnerRecord()->id,
+                                403
+                            );
 
-                    ])->dropdown(false),
+                            app(\App\Services\InviteeWhatsAppReplyService::class)->send(
+                                invitee: $record,
+                                message: (string) ($data['reply'] ?? ''),
+                                adminId: (int) $user->id,
+                            );
 
-                    // Invitation-only communication actions.
-                    Tables\Actions\ActionGroup::make([
+                            $this->brandedNotification()
+                                ->title('WhatsApp reply accepted')
+                                ->body('WhatsApp accepted the message for sending. Delivery is not yet confirmed.')
+                                ->success()
+                                ->send();
+                        }),
+
                     Tables\Actions\Action::make('send_whatsapp_invitation')
                         ->label('Send WhatsApp Invitation')
                         ->icon('heroicon-o-chat-bubble-left-right')
                         ->color('success')
-                        ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner() && filled($record->short_code))
+                        ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner()
+                            && filled($record->short_code)
+                            && ! $this->displayHasInvitationSubmission($record, 'whatsapp'))
                         ->modalHeading(fn (Invitee $record): string => 'Send WhatsApp invitation to '.$record->name)
-                        ->modalDescription('Uses the configured WhatsApp invitation template. Previously sent invitations will not be resent.')
-                        ->modalSubmitActionLabel('Queue WhatsApp Invitation')
+                        ->modalDescription('Sends this invitation immediately using the WhatsApp template selected in Event Settings. The provider response will appear after submission; accepted does not mean delivered. Previously submitted invitations will not be resent.')
+                        ->modalSubmitActionLabel('Send WhatsApp Now')
                         ->requiresConfirmation()
                         ->form([
                             Forms\Components\Placeholder::make('whatsapp_template_preview')
@@ -1635,10 +1906,12 @@ class InviteesRelationManager extends RelationManager
                         ->label('Send SMS Invitation')
                         ->icon('heroicon-o-envelope')
                         ->color('primary')
-                        ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner() && filled($record->short_code))
+                        ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner()
+                            && filled($record->short_code)
+                            && ! $this->displayHasInvitationSubmission($record, 'sms'))
                         ->modalHeading(fn (Invitee $record): string => 'Send SMS invitation to '.$record->name)
-                        ->modalDescription('Uses the active SMS Invitation template. Already sent or queued invitations are skipped.')
-                        ->modalSubmitActionLabel('Queue SMS Invitation')
+                        ->modalDescription('Sends this invitation immediately using the active SMS Invitation template. The provider response will appear after submission; accepted does not mean delivered. Already sent or pending invitations are skipped.')
+                        ->modalSubmitActionLabel('Send SMS Now')
                         ->requiresConfirmation()
                         ->form([
                             Forms\Components\Placeholder::make('sms_invitation_preview')
@@ -1651,53 +1924,10 @@ class InviteesRelationManager extends RelationManager
                         ])
                         ->action(fn (Invitee $record) => $this->processInviteeInvitation($record, 'sms')),
 
-                    Tables\Actions\Action::make('force_resend_sms_invitation')
-                        ->label('Force Resend SMS')
-                        ->icon('heroicon-o-arrow-path')
-                        ->color('warning')
-                        ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner()
-                            && filled($record->phone) && filled($record->short_code))
-                        ->modalHeading(fn (Invitee $record): string => 'Force resend SMS to '.$record->name)
-                        ->modalDescription('This explicitly bypasses previous SENT/DELIVERED status. The invitee may receive a duplicate SMS and your account may be charged again. Pending SMS requests cannot be overridden.')
-                        ->modalSubmitActionLabel('Confirm Force Resend SMS')
-                        ->requiresConfirmation()
-                        ->form([
-                            Forms\Components\Placeholder::make('force_sms_preview')
-                                ->label('SMS Preview')
-                                ->content(fn (Invitee $record): string => app(\App\Services\InviteeInvitationService::class)->preview($record, 'sms')),
-                            Forms\Components\Textarea::make('reason')
-                                ->label('Reason for force resend')
-                                ->helperText('Required for audit. Explain why the invitation should be sent again.')
-                                ->minLength(10)
-                                ->maxLength(500)
-                                ->required(),
-                            Forms\Components\Checkbox::make('acknowledge_duplicate')
-                                ->label('I understand the SMS may be received twice and incur an additional charge.')
-                                ->accepted()
-                                ->required(),
-                        ])
-                        ->action(function (Invitee $record, array $data): void {
-                            abort_unless($this->canSendMessagesForOwner(), 403);
-                            if (! ($data['acknowledge_duplicate'] ?? false)) {
-                                throw ValidationException::withMessages([
-                                    'acknowledge_duplicate' => 'Acknowledge the duplicate-message risk.',
-                                ]);
-                            }
-
-                            $result = app(\App\Services\InviteeInvitationService::class)
-                                ->forceResendSms($this->getOwnerRecord(), $record, (string) ($data['reason'] ?? ''));
-
-                            $notice = $this->brandedNotification()
-                                ->title('eLive Card • Force Resend SMS')
-                                ->body($result['message']);
-
-                            match ($result['status']) {
-                                'queued' => $notice->success(),
-                                'skipped' => $notice->warning(),
-                                default => $notice->danger(),
-                            };
-                            $notice->send();
-                        }),
+                    // Show Resend instead of Send after the current phone's invitation
+                    // has been submitted. Resend always requires a reason and acknowledgement.
+                    $this->resendInvitationAction('whatsapp'),
+                    $this->resendInvitationAction('sms'),
 
                     Tables\Actions\Action::make('refresh_sms_delivery')
                         ->label('Refresh SMS Delivery Status')
@@ -1733,10 +1963,200 @@ class InviteesRelationManager extends RelationManager
                                 ->persistent()->send();
                         }),
 
-                    ])->dropdown(false),
+                    Tables\Actions\Action::make('update_rsvp')
+                        ->label('Update RSVP')
+                        ->icon('heroicon-o-check-circle')
+                        ->color('success')
+                        ->visible(fn (): bool => $this->canManageInviteesForOwner())
+                        ->modalHeading(fn (Invitee $record): string => 'Update RSVP: '.$record->name)
+                        ->modalSubmitActionLabel('Save RSVP')
+                        ->fillForm(fn (Invitee $record): array => [
+                            'rsvp_status' => $record->rsvp_status ?: Invitee::RSVP_PENDING,
+                            'confirmed_guests' => (int) $record->confirmed_guests,
+                        ])
+                        ->form([
+                            Forms\Components\Select::make('rsvp_status')
+                                ->label('Response')
+                                ->options([
+                                    Invitee::RSVP_PENDING => 'Pending',
+                                    Invitee::RSVP_ATTENDING => 'Attending',
+                                    Invitee::RSVP_NOT_ATTENDING => 'Not Attending',
+                                    Invitee::RSVP_MAYBE => 'Maybe',
+                                ])
+                                ->required()
+                                ->live(),
+                            Forms\Components\TextInput::make('confirmed_guests')
+                                ->label('Confirmed Guests')
+                                ->numeric()
+                                ->minValue(0)
+                                ->helperText('For Attending, enter the number of confirmed guests; limited by the invitation allowance.')
+                                ->visible(fn (Forms\Get $get): bool => $get('rsvp_status') === Invitee::RSVP_ATTENDING),
+                        ])
+                        ->action(function (Invitee $record, array $data): void {
+                            abort_unless($this->canManageInviteesForOwner(), 403);
+                            $status = (string) $data['rsvp_status'];
+                            $allowed = max(1, (int) $record->allowed_guests);
+                            $guests = $status === Invitee::RSVP_ATTENDING
+                                ? max(1, min($allowed, (int) ($data['confirmed_guests'] ?? 1)))
+                                : 0;
+                            $previous = $record->only(['rsvp_status', 'rsvp_confirmed_at', 'confirmed_guests']);
+                            $record->update([
+                                'rsvp_status' => $status,
+                                'rsvp_confirmed_at' => $status === Invitee::RSVP_PENDING ? null : now(),
+                                'confirmed_guests' => $guests,
+                            ]);
 
-                    // RSVP management actions.
-                    Tables\Actions\ActionGroup::make([
+                            AuditLogService::updated(
+                                subject: $record,
+                                eventId: $record->event_id,
+                                description: 'Invitee RSVP was updated.',
+                                oldValues: $previous,
+                                newValues: $record->only(['rsvp_status', 'rsvp_confirmed_at', 'confirmed_guests']),
+                            );
+
+                            $this->brandedNotification()
+                                ->title('eLive Card • RSVP updated: '.$record->name)
+                                ->success()
+                                ->send();
+                        }),
+
+                    Tables\Actions\Action::make('cancel_invitee')
+                        ->label('Cancel Invitee')
+                        ->visible(fn (): bool => $this->canManageInviteesForOwner())
+                        ->icon('heroicon-o-no-symbol')
+                        ->color('warning')
+                        ->requiresConfirmation()
+                        ->modalHeading('Cancel Invitee')
+                        ->modalDescription('This keeps the invitee record but blocks the card from being used.')
+                        ->action(function (Invitee $record): void {
+                            $oldValues = $record->only(['card_status']);
+
+                            $record->update([
+                                'card_status' => Invitee::CARD_STATUS_CANCELLED,
+                            ]);
+
+                            AuditLogService::updated(
+                                subject: $record,
+                                eventId: $record->event_id,
+                                description: 'Invitee card was cancelled.',
+                                oldValues: $oldValues,
+                                newValues: $record->only(['card_status']),
+                            );
+
+                            $this->brandedNotification()
+                                ->title('eLive Card • Invitee cancelled successfully')
+                                ->success()
+                                ->send();
+                        }),
+                ])
+                    ->label('Manage invitee')
+                    ->dropdownWidth(\Filament\Support\Enums\MaxWidth::Medium)
+                    ->dropdownMaxHeight('min(70dvh, 32rem)')
+                    ->icon('heroicon-m-ellipsis-horizontal')
+                    ->color('primary')
+                    ->iconButton()
+                    ->tooltip('Manage invitee'),
+
+                // Less-used actions stay available without cluttering the main menu.
+                Tables\Actions\ActionGroup::make([
+                    Tables\Actions\Action::make('advanced_card_section')
+                        ->label('CARDS & DETAILS')
+                        ->disabled()
+                        ->color('gray'),
+
+                    Tables\Actions\ViewAction::make()
+                        ->label('View')
+                        ->icon('heroicon-o-eye')
+                        ->modalHeading(fn ($record): string => 'View Invitee: ' . $record->name),
+
+                    Tables\Actions\Action::make('generate_card')
+                        ->label('Generate / Regenerate Card')
+                        ->visible(fn (): bool => $this->canGenerateCardsForOwner())
+                        ->icon('heroicon-o-photo')
+                        ->color('success')
+                        ->requiresConfirmation()
+                        ->modalHeading('Generate or regenerate invitation card')
+                        ->modalDescription('This will generate the personalized card in the background.')
+                        ->action(function (Invitee $record): void {
+                            if ($record->latestGeneratedCard?->status === GeneratedCard::STATUS_GENERATING) {
+                                $this->brandedNotification()
+                                    ->title('eLive Card • Card is already generating: '.$record->name)
+                                    ->warning()
+                                    ->send();
+
+                                return;
+                            }
+
+                            $this->queueAutomaticCardGeneration($record, true);
+
+                            AuditLogService::record(
+                                action: 'invitee.card_generation_queued',
+                                subject: $record,
+                                eventId: $record->event_id,
+                                description: 'Invitation card generation or regeneration was queued.',
+                                metadata: [
+                                    'force_regenerate' => true,
+                                ],
+                            );
+
+                            $this->brandedNotification()
+                                ->title('eLive Card • Card generation started: '.$record->name)
+                                ->body('Click Refresh Status after a few seconds to update the Card Gen column from Generating to Generated.')
+                                ->success()
+                                ->send();
+                        }),
+
+                    Tables\Actions\Action::make('view_generated_card')
+                        ->label('View Generated Card')
+                        ->icon('heroicon-o-photo')
+                        ->color('info')
+                        ->url(fn (Invitee $record): ?string => $record->generated_card_url)
+                        ->openUrlInNewTab()
+                        ->visible(fn (Invitee $record): bool => filled($record->generated_card_url)),
+
+                    Tables\Actions\Action::make('retry_failed_card')
+                        ->label('Retry Failed Card')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->requiresConfirmation()
+                        ->visible(fn (Invitee $record): bool => $this->canGenerateCardsForOwner() && $record->latestGeneratedCard?->status === GeneratedCard::STATUS_FAILED)
+                        ->action(function (Invitee $record): void {
+                            $this->queueAutomaticCardGeneration($record, true);
+
+                            AuditLogService::record(
+                                action: 'invitee.card_generation_retried',
+                                subject: $record,
+                                eventId: $record->event_id,
+                                description: 'Failed invitation card generation was retried.',
+                            );
+
+                            $this->brandedNotification()
+                                ->title('eLive Card • Card generation restarted: '.$record->name)
+                                ->body('Click Refresh Status after a few seconds to update the Card Gen column.')
+                                ->success()
+                                ->send();
+                        }),
+
+                    Tables\Actions\Action::make('show_private_link')
+                        ->label('Show Private Link')
+                        ->icon('heroicon-o-link')
+                        ->action(function ($record) {
+                            $this->brandedNotification()
+                                ->title('eLive Card • Private link: '.$record->name)
+                                ->body(route('invitee.page', $record->short_code))
+                                ->success()
+                                ->persistent()
+                                ->send();
+                        })
+                        ->visible(fn ($record): bool => filled($record->short_code)),
+
+
+
+                    Tables\Actions\Action::make('advanced_rsvp_section')
+                        ->label('ADVANCED RSVP')
+                        ->disabled()
+                        ->color('gray'),
+
                     Tables\Actions\Action::make('mark_attending')
                         ->label('Mark Attending')
                         ->visible(fn (): bool => $this->canManageInviteesForOwner())
@@ -1848,38 +2268,10 @@ class InviteesRelationManager extends RelationManager
                                 ->send();
                         }),
 
-                    ])->dropdown(false),
-
-                    // Destructive and irreversible actions.
-                    Tables\Actions\ActionGroup::make([
-                    Tables\Actions\Action::make('cancel_invitee')
-                        ->label('Cancel Invitee')
-                        ->visible(fn (): bool => $this->canManageInviteesForOwner())
-                        ->icon('heroicon-o-no-symbol')
-                        ->color('warning')
-                        ->requiresConfirmation()
-                        ->modalHeading('Cancel Invitee')
-                        ->modalDescription('This keeps the invitee record but blocks the card from being used.')
-                        ->action(function (Invitee $record): void {
-                            $oldValues = $record->only(['card_status']);
-
-                            $record->update([
-                                'card_status' => Invitee::CARD_STATUS_CANCELLED,
-                            ]);
-
-                            AuditLogService::updated(
-                                subject: $record,
-                                eventId: $record->event_id,
-                                description: 'Invitee card was cancelled.',
-                                oldValues: $oldValues,
-                                newValues: $record->only(['card_status']),
-                            );
-
-                            $this->brandedNotification()
-                                ->title('eLive Card • Invitee cancelled successfully')
-                                ->success()
-                                ->send();
-                        }),
+                    Tables\Actions\Action::make('advanced_delete_section')
+                        ->label('DELETE')
+                        ->disabled()
+                        ->color('gray'),
 
                     Tables\Actions\Action::make('delete_invitee')
                         ->label('Delete Invitee')
@@ -1916,13 +2308,14 @@ class InviteesRelationManager extends RelationManager
                                     ->send();
                             }
                         }),
-                    ])->dropdown(false),
                 ])
-                    ->label('Manage invitee')
-                    ->icon('heroicon-m-ellipsis-horizontal')
-                    ->color('primary')
+                    ->label('More invitee actions')
+                    ->dropdownWidth(\Filament\Support\Enums\MaxWidth::Medium)
+                    ->dropdownMaxHeight('min(70dvh, 32rem)')
+                    ->icon('heroicon-o-cog-6-tooth')
+                    ->color('gray')
                     ->iconButton()
-                    ->tooltip('Manage invitee'),
+                    ->tooltip('More invitee actions'),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
@@ -2396,7 +2789,8 @@ class InviteesRelationManager extends RelationManager
                         ->color('success')
                         ->visible(fn (): bool => $this->canSendMessagesForOwner())
                         ->modalHeading('Send WhatsApp invitations to selected invitees')
-                        ->modalDescription('Uses the configured WhatsApp invitation template. Existing claims and submitted invitations are skipped.')
+                        ->modalSubmitActionLabel('Confirm & Send')
+                        ->modalDescription(fn (): string => 'Send invitations to '.$this->whatsappUnsentCount($this->getSelectedTableRecords()->modelKeys()).' unsent invitees?')
                         ->requiresConfirmation()
                         ->deselectRecordsAfterCompletion()
                         ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'whatsapp')),
@@ -2426,7 +2820,7 @@ class InviteesRelationManager extends RelationManager
         }
 
         $lowerSearch = mb_strtolower($search);
-        $likeSearch = '%'.$this->escapeLikeValue($search).'%';
+        $likeSearch = '%'.$this->escapeLikeValue($lowerSearch).'%';
 
         $phoneDigits = preg_replace('/\D+/', '', $search) ?? '';
         $phoneCandidates = $this->phoneSearchCandidates($phoneDigits);
@@ -2445,13 +2839,13 @@ class InviteesRelationManager extends RelationManager
             $statusCandidates,
         ): void {
             $query
-                ->whereRaw('name ILIKE ?', [$likeSearch])
-                ->orWhereRaw("COALESCE(email, '') ILIKE ?", [$likeSearch])
-                ->orWhereRaw("COALESCE(category, '') ILIKE ?", [$likeSearch])
-                ->orWhereRaw("COALESCE(table_number, '') ILIKE ?", [$likeSearch])
-                ->orWhereRaw("COALESCE(short_code, '') ILIKE ?", [$likeSearch])
+                ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$likeSearch])
+                ->orWhereRaw("LOWER(COALESCE(email, '')) LIKE ? ESCAPE '!'", [$likeSearch])
+                ->orWhereRaw("LOWER(COALESCE(category, '')) LIKE ? ESCAPE '!'", [$likeSearch])
+                ->orWhereRaw("LOWER(COALESCE(table_number, '')) LIKE ? ESCAPE '!'", [$likeSearch])
+                ->orWhereRaw("LOWER(COALESCE(short_code, '')) LIKE ? ESCAPE '!'", [$likeSearch])
                 ->orWhereHas('cardType', function (Builder $cardTypeQuery) use ($likeSearch): void {
-                    $cardTypeQuery->whereRaw('name ILIKE ?', [$likeSearch]);
+                    $cardTypeQuery->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$likeSearch]);
                 });
 
             foreach ($phoneCandidates as $phoneCandidate) {
@@ -2472,11 +2866,7 @@ class InviteesRelationManager extends RelationManager
 
     protected function escapeLikeValue(string $value): string
     {
-        return str_replace(
-            ['\\', '%', '_'],
-            ['\\\\', '\\%', '\\_'],
-            $value,
-        );
+        return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $value);
     }
 
     protected function phoneSearchCandidates(string $digits): array
@@ -2619,13 +3009,190 @@ class InviteesRelationManager extends RelationManager
     }
 
 
+    protected ?array $inviteePageSizes = null;
+
+    protected function allowedInviteePageSizes(): array
+    {
+        if ($this->inviteePageSizes !== null) {
+            return $this->inviteePageSizes;
+        }
+
+        $sizes = [10, 25, 50, 100, 250];
+
+        // Only the existence of a 501st invitee matters; avoid counting the entire event.
+        if (! Invitee::query()->where('event_id', $this->getOwnerRecord()->getKey())
+            ->orderBy('id')->offset(500)->limit(1)->exists()) {
+            $sizes[] = 'all';
+        }
+
+        return $this->inviteePageSizes = $sizes;
+    }
+
+    public function getTableRecordsPerPage(): int | string | null
+    {
+        $value = parent::getTableRecordsPerPage();
+        $sizes = $this->allowedInviteePageSizes();
+
+        foreach ($sizes as $size) {
+            if ((string) $size === (string) $value) {
+                return $size;
+            }
+        }
+
+        return 25;
+    }
+
+    public function flushCachedTableRecords(): void
+    {
+        $this->inviteeDisplayData = null;
+        $this->inviteeSmsDisplayStates = [];
+        $this->inviteePageSizes = null;
+        parent::flushCachedTableRecords();
+    }
+
+    public function updatedTableRecordsPerPage(): void
+    {
+        $this->tableRecordsPerPage = $this->getTableRecordsPerPage();
+        $this->flushCachedTableRecords();
+        parent::updatedTableRecordsPerPage();
+    }
+
+    /** Null means the whole event; an empty array must never fall back to all. */
+    protected function toolbarTargetIds(string $target): ?array
+    {
+        abort_unless(in_array($target, ['all', 'filtered', 'selected'], true), 422);
+        if ($target === 'all') {
+            return null;
+        }
+
+        $query = $this->getFilteredTableQuery()
+            ->where('invitees.event_id', $this->getOwnerRecord()->getKey());
+
+        if ($target === 'selected') {
+            $query->whereKey($this->getSelectedTableRecords()->modelKeys());
+        }
+
+        return $query->reorder()->pluck('invitees.id')->unique()->values()->all();
+    }
+
+    protected function whatsappUnsentQuery(int $templateId, ?array $ids): Builder
+    {
+        return Invitee::query()->where('event_id', $this->getOwnerRecord()->getKey())
+            ->where('card_status', Invitee::CARD_STATUS_ACTIVE)
+            ->whereNotNull('phone')->where('phone', '!=', '')
+            ->whereNotNull('short_code')->where('short_code', '!=', '')
+            ->when($ids !== null, fn (Builder $q) => $q->whereKey($ids))
+            ->whereNotExists(function ($sub) use ($templateId): void {
+                $sub->selectRaw('1')->from('whatsapp_template_sends as wts')
+                    ->whereColumn('wts.invitee_id', 'invitees.id')
+                    ->where('wts.message_template_id', $templateId);
+            })->where(function (Builder $legacy): void {
+                $legacy->whereExists(function ($sub): void {
+                    $sub->selectRaw('1')->from('whatsapp_template_sends as previous')
+                        ->whereColumn('previous.invitee_id', 'invitees.id')
+                        ->whereColumn('previous.phone_generation', 'invitees.invitation_phone_generation');
+                })->orWhere(function (Builder $neverSent): void {
+                    $neverSent->whereNull('whatsapp_sent_at')
+                        ->where(function (Builder $status): void {
+                            $status->whereNull('whatsapp_status')
+                                ->orWhere('whatsapp_status', '')
+                                ->orWhere('whatsapp_status', 'not_sent');
+                        });
+                });
+            });
+    }
+
+    /** Preview the same default SMS recipients the simple send action queues. */
+    protected function smsEligibleCount(string $scope, ?array $ids): int
+    {
+        $event = $this->getOwnerRecord();
+        if (! in_array($scope, [
+            \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT,
+            \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP,
+            \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED,
+            \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE,
+        ], true)) {
+            return 0;
+        }
+        $sender = app(\App\Services\InviteeInvitationService::class);
+        if (! $sender->template($event, MessageTemplate::CHANNEL_SMS)) {
+            return 0;
+        }
+
+        $recipients = app(\App\Services\SmsInvitationRecipientsService::class);
+        $sharedService = app(\App\Services\SharedInviteePhoneService::class);
+        $sharedPhones = array_fill_keys(array_keys($sharedService->groups($event)), true);
+        $count = 0;
+
+        $recipients->candidateQuery($event)
+            ->when($ids !== null, fn (Builder $query) => $query->whereKey($ids))
+            ->chunkById(200, function ($invitees) use ($recipients, $sharedService, $sharedPhones, $scope, &$count): void {
+                foreach ($invitees as $invitee) {
+                    $normalized = $sharedService->normalize($invitee->phone);
+                    if ($normalized !== null && isset($sharedPhones[$normalized])) {
+                        continue;
+                    }
+                    if ($recipients->eligible($invitee, $scope)) {
+                        $count++;
+                    }
+                }
+            });
+
+        return $count;
+    }
+
+    protected function whatsappUnsentCount(?array $ids): int
+    {
+        $templateId = (int) ($this->getOwnerRecord()->fresh()->default_whatsapp_template_id ?? 0);
+        $template = $templateId > 0 ? $this->messageTemplateById($templateId, 'whatsapp') : null;
+        if (! $template || $template->type !== MessageTemplate::TYPE_INVITATION
+            || ! Schema::hasTable('whatsapp_template_sends')) {
+            return 0;
+        }
+
+        return $this->whatsappUnsentQuery($templateId, $ids)->pluck('phone')
+            ->filter(fn ($phone): bool => filled(WhatsAppPhone::normalize($phone)))->count();
+    }
+
+    protected function toolbarTargetFields(): array
+    {
+        return [
+            Forms\Components\Select::make('target_scope')
+                ->label('Apply to')
+                ->options([
+                    'filtered' => 'Current filtered/search results (all pages)',
+                    'selected' => 'Selected invitees',
+                    'all' => 'All invitees in this event',
+                ])
+                ->default('filtered')
+                ->required()
+                ->live(),
+            Forms\Components\Placeholder::make('target_count')
+                ->label('Matching invitees')
+                ->content(function (Forms\Get $get): string {
+                    $ids = $this->toolbarTargetIds((string) ($get('target_scope') ?: 'filtered'));
+                    $count = $ids === null
+                        ? Invitee::query()->where('event_id', $this->getOwnerRecord()->getKey())->count()
+                        : count($ids);
+
+                    return "{$count} matching invitees before message eligibility checks. Without filters, all event invitees may match.";
+                }),
+            Forms\Components\Checkbox::make('target_confirmed')
+                ->label('I confirm the chosen scope and understand that all matching pages are included.')
+                ->accepted()
+                ->required(),
+        ];
+    }
+
     protected function sendEventMessagesFromToolbar(
         string $channel,
         string $templateType,
         string $recipientScope,
         string $actionTitle,
         ?int $messageTemplateId = null,
+        ?array $targetIds = null,
     ): void {
+        abort_unless($this->canSendMessagesForOwner(), 403);
         $event = $this->getOwnerRecord();
 
         $query = Invitee::query()
@@ -2634,6 +3201,10 @@ class InviteesRelationManager extends RelationManager
             ->where('phone', '!=', '')
             ->whereNotNull('short_code')
             ->where('short_code', '!=', '');
+
+        if ($targetIds !== null) {
+            $query->whereKey($targetIds);
+        }
 
         // Never send bulk WhatsApp messages to cancelled, blocked, or used cards.
         if ($channel === 'whatsapp') {
@@ -2648,11 +3219,15 @@ class InviteesRelationManager extends RelationManager
                 return;
             }
 
+            if ($recipientScope === 'not_sent') {
+                $query = $this->whatsappUnsentQuery($messageTemplateId, $targetIds);
+            } else {
             $query->where(function (Builder $eligible) use ($messageTemplateId, $recipientScope): void {
                 if ($recipientScope === 'retry_failed') {
                     $eligible->whereExists(function ($sub) use ($messageTemplateId): void {
                         $sub->selectRaw('1')->from('whatsapp_template_sends as wts')
                             ->whereColumn('wts.invitee_id', 'invitees.id')
+                            ->whereColumn('wts.phone_generation', 'invitees.invitation_phone_generation')
                             ->where('wts.message_template_id', $messageTemplateId)
                             ->where('wts.status', 'failed');
                     });
@@ -2668,7 +3243,8 @@ class InviteesRelationManager extends RelationManager
                     $eligible->where(function (Builder $legacy): void {
                         $legacy->whereExists(function ($sub): void {
                             $sub->selectRaw('1')->from('whatsapp_template_sends as previous')
-                                ->whereColumn('previous.invitee_id', 'invitees.id');
+                                ->whereColumn('previous.invitee_id', 'invitees.id')
+                                ->whereColumn('previous.phone_generation', 'invitees.invitation_phone_generation');
                         })->orWhere(function (Builder $neverSent): void {
                             $neverSent->whereNull('whatsapp_sent_at')
                                 ->where(function (Builder $status): void {
@@ -2680,6 +3256,7 @@ class InviteesRelationManager extends RelationManager
                     });
                 }
             });
+            }
         } else {
             match ($recipientScope) {
                 'not_sent' => $query->where(function ($q): void {
@@ -2708,6 +3285,7 @@ class InviteesRelationManager extends RelationManager
                     ->join('invitees', 'invitees.id', '=', 'whatsapp_template_sends.invitee_id')
                     ->where('invitees.event_id', $this->getOwnerRecord()->id)
                     ->where('whatsapp_template_sends.message_template_id', $messageTemplateId)
+                    ->whereColumn('whatsapp_template_sends.phone_generation', 'invitees.invitation_phone_generation')
                     ->where('invitees.card_status', Invitee::CARD_STATUS_ACTIVE)
                     ->selectRaw('whatsapp_template_sends.status, COUNT(*) as total')
                     ->groupBy('whatsapp_template_sends.status')
@@ -2719,7 +3297,7 @@ class InviteesRelationManager extends RelationManager
 
                 $this->brandedNotification()
                     ->title('eLive Card • No new WhatsApp invitations to send')
-                    ->body("Already tracked for this template — Pending: {$pending}; Failed: {$failed}; Submitted: {$submitted}. Pending invitations await queue processing. Use Retry Failed WhatsApp only for failed attempts.")
+                    ->body("Already tracked for this template — Pending: {$pending}; Failed: {$failed}; Submitted: {$submitted}. Pending records are not proof of a queued job. Inspect queue and delivery evidence before retrying. Use Retry Failed WhatsApp only for confirmed failed attempts.")
                     ->warning()
                     ->send();
 
@@ -2766,20 +3344,22 @@ class InviteesRelationManager extends RelationManager
                 continue;
             }
 
-            if ($channel === 'whatsapp') {
-                $claimed = $recipientScope === 'retry_failed'
-                    ? DB::table('whatsapp_template_sends')
-                        ->where('event_id', $event->id)
-                        ->where('invitee_id', $invitee->id)
-                        ->where('message_template_id', $template->id)
-                        ->where('status', 'failed')
-                        ->update(['status' => 'pending', 'attempts' => DB::raw('attempts + 1'),
-                            'last_attempt_at' => now(), 'updated_at' => now()]) === 1
-                    : DB::table('whatsapp_template_sends')->insertOrIgnore([
-                        'event_id' => $event->id, 'invitee_id' => $invitee->id,
-                        'message_template_id' => $template->id, 'status' => 'pending',
-                        'attempts' => 1, 'last_attempt_at' => now(),
-                        'created_at' => now(), 'updated_at' => now(),
+            // A new send is claimed by sendInviteeMessageUsingTemplate().
+            // Only an explicit failed-only retry reclaims the existing row here.
+            // Claiming a new invitee in both places previously left orphaned
+            // pending rows and skipped dispatching the WhatsApp job.
+            if ($channel === 'whatsapp' && $recipientScope === 'retry_failed') {
+                $claimed = DB::table('whatsapp_template_sends')
+                    ->where('event_id', $event->id)
+                    ->where('invitee_id', $invitee->id)
+                    ->where('message_template_id', $template->id)
+                    ->where('phone_generation', (int) $invitee->invitation_phone_generation)
+                    ->where('status', 'failed')
+                    ->update([
+                        'status' => 'pending',
+                        'attempts' => DB::raw('attempts + 1'),
+                        'last_attempt_at' => now(),
+                        'updated_at' => now(),
                     ]) === 1;
 
                 if (! $claimed) {
@@ -2795,6 +3375,7 @@ class InviteesRelationManager extends RelationManager
                 templateType: $template->type ?: $templateType,
                 notifySkipped: false,
                 messageTemplateId: $template->id,
+                claimAlreadyAcquired: $channel === 'whatsapp' && $recipientScope === 'retry_failed',
                 );
             } catch (Throwable $error) {
                 $result = ['status' => 'failed', 'body' => $error->getMessage()];
@@ -2806,6 +3387,8 @@ class InviteesRelationManager extends RelationManager
                     ->where('event_id', $event->id)
                     ->where('invitee_id', $invitee->id)
                     ->where('message_template_id', $template->id)
+                    ->where('phone_generation', (int) $invitee->invitation_phone_generation)
+                    ->where('status', 'pending')
                     ->update([
                         'status' => in_array($result['status'] ?? null, ['sent', 'logged'], true) ? 'submitted' : 'failed',
                         'last_error' => ($result['status'] ?? null) === 'failed'
@@ -2862,7 +3445,78 @@ class InviteesRelationManager extends RelationManager
             ->send();
     }
 
-    protected function sendSmsInvitationsFromToolbar(string $scope): void
+    /**
+     * Render the event-scoped, read-only shared-phone review. Names and numbers
+     * must be escaped because this placeholder intentionally contains HTML.
+     */
+    protected function sharedPhoneReportHtml(string $search = '', int $minimumInvitees = 2, string $sort = 'count_desc'): \Illuminate\Support\HtmlString
+    {
+        abort_unless($this->canViewReportsForOwner(), 403);
+
+        $service = app(\App\Services\SharedInviteePhoneService::class);
+        $allGroups = $service->groups($this->getOwnerRecord());
+        $groups = $service->filterGroups($allGroups, $search, $minimumInvitees, $sort);
+        $totalGroups = count($allGroups);
+        $totalInvitees = array_sum(array_map('count', $allGroups));
+        $matchingGroups = count($groups);
+        $matchingInvitees = array_sum(array_map('count', $groups));
+        $visibleGroups = array_slice($groups, 0, 50, true);
+
+        $html = '<div style="display:grid;gap:10px">'
+            .'<p><strong>'.$matchingGroups.'</strong> matching shared numbers across '
+            .'<strong>'.$matchingInvitees.'</strong> invitees · '
+            .$totalGroups.' total shared numbers across '.$totalInvitees.' invitees in the event.</p>';
+
+        if ($visibleGroups === []) {
+            $html .= '<p>No shared numbers match these filters. Try another search or select 2 or more invitees.</p>';
+        }
+
+        foreach ($visibleGroups as $phone => $members) {
+            $html .= '<div style="border:1px solid #9ca3af55;border-radius:8px;padding:12px">'
+                .'<strong>'.e($phone).'</strong> · '.count($members).' invitees'
+                .'<ul style="margin:6px 0 0 18px;list-style:disc">';
+            foreach ($members as $member) {
+                $html .= '<li>'.e($member['name']).' (ID '.(int) $member['id'].')</li>';
+            }
+            $html .= '</ul></div>';
+        }
+
+        if ($matchingGroups > count($visibleGroups)) {
+            $html .= '<p>Showing the first 50 matching groups. Narrow the filters to see more or download the full CSV.</p>';
+        }
+
+        return new \Illuminate\Support\HtmlString($html.'</div>');
+    }
+
+    /** Export every shared contact group, regardless of the current preview filters. */
+    protected function downloadSharedPhoneNumbers(): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        abort_unless($this->canViewReportsForOwner(), 403);
+
+        $event = $this->getOwnerRecord();
+        $groups = app(\App\Services\SharedInviteePhoneService::class)->groups($event);
+
+        return response()->streamDownload(static function () use ($groups): void {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['Phone Number', 'Invitee Count', 'Invitee ID', 'Invitee Name']);
+
+            foreach ($groups as $phone => $members) {
+                foreach ($members as $member) {
+                    $name = (string) $member['name'];
+                    if (preg_match('/^[\\s]*[=+\\-@]/u', $name)) {
+                        $name = "'".$name;
+                    }
+                    fputcsv($out, [$phone, count($members), $member['id'], $name]);
+                }
+            }
+            fclose($out);
+        }, 'event-'.$event->getKey().'-shared-phone-numbers.csv', [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    protected function sendSmsInvitationsFromToolbar(string $scope, string $sharedPhonePolicy = 'skip', ?array $targetIds = null): void
     {
         abort_unless($this->canSendMessagesForOwner(), 403);
 
@@ -2875,7 +3529,16 @@ class InviteesRelationManager extends RelationManager
             return;
         }
 
+        if (! in_array($sharedPhonePolicy, ['skip', 'separate'], true)) {
+            $this->brandedNotification()
+                ->title('eLive Card • Invalid shared-phone selection')
+                ->danger()->send();
+            return;
+        }
+
         $event = $this->getOwnerRecord();
+        $sharedService = app(\App\Services\SharedInviteePhoneService::class);
+        $sharedPhones = array_fill_keys(array_keys($sharedService->groups($event)), true);
         $sender = app(\App\Services\InviteeInvitationService::class);
 
         if (! $sender->template($event, MessageTemplate::CHANNEL_SMS)) {
@@ -2887,12 +3550,18 @@ class InviteesRelationManager extends RelationManager
             return;
         }
 
-        $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0, 'not_eligible' => 0];
+        $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0, 'not_eligible' => 0, 'shared_phone_skipped' => 0];
 
         // Never call the older generic SMS sender. It uses general message status
         // and can select the wrong recipients after a WhatsApp interaction.
-        $recipients->candidateQuery($event)->chunkById(200, function ($invitees) use ($event, $sender, $recipients, $scope, &$counts): void {
+        $recipients->candidateQuery($event)->when($targetIds !== null, fn (Builder $query) => $query->whereKey($targetIds))->chunkById(200, function ($invitees) use ($event, $sender, $recipients, $scope, $sharedPhonePolicy, $sharedPhones, $sharedService, &$counts): void {
             foreach ($invitees as $invitee) {
+                $normalized = $sharedService->normalize($invitee->phone);
+                if ($sharedPhonePolicy === 'skip' && $normalized !== null && isset($sharedPhones[$normalized])) {
+                    $counts['shared_phone_skipped']++;
+                    continue;
+                }
+
                 if (! $recipients->eligible($invitee, $scope)) {
                     $counts['not_eligible']++;
                     continue;
@@ -2913,22 +3582,142 @@ class InviteesRelationManager extends RelationManager
             action: 'sms_invitations_bulk_processed',
             description: 'SMS invitation recipients processed with verified channel-specific eligibility.',
             eventId: $event->id,
-            metadata: ['channel' => 'sms', 'recipient_scope' => $scope] + $counts,
+            metadata: ['channel' => 'sms', 'recipient_scope' => $scope, 'shared_phone_policy' => $sharedPhonePolicy] + $counts,
         );
 
         $this->brandedNotification()
-            ->title('eLive Card • SMS invitations processed')
-            ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Excluded: {$counts['not_eligible']}. Failed: {$counts['failed']}. Queued messages are not delivery confirmations.")
+            ->title('eLive Card • Bulk SMS: '.array_sum($counts).' invitees processed')
+            ->body("Queued: {$counts['queued']}. Shared-phone review: {$counts['shared_phone_skipped']}. Skipped: {$counts['skipped']}. Excluded: {$counts['not_eligible']}. Failed: {$counts['failed']}. Queued messages are not delivery confirmations.")
             ->color($counts['failed'] > 0 ? 'warning' : 'success')
             ->persistent()->send();
     }
 
-    protected function processInviteeInvitation(Invitee $record, string $channel): void
+    /**
+     * Decide whether the current phone already has a provider-submitted invitation.
+     * A changed number is a fresh invitation; old sends must not force Resend.
+     */
+    protected function displayHasInvitationSubmission(Invitee $record, string $channel): bool
+    {
+        return $channel === 'sms'
+            ? in_array($this->displaySmsStatus($record)['label'], ['Submitted', 'Delivered'], true)
+            : in_array($this->displayWhatsAppStatus($record), ['submitted', 'delivered', 'read'], true);
+    }
+
+    protected function hasCurrentInvitationSubmission(Invitee $record, string $channel): bool
+    {
+        if ($channel === 'sms') {
+            $state = app(\App\Services\InvitationSmsDeliveryStatusService::class)->forInvitee($record);
+
+            return in_array($state['label'], ['Submitted', 'Delivered'], true);
+        }
+
+        $templateId = $this->getOwnerRecord()->default_whatsapp_template_id;
+        if (! $templateId || ! Schema::hasTable('whatsapp_template_sends')) {
+            return false;
+        }
+
+        return DB::table('whatsapp_template_sends')
+            ->where('invitee_id', $record->id)
+            ->where('message_template_id', $templateId)
+            ->where('phone_generation', (int) $record->invitation_phone_generation)
+            ->whereIn('status', ['submitted', 'delivered', 'read'])
+            ->exists();
+    }
+
+    protected function resendInvitationAction(string $channel): Tables\Actions\Action
+    {
+        $label = $channel === 'whatsapp' ? 'WhatsApp' : 'SMS';
+
+        if ($channel === 'whatsapp') {
+            return Tables\Actions\Action::make('force_resend_whatsapp_invitation')
+                ->label('Resend WhatsApp Invitation')
+                ->icon('heroicon-o-arrow-path')
+                ->color('warning')
+                ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner()
+                    && $record->card_status === Invitee::CARD_STATUS_ACTIVE
+                    && filled($record->phone) && filled($record->short_code)
+                    && $this->displayHasInvitationSubmission($record, 'whatsapp'))
+                ->requiresConfirmation()
+                ->modalIcon('heroicon-o-paper-airplane')
+                ->modalIconColor('warning')
+                ->modalHeading(fn (Invitee $record): string => 'Resend WhatsApp Invitation to '.$record->name.'?')
+                ->modalDescription('This is an intentional resend to one contact. It may result in a duplicate message and an additional provider charge.')
+                ->modalSubmitActionLabel('Confirm Intentional Resend')
+                ->modalCancelActionLabel('Cancel Resend')
+                ->form([
+                    Forms\Components\Placeholder::make('previous_whatsapp_status')
+                        ->label('Previous invitation status')
+                        ->content(fn (Invitee $record): string => ucfirst(
+                            (string) ($this->displayWhatsAppStatus($record) ?? 'Needs Review')
+                        ).' — the original message history is preserved.'),
+                    Forms\Components\Textarea::make('resend_reason')
+                        ->label('Reason for resending')
+                        ->placeholder('E.g. The recipient requested another copy.')
+                        ->required()
+                        ->minLength(10)
+                        ->maxLength(500)
+                        ->rows(2),
+                    Forms\Components\Checkbox::make('confirm_duplicate')
+                        ->label('I understand this may send another invitation and incur a charge.')
+                        ->accepted()
+                        ->required(),
+                ])
+                ->action(function (Invitee $record, array $data): void {
+                    abort_unless($this->canSendMessagesForOwner()
+                        && (int) $record->event_id === (int) $this->getOwnerRecord()->id, 403);
+
+                    $status = $this->displayWhatsAppStatus($record);
+                    if (! in_array($status, ['submitted', 'delivered', 'read', 'failed', 'sent'], true)) {
+                        $this->brandedNotification()
+                            ->title('WhatsApp resend blocked')
+                            ->body('The previous invitation is queued or its outcome is unknown. Review provider evidence before resending.')
+                            ->warning()->send();
+                        return;
+                    }
+
+                    $this->processInviteeInvitation(
+                        $record,
+                        'whatsapp',
+                        trim((string) $data['resend_reason']),
+                    );
+                });
+        }
+
+        return Tables\Actions\Action::make('force_resend_'.$channel.'_invitation')
+            ->label('Resend '.$label.' Invitation')
+            ->icon('heroicon-o-arrow-path')
+            ->color('warning')
+            ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner()
+                && $record->card_status === Invitee::CARD_STATUS_ACTIVE
+                && filled($record->phone) && filled($record->short_code)
+                && $this->displayHasInvitationSubmission($record, $channel))
+            ->requiresConfirmation()
+            ->modalIcon('heroicon-o-paper-airplane')
+            ->modalIconColor('warning')
+            ->modalHeading('Resend SMS Invitation')
+            ->modalDescription(fn (Invitee $record): string => 'Resend SMS to '.$record->name.'? Another SMS charge may apply.')
+            ->modalSubmitActionLabel('Resend SMS')
+            ->modalCancelActionLabel('Cancel')
+            ->action(function (Invitee $record) use ($channel): void {
+                abort_unless($this->canSendMessagesForOwner()
+                    && (int) $record->event_id === (int) $this->getOwnerRecord()->id, 403);
+
+                // The explicit modal confirmation is the authorization.
+                // Keep a meaningful audit reason without extra form fields.
+                $this->processInviteeInvitation(
+                    $record,
+                    $channel,
+                    'Manual SMS resend confirmed by administrator.',
+                );
+            });
+    }
+
+    protected function processInviteeInvitation(Invitee $record, string $channel, ?string $resendReason = null): void
     {
         abort_unless($this->canSendMessagesForOwner(), 403);
 
         $result = app(\App\Services\InviteeInvitationService::class)
-            ->sendImmediately($this->getOwnerRecord(), $record, $channel);
+            ->sendImmediately($this->getOwnerRecord(), $record, $channel, $resendReason);
 
         AuditLogService::record(
             action: 'invitee.invitation_'.$result['status'],
@@ -2938,17 +3727,32 @@ class InviteesRelationManager extends RelationManager
             metadata: ['channel' => $channel, 'status' => $result['status']],
         );
 
-        $notification = $this->brandedNotification()
-            ->title('eLive Card • '.ucfirst($channel).' Invitation')
-            ->body($result['message']);
+        $isResend = $resendReason !== null;
+        $status = (string) ($result['status'] ?? 'failed');
+        $label = strtoupper($channel);
+        $statusLabel = match ($status) {
+            'submitted' => 'Submitted — delivery pending',
+            'logged' => 'Logged only — not sent',
+            'queued' => 'Queued — delivery pending',
+            'skipped' => 'Not resent',
+            default => 'Failed',
+        };
 
-        match ($result['status']) {
+        $notification = $this->brandedNotification()
+            ->title('eLive Card • '.$label.' '.($isResend ? 'resend' : 'invitation').': '.$statusLabel)
+            ->body($record->name.' — '.$result['message']);
+
+        match ($status) {
             'submitted' => $notification->success(),
-            'logged', 'skipped' => $notification->warning(),
+            'logged', 'queued', 'skipped' => $notification->warning(),
             default => $notification->danger(),
         };
 
         $notification->send();
+
+        // Re-render the invitee row after a direct send/resend so the delivery
+        // column reflects its latest persisted state, not a stale table value.
+        $this->dispatch('$refresh');
     }
 
     protected function processSelectedInvitations(Collection $records, string $channel): void
@@ -2976,7 +3780,7 @@ class InviteesRelationManager extends RelationManager
         );
 
         $this->brandedNotification()
-            ->title('eLive Card • '.strtoupper($channel).' invitations processed')
+            ->title('eLive Card • '.strtoupper($channel).' bulk invitations: '.$records->count().' selected')
             ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}.")
             ->color($counts['failed'] > 0 ? 'warning' : 'success')
             ->persistent()
@@ -3001,6 +3805,17 @@ class InviteesRelationManager extends RelationManager
             ->first();
     }
 
+    protected function defaultSocialInvitationTemplate(): ?MessageTemplate
+    {
+        return MessageTemplate::query()
+            ->whereNull('event_id')
+            ->where('channel', 'whatsapp')
+            ->where('type', 'invitation')
+            ->where('status', 'active')
+            ->where('whatsapp_template_name', 'elive_social_invitation_sw')
+            ->first();
+    }
+
     protected function messageTemplateById(int $messageTemplateId, ?string $channel = null): ?MessageTemplate
     {
         $eventId = (int) $this->getOwnerRecord()->id;
@@ -3019,11 +3834,6 @@ class InviteesRelationManager extends RelationManager
 
     protected function resolveMessageTemplate(string $channel, string $type, ?int $messageTemplateId = null): ?MessageTemplate
     {
-        if ($channel === 'whatsapp' && \App\Services\WhatsAppPurposeRouter::enabled() && in_array($type, ['invitation', 'contribution'], true)) {
-            $configured = \App\Services\WhatsAppPurposeRouter::template($type);
-            return $configured && (! $messageTemplateId || (int) $configured->id === $messageTemplateId) ? $configured : null;
-        }
-
         if ($messageTemplateId) {
             return $this->messageTemplateById($messageTemplateId, $channel);
         }
@@ -3101,6 +3911,7 @@ class InviteesRelationManager extends RelationManager
         string $templateType,
         bool $notifySkipped = true,
         ?int $messageTemplateId = null,
+        bool $claimAlreadyAcquired = false,
     ): array {
         $invitee->loadMissing(['event', 'cardType', 'latestGeneratedCard']);
 
@@ -3150,13 +3961,21 @@ class InviteesRelationManager extends RelationManager
                 ];
             }
 
-            SendInvitationWhatsAppJob::dispatch(
-                inviteeId: $invitee->id,
-                languageCode: filled($template->whatsapp_language_code)
-                    ? (string) $template->whatsapp_language_code
-                    : MessageTemplate::LANGUAGE_ENGLISH,
-                messageTemplateId: $template->id,
-            );
+            if (! Schema::hasTable('whatsapp_template_sends')) {
+                return [
+                    'status' => 'failed',
+                    'type' => 'danger',
+                    'title' => 'WhatsApp tracking unavailable',
+                    'body' => 'Run the WhatsApp tracking migrations first.',
+                ];
+            }
+
+            $queueResult = app(\App\Services\WhatsAppInvitationQueueService::class)
+                ->queue($invitee, $template, $claimAlreadyAcquired);
+
+            if ($queueResult['status'] !== 'queued') {
+                return $queueResult;
+            }
 
             $this->safeUpdateInvitee($invitee, [
                 'last_message_channel' => 'whatsapp',
@@ -3528,8 +4347,6 @@ class InviteesRelationManager extends RelationManager
         ]);
 
         try {
-            \App\Support\WhatsAppStagingRecipient::ensureAllowed($phone);
-
             $payload = $this->buildWhatsappCloudPayload(
                 invitee: $invitee,
                 phone: ltrim($phone, '+'),
@@ -3687,8 +4504,6 @@ class InviteesRelationManager extends RelationManager
                 'event_invitation_en',
                 'event_invitation_sw',
                 'contribution_card_sw',
-                config('whatsapp_templates.invitation.name'),
-                config('whatsapp_templates.contribution.name'),
             ], true)) {
                 $headerImageUrl = $this->whatsappHeaderImageUrl($invitee);
 
@@ -3711,7 +4526,7 @@ class InviteesRelationManager extends RelationManager
                 ];
             }
 
-            if (in_array($providerTemplateName, ['contribution_card_sw', config('whatsapp_templates.contribution.name')], true) || $templateType === 'contribution') {
+            if ($providerTemplateName === 'contribution_card_sw' || $templateType === 'contribution') {
                 $components[] = [
                     'type' => 'body',
                     'parameters' => [
@@ -4367,7 +5182,7 @@ class InviteesRelationManager extends RelationManager
         );
 
         $this->brandedNotification()
-            ->title('eLive Card • Excel import completed')
+            ->title('eLive Card • Excel import: '.($created + $skipped).' rows processed')
             ->body($message)
             ->color($skipped > 0 ? 'warning' : 'success')
             ->persistent()

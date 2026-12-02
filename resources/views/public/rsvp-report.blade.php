@@ -173,6 +173,98 @@
             font-weight: 800;
         }
 
+        /* Consistent, understated card-type summary alongside the RSVP KPIs. */
+        .card-types-summary {
+            grid-column: 1 / -1;
+            min-width: 0;
+            padding: 16px 18px;
+            background: var(--white);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+        }
+        .card-types-summary-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+        .card-types-summary h2 {
+            margin: 0;
+            color: var(--elive-blue);
+            font-size: 14px;
+            font-weight: 800;
+            letter-spacing: -0.01em;
+        }
+        .card-types-summary-total {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: 0 0 auto;
+            min-width: 32px;
+            min-height: 27px;
+            padding: 3px 9px;
+            border: 1px solid #DCE8F8;
+            border-radius: 8px;
+            background: #EFF6FF;
+            color: var(--elive-blue);
+            font-size: 13px;
+            font-weight: 800;
+            font-variant-numeric: tabular-nums;
+        }
+        .card-types-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+            gap: 10px;
+        }
+        .card-type-grid-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            min-width: 0;
+            padding: 12px 14px;
+            border: 1px solid #E2E8F0;
+            border-radius: 11px;
+            background: #F8FAFC;
+        }
+        .card-type-grid-name {
+            min-width: 0;
+            color: var(--text);
+            font-size: 13px;
+            font-weight: 650;
+            line-height: 1.35;
+            overflow-wrap: anywhere;
+        }
+        .card-type-grid-count {
+            flex: 0 0 auto;
+            color: var(--elive-blue);
+            font-size: 22px;
+            font-weight: 800;
+            line-height: 1;
+            letter-spacing: -0.02em;
+            font-variant-numeric: tabular-nums;
+        }
+        .card-type-empty {
+            color: var(--muted);
+            font-size: 12px;
+        }
+        @media (max-width: 760px) {
+            .card-types-summary { padding: 12px; border-radius: 12px; }
+            .card-types-summary-header { margin-bottom: 10px; }
+            .card-types-summary h2 { font-size: 13px; }
+            .card-types-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 8px;
+            }
+            .card-type-grid-item { padding: 10px; gap: 6px; }
+            .card-type-grid-name { font-size: 12px; }
+            .card-type-grid-count { font-size: 18px; }
+        }
+        @media (max-width: 330px) {
+            .card-types-grid { grid-template-columns: 1fr; }
+        }
+
         .panel {
             border-radius: 20px;
             overflow: hidden;
@@ -344,6 +436,29 @@
             border-top: 1px solid var(--border);
         }
 
+        .pagination-page-size {
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 16px 2px;
+            font-size: 12px;
+            color: var(--muted);
+        }
+        .pagination-page-size select {
+            min-height: 32px;
+            padding: 4px 8px;
+            background: #fff;
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            color: var(--text);
+            font: inherit;
+        }
+        @media (max-width: 760px) {
+            .pagination-page-size { padding: 8px 10px 2px; font-size: 11px; }
+            .pagination-page-size select { min-height: 30px; }
+        }
+
         .pagination-controls {
             display: flex;
             align-items: center;
@@ -391,6 +506,24 @@
         .pagination-current {
             color: var(--text);
             border-color: transparent;
+        }
+
+        .pagination-page,
+        .pagination-current {
+            min-width: 34px;
+            padding-inline: 8px;
+            font-variant-numeric: tabular-nums;
+        }
+        .pagination-current {
+            background: var(--elive-blue);
+            color: #fff;
+            border-color: var(--elive-blue);
+            font-weight: 800;
+        }
+        .pagination-ellipsis {
+            color: var(--muted);
+            font-size: 12px;
+            padding-inline: 2px;
         }
 
         .pagination-summary {
@@ -651,6 +784,89 @@
             }
         }
 
+        /* Compact mobile dashboard: preserve readable statistics and both filters. */
+        @media (max-width: 760px) {
+            .stats {
+                gap: 8px;
+                margin: 12px 0;
+            }
+            .stats .stat {
+                padding: 11px 12px;
+                border-radius: 12px;
+                min-height: 61px;
+            }
+            .stats .stat strong {
+                font-size: 24px;
+                line-height: 1.05;
+            }
+            .stats .stat span {
+                font-size: 10px;
+                line-height: 1.2;
+                margin-top: 3px;
+            }
+            .panel-heading {
+                padding: 12px 14px;
+            }
+            .response-heading-content {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: baseline;
+                justify-content: space-between;
+                column-gap: 8px;
+                row-gap: 2px;
+                width: 100%;
+            }
+            .panel-heading h2 { font-size: 14px; }
+            .panel-heading p { font-size: 11px; margin: 0; }
+            .filters {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 8px;
+                padding: 10px 12px;
+            }
+            .filters > input[type="search"] {
+                grid-column: 1 / -1;
+                min-width: 0;
+            }
+            .filters > select {
+                width: 100%;
+                min-width: 0;
+                padding: 0 22px 0 8px;
+                font-size: 11px;
+            }
+            .filters .input, .filters .select, .filters .button {
+                min-height: 36px;
+                border-radius: 8px;
+            }
+            .filters .filter-actions {
+                grid-column: 1 / -1;
+                display: flex;
+                gap: 8px;
+                align-items: center;
+            }
+            .rsvp-live-filtering .filters .apply-filters {
+                display: none;
+            }
+            .rsvp-live-filtering .filters .filter-actions:has(#rsvp-clear-filters[hidden]) {
+                display: none;
+            }
+        }
+        @media (max-width: 370px) {
+            .filters { grid-template-columns: 1fr; }
+            .filters > input[type="search"], .filters .filter-actions {
+                grid-column: 1;
+            }
+        }
+
+        .invitee-phone {
+            margin-top: 4px;
+            color: #506785;
+            font-size: 11px;
+            font-weight: 600;
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+
         /* Phone-only invitee cards: do not squeeze delivery status into a table column. */
         .mobile-rsvp-cards { display: none; }
 
@@ -748,6 +964,194 @@
             .mobile-rsvp-empty { text-align: center; padding: 30px 12px; color: var(--muted); }
         }
 
+        @media (max-width: 760px) {
+            .mobile-rsvp-columns { display: block; padding: 0; }
+            .mobile-compact-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+            .mobile-compact-table th {
+                padding: 11px 8px; text-align: left; color: var(--muted);
+                font-size: 10px; font-weight: 800; text-transform: uppercase;
+                background: var(--bg); border-bottom: 1px solid var(--border);
+            }
+            .mobile-compact-table td {
+                padding: 12px 8px; vertical-align: top; min-width: 0;
+                border-bottom: 1px solid var(--border); overflow-wrap: anywhere;
+            }
+            .mobile-compact-table tr:last-child td { border-bottom: 0; }
+            .mobile-compact-table .mobile-rsvp-card {
+                display: table-row; background: #fff; border: 0; border-radius: 0;
+            }
+            .mobile-compact-identity .name { font-size: 12px; font-weight: 700; line-height: 1.35; }
+            .mobile-compact-identity .subtle { font-size: 10px; margin-top: 3px; }
+            .mobile-compact-identity .invitee-phone { color: #506785; }
+            .mobile-compact-reply {
+                font-size: 11px; line-height: 1.4; margin-top: 7px;
+                color: var(--text); overflow-wrap: anywhere;
+            }
+            .mobile-compact-time {
+                display: block; color: var(--muted); font-size: 9px;
+                line-height: 1.4; margin-top: 3px; overflow-wrap: anywhere;
+            }
+            .mobile-compact-rsvp .badge {
+                display: inline-block; white-space: normal; font-size: 10px;
+                padding: 5px 7px; text-align: center; max-width: 100%;
+                overflow-wrap: anywhere;
+            }
+            .mobile-compact-messages .mobile-compact-message + .mobile-compact-message {
+                margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+            }
+            .mobile-compact-channel {
+                display: block; font-size: 10px; font-weight: 700;
+                color: var(--muted); margin-bottom: 2px;
+            }
+            .mobile-compact-messages .delivery-status {
+                display: block; font-size: 11px; white-space: normal;
+                overflow-wrap: anywhere;
+            }
+        }
+
+        /* On small screens use the complete report table rather than reducing
+           the available information to a three-column summary. */
+        .mobile-table-hint { display: none; }
+        @media (max-width: 760px) {
+            .mobile-table-hint {
+                display: block;
+                margin: 4px 14px 8px;
+                font-size: 11px;
+                color: var(--muted);
+            }
+            .desktop-table-wrap {
+                display: block;
+                max-width: 100%;
+                overflow-x: auto;
+                overscroll-behavior-x: contain;
+                -webkit-overflow-scrolling: touch;
+            }
+            .desktop-table-wrap table {
+                width: max-content;
+                min-width: 0;
+                table-layout: auto;
+            }
+            .desktop-table-wrap th,
+            .desktop-table-wrap td {
+                padding: 5px 6px;
+                font-size: 11px;
+                vertical-align: top;
+            }
+            .desktop-table-wrap th { font-size: 9px; letter-spacing: 0; }
+            .desktop-table-wrap .name { min-width: 0; line-height: 1.3; }
+            .desktop-table-wrap .reply-value { max-width: 100px; line-height: 1.25; }
+            .desktop-table-wrap .response-time { font-size: 10px !important; }
+            .desktop-table-wrap .badge { padding: 4px 6px; font-size: 10px; }
+            .desktop-table-wrap .invitee-phone { white-space: nowrap; }
+            .mobile-rsvp-cards { display: none; }
+        }
+
+        .mobile-reply-heading { display: none; }
+        .desktop-reply-heading { display: inline; }
+        .mobile-combined-channel-heading,
+        .mobile-combined-channel { display: none; }
+
+        @media (max-width: 760px) {
+            .desktop-channel-heading,
+            .desktop-channel-subheading,
+            .desktop-whatsapp-channel,
+            .desktop-sms-channel { display: none; }
+            .desktop-reply-heading { display: none; }
+            .mobile-reply-heading { display: inline; }
+            .desktop-table-wrap .reply-time-heading { min-width: 0; white-space: nowrap; }
+            .desktop-table-wrap th:first-child,
+            .desktop-table-wrap td:first-child {
+                padding-left: 2px;
+                padding-right: 2px;
+                width: 16px;
+                white-space: nowrap;
+            }
+            .desktop-table-wrap .mobile-combined-channel-heading {
+                display: table-cell;
+                min-width: 0;
+            }
+            .desktop-table-wrap .mobile-combined-channel {
+                display: table-cell;
+                min-width: 0;
+            }
+            .desktop-table-wrap .guest-count-column {
+                width: 54px;
+                min-width: 54px;
+                max-width: 54px;
+                padding-left: 5px;
+                padding-right: 5px;
+                text-align: center;
+                white-space: nowrap;
+            }
+            /* Compact two-line channel statuses on phones; timestamps remain
+               available on the desktop report. */
+            .mobile-channel-entry {
+                display: grid;
+                grid-template-columns: 16px minmax(0, 1fr);
+                align-items: center;
+                column-gap: 3px;
+                row-gap: 0;
+                min-height: 18px;
+            }
+            .mobile-channel-entry + .mobile-channel-entry {
+                margin-top: 1px;
+            }
+            .mobile-channel-name {
+                display: inline-flex;
+                align-items: center;
+                flex: 0 0 16px;
+                height: 16px;
+            }
+            .mobile-channel-name .channel-icon {
+                width: 16px;
+                height: 16px;
+                margin: 0;
+            }
+            .mobile-combined-channel .delivery-status {
+                display: inline;
+                font-size: 11px;
+                line-height: 1.3;
+                margin: 0;
+                white-space: nowrap;
+            }
+            .mobile-combined-channel .subtle {
+                display: none;
+            }
+            .mobile-combined-channel .mobile-channel-timestamp {
+                display: block;
+                grid-column: 2;
+                margin: 0;
+                font-size: 10px;
+                line-height: 1.2;
+                color: #64748b;
+                white-space: nowrap;
+            }
+            /* Guests are retained on desktop, but do not occupy phone width. */
+            .desktop-table-wrap .guest-count-column {
+                display: none;
+            }
+            .desktop-table-wrap .rsvp-status-column {
+                display: none;
+            }
+            .pagination {
+                padding: 10px 8px;
+            }
+            .pagination-controls {
+                gap: 4px;
+                flex-wrap: nowrap;
+            }
+            .pagination-link,
+            .pagination-current {
+                min-height: 32px;
+                padding: 5px 7px;
+                font-size: 11px;
+            }
+            .pagination-summary {
+                font-size: 10px;
+                margin-top: 6px;
+            }
+        }
+
         .live-search-status {
             min-height: 1.25em;
             margin: 0 14px 8px;
@@ -768,8 +1172,7 @@
         $showCommentColumn = (bool) ($visibleFields['comment'] ?? false);
 
         $visibleColumnCount =
-            7
-            + ($showPhoneNumbers ? 1 : 0)
+            6
             + ($showCardTypeColumn ? 1 : 0)
             + ($showCategoryColumn ? 1 : 0)
             + ($showTableColumn ? 1 : 0)
@@ -827,7 +1230,7 @@
             </div>
         </section>
 
-        <section class="stats">
+        <section class="stats" id="rsvp-live-stats" aria-label="Live RSVP statistics">
             <div class="stat">
                 <strong>{{ $total }}</strong>
                 <span>Total Invitees</span>
@@ -857,13 +1260,30 @@
                 <strong>{{ $responseRate }}%</strong>
                 <span>Response Rate</span>
             </div>
+
+            <div class="card-types-summary" aria-label="Card types used">
+                <div class="card-types-summary-header">
+                    <h2>Card Types Used</h2>
+                    <span class="card-types-summary-total" aria-label="{{ $cardTypesUsed }} card types">{{ $cardTypesUsed }}</span>
+                </div>
+                <div class="card-types-grid">
+                    @forelse ($cardTypeCounts as $cardType)
+                        <div class="card-type-grid-item">
+                            <span class="card-type-grid-name">{{ $cardType['name'] }}</span>
+                            <strong class="card-type-grid-count">{{ number_format($cardType['count']) }}</strong>
+                        </div>
+                    @empty
+                        <span class="card-type-empty">No card types in use yet.</span>
+                    @endforelse
+                </div>
+            </div>
         </section>
 
         <section class="panel">
             <div class="panel-heading">
-                <div>
+                <div class="response-heading-content">
                     <h2>Invitee Responses</h2>
-                    <p>{{ $responded }} of {{ $total }} invitees have responded.</p>
+                    <p id="rsvp-live-response-count">{{ $responded }} of {{ $total }} invitees have responded.</p>
                 </div>
             </div>
 
@@ -888,33 +1308,37 @@
                     <option value="maybe" @selected($status === 'maybe')>Maybe</option>
                 </select>
 
-                <select name="sms_delivery" class="select" aria-label="SMS delivery status">
-                    <option value="">All SMS delivery statuses</option>
-                    <option value="not_sent" @selected($smsDelivery === 'not_sent')>Not Sent</option>
-                    <option value="queued" @selected($smsDelivery === 'queued')>Queued</option>
-                    <option value="submitted" @selected($smsDelivery === 'submitted')>Submitted</option>
-                    <option value="delivered" @selected($smsDelivery === 'delivered')>Delivered</option>
-                    <option value="failed" @selected($smsDelivery === 'failed')>Failed</option>
-                    <option value="logged_only" @selected($smsDelivery === 'logged_only')>Logged Only</option>
-                    <option value="unknown" @selected($smsDelivery === 'unknown')>Unknown</option>
-                </select>
-
                 <select name="whatsapp_delivery" class="select" aria-label="WhatsApp delivery status">
                     <option value="">All WhatsApp delivery statuses</option>
                     <option value="not_sent" @selected($whatsappDelivery === 'not_sent')>Not Sent</option>
                     <option value="queued" @selected($whatsappDelivery === 'queued')>Queued</option>
                     <option value="submitted" @selected($whatsappDelivery === 'submitted')>Submitted</option>
+                    <option value="sent" @selected($whatsappDelivery === 'sent')>Sent</option>
                     <option value="delivered" @selected($whatsappDelivery === 'delivered')>Delivered</option>
                     <option value="read" @selected($whatsappDelivery === 'read')>Read</option>
                     <option value="failed" @selected($whatsappDelivery === 'failed')>Failed</option>
                     <option value="logged_only" @selected($whatsappDelivery === 'logged_only')>Logged Only</option>
-                    <option value="unknown" @selected($whatsappDelivery === 'unknown')>Unknown</option>
+                    <option value="unknown" @selected($whatsappDelivery === 'unknown')>Unverified</option>
                 </select>
 
-                <div style="display:flex; gap:8px;">
-                    <button type="submit" class="button">Apply Filters</button>
+                <select name="sms_delivery" class="select" aria-label="SMS delivery status">
+                    <option value="">All SMS delivery statuses</option>
+                    @foreach (['not_sent' => 'Not Sent', 'queued' => 'Queued', 'submitted' => 'Submitted', 'delivered' => 'Delivered', 'failed' => 'Failed', 'logged_only' => 'Logged Only', 'unknown' => 'Unverified'] as $value => $label)
+                        <option value="{{ $value }}" @selected($smsDelivery === $value)>{{ $label }}</option>
+                    @endforeach
+                </select>
 
-                    <a id="rsvp-clear-filters" href="{{ request()->url() }}" class="button secondary" @if ($search === '' && $status === '' && $smsDelivery === '' && $whatsappDelivery === '') hidden @endif>
+                <select name="overall_delivery" class="select" aria-label="Overall invitation delivery">
+                    <option value="">All invitation delivery</option>
+                    <option value="delivered" @selected($overallDelivery === 'delivered')>Delivered via either channel</option>
+                    <option value="not_sent" @selected($overallDelivery === 'not_sent')>Not sent via either channel</option>
+                    <option value="unconfirmed" @selected($overallDelivery === 'unconfirmed')>No confirmed delivery</option>
+                </select>
+
+                <div class="filter-actions">
+                    <button type="submit" class="button apply-filters">Apply Filters</button>
+
+                    <a id="rsvp-clear-filters" href="{{ request()->url() }}" class="button secondary" @if ($search === '' && $status === '' && $whatsappDelivery === '' && $smsDelivery === '' && $overallDelivery === '') hidden @endif>
                         Clear
                     </a>
                 </div>
@@ -922,16 +1346,14 @@
             <p id="rsvp-live-status" class="live-search-status" role="status" aria-live="polite" aria-atomic="true"></p>
             <div id="rsvp-live-results">
 
-            <div class="table-wrap desktop-table-wrap">
+            <p class="mobile-table-hint">Swipe left or right to view all report columns.</p>
+            <div class="table-wrap desktop-table-wrap" role="region" aria-label="Invitee responses table — scroll horizontally to view all columns" tabindex="0">
                 <table>
                     <thead>
                         <tr>
                             <th rowspan="2">#</th>
                             <th rowspan="2">Invitee</th>
 
-                            @if ($showPhoneNumbers)
-                                <th rowspan="2">Phone</th>
-                            @endif
 
                             @if ($showCardTypeColumn)
                                 <th rowspan="2">Card Type</th>
@@ -946,18 +1368,18 @@
                             @endif
 
                             @if ($showGuestsColumn)
-                                <th rowspan="2">Guests</th>
+                                <th rowspan="2" class="guest-count-column">Guests</th>
                             @endif
 
-                            <th rowspan="2">RSVP</th>
-                            <th colspan="2" scope="colgroup" class="channel-heading">CHANNEL</th>
+                            <th rowspan="2" class="rsvp-status-column">RSVP</th>
+                            <th colspan="2" scope="colgroup" class="channel-heading desktop-channel-heading">CHANNEL</th>
+                            <th rowspan="2" scope="col" class="mobile-combined-channel-heading">CHANNEL</th>
 
-                            <th rowspan="2">WhatsApp Reply</th>
-                            <th rowspan="2">Response Time</th>
+                            <th rowspan="2" class="reply-time-heading"><span class="desktop-reply-heading">WhatsApp Reply / Response Time</span><span class="mobile-reply-heading">Reply / Time</span></th>
                         </tr>
                         <tr>
-                            <th scope="col" class="channel-icon-heading"><svg class="channel-icon channel-icon-whatsapp" role="img" aria-label="WhatsApp" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>WhatsApp</title><path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.966-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.198-.347.223-.644.075-.297-.149-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.058-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.496.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.371-.272.297-1.04 1.016-1.04 2.479s1.065 2.875 1.213 3.073c.149.198 2.095 3.2 5.076 4.487.709.306 1.262.489 1.693.625.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.002-5.443 4.43-9.87 9.875-9.87a9.81 9.81 0 0 1 6.987 2.894 9.8 9.8 0 0 1 2.89 6.99c-.003 5.443-4.43 9.872-9.868 9.872m8.403-18.274A11.9 11.9 0 0 0 12.05 0C5.495 0 .16 5.335 .157 11.893c-.001 2.096.547 4.143 1.588 5.945L0 24l6.3-1.653a11.88 11.88 0 0 0 5.747 1.464h.005c6.557 0 11.892-5.335 11.895-11.893a11.82 11.82 0 0 0-3.493-8.413"/></svg></th>
-                            <th scope="col" class="channel-icon-heading"><svg class="channel-icon channel-icon-sms" role="img" aria-label="SMS" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><title>SMS</title><rect x="2.5" y="5" width="19" height="14" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="m3.5 7 8.5 6 8.5-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></th>
+                            <th scope="col" class="channel-icon-heading desktop-channel-subheading"><svg class="channel-icon channel-icon-whatsapp" role="img" aria-label="WhatsApp" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>WhatsApp</title><path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.966-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.198-.347.223-.644.075-.297-.149-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.058-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.496.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.371-.272.297-1.04 1.016-1.04 2.479s1.065 2.875 1.213 3.073c.149.198 2.095 3.2 5.076 4.487.709.306 1.262.489 1.693.625.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.002-5.443 4.43-9.87 9.875-9.87a9.81 9.81 0 0 1 6.987 2.894 9.8 9.8 0 0 1 2.89 6.99c-.003 5.443-4.43 9.872-9.868 9.872m8.403-18.274A11.9 11.9 0 0 0 12.05 0C5.495 0 .16 5.335 .157 11.893c-.001 2.096.547 4.143 1.588 5.945L0 24l6.3-1.653a11.88 11.88 0 0 0 5.747 1.464h.005c6.557 0 11.892-5.335 11.895-11.893a11.82 11.82 0 0 0-3.493-8.413"/></svg></th>
+                            <th scope="col" class="channel-icon-heading desktop-channel-subheading"><svg class="channel-icon channel-icon-sms" role="img" aria-label="SMS" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><title>SMS</title><rect x="2.5" y="5" width="19" height="14" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="m3.5 7 8.5 6 8.5-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></th>
                         </tr>
                     </thead>
 
@@ -997,11 +1419,10 @@
 
                                 <td>
                                     <div class="name">{{ $invitee->name }}</div>
+                                    @if ($showPhoneNumbers)
+                                        <div class="subtle invitee-phone" aria-label="Phone number">{{ $invitee->phone ?: '—' }}</div>
+                                    @endif
                                 </td>
-
-                                @if ($showPhoneNumbers)
-                                    <td>{{ $invitee->phone ?: '—' }}</td>
-                                @endif
 
                                 @if ($showCardTypeColumn)
                                     <td>{{ $invitee->cardType?->name ?: '—' }}</td>
@@ -1016,22 +1437,52 @@
                                 @endif
 
                                 @if ($showGuestsColumn)
-                                    <td>{{ $confirmedCount }} / {{ $allowedGuests }}</td>
+                                    <td class="guest-count-column">{{ $confirmedCount }} / {{ $allowedGuests }}</td>
                                 @endif
 
-                                <td>
+                                <td class="rsvp-status-column">
                                     <span class="badge {{ $badgeClass }}">
                                         {{ str($rsvpStatus)->replace('_', ' ')->title() }}
                                     </span>
                                 </td>
 
-                                <td><span class="delivery-status {{ strtolower($deliveryStatuses[$invitee->id]['whatsapp'] ?? 'not sent') }}">{{ $deliveryStatuses[$invitee->id]['whatsapp'] ?? 'Not Sent' }}</span>@if ($deliveryTimes[$invitee->id]['whatsapp'] ?? null)<div class="subtle">At {{ $deliveryTimes[$invitee->id]['whatsapp'] }}</div>@endif</td>
-                                <td><span class="delivery-status {{ strtolower($deliveryStatuses[$invitee->id]['sms'] ?? 'not sent') }}">{{ $deliveryStatuses[$invitee->id]['sms'] ?? 'Not Sent' }}</span>@if ($deliveryTimes[$invitee->id]['sms'] ?? null)<div class="subtle">At {{ $deliveryTimes[$invitee->id]['sms'] }}</div>@endif</td>
+                                <td class="desktop-whatsapp-channel"><span class="delivery-status {{ strtolower($deliveryStatuses[$invitee->id]['whatsapp'] ?? 'not sent') }}">{{ $deliveryStatuses[$invitee->id]['whatsapp'] ?? 'Not Sent' }}</span>@if ($deliveryTimes[$invitee->id]['whatsapp'] ?? null)<div class="subtle">At {{ $deliveryTimes[$invitee->id]['whatsapp'] }}</div>@endif</td>
+                                <td class="desktop-sms-channel">
+                                    <span class="delivery-status {{ strtolower($deliveryStatuses[$invitee->id]['sms'] ?? 'not sent') }}">{{ $deliveryStatuses[$invitee->id]['sms'] ?? 'Not Sent' }}</span>
+                                    @if ($smsDeliveryNotes[$invitee->id] ?? null)
+                                        <div class="subtle">{{ $smsDeliveryNotes[$invitee->id] }}</div>
+                                    @endif
+                                    @if ($deliveryTimes[$invitee->id]['sms'] ?? null)
+                                        <div class="subtle">At {{ $deliveryTimes[$invitee->id]['sms'] }}</div>
+                                    @endif
+                                </td>
+
+                                <td class="mobile-combined-channel">
+                                    <div class="mobile-channel-entry">
+                                        <span class="mobile-channel-name"><svg class="channel-icon channel-icon-whatsapp" role="img" aria-label="WhatsApp" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>WhatsApp</title><path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.966-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.198-.347.223-.644.075-.297-.149-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.058-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.496.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.371-.272.297-1.04 1.016-1.04 2.479s1.065 2.875 1.213 3.073c.149.198 2.095 3.2 5.076 4.487.709.306 1.262.489 1.693.625.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.002-5.443 4.43-9.87 9.875-9.87a9.81 9.81 0 0 1 6.987 2.894 9.8 9.8 0 0 1 2.89 6.99c-.003 5.443-4.43 9.872-9.868 9.872m8.403-18.274A11.9 11.9 0 0 0 12.05 0C5.495 0 .16 5.335 .157 11.893c-.001 2.096.547 4.143 1.588 5.945L0 24l6.3-1.653a11.88 11.88 0 0 0 5.747 1.464h.005c6.557 0 11.892-5.335 11.895-11.893a11.82 11.82 0 0 0-3.493-8.413"/></svg></span>
+                                        <span class="delivery-status {{ strtolower($deliveryStatuses[$invitee->id]['whatsapp'] ?? 'not sent') }}">{{ $deliveryStatuses[$invitee->id]['whatsapp'] ?? 'Not Sent' }}</span>
+                                        @if ($deliveryTimes[$invitee->id]['whatsapp'] ?? null)
+                                            <div class="subtle mobile-channel-timestamp">At {{ $deliveryTimes[$invitee->id]['whatsapp'] }}</div>
+                                        @endif
+                                    </div>
+                                    <div class="mobile-channel-entry">
+                                        <span class="mobile-channel-name"><svg class="channel-icon channel-icon-sms" role="img" aria-label="SMS" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><title>SMS</title><rect x="2.5" y="5" width="19" height="14" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="m3.5 7 8.5 6 8.5-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                                        <span class="delivery-status {{ strtolower($deliveryStatuses[$invitee->id]['sms'] ?? 'not sent') }}">{{ $deliveryStatuses[$invitee->id]['sms'] ?? 'Not Sent' }}</span>
+                                        @if ($smsDeliveryNotes[$invitee->id] ?? null)
+                                            <div class="subtle">{{ $smsDeliveryNotes[$invitee->id] }}</div>
+                                        @endif
+                                        @if ($deliveryTimes[$invitee->id]['sms'] ?? null)
+                                            <div class="subtle mobile-channel-timestamp">At {{ $deliveryTimes[$invitee->id]['sms'] }}</div>
+                                        @endif
+                                    </div>
+                                </td>
 
                                 <td>
-                                    <div class="reply-value" title="{{ $invitee->last_reply_message ?: 'No reply' }}">{{ $invitee->last_reply_message ?: '—' }}</div>
+                                    <div style="display:flex;flex-direction:column;align-items:flex-start;gap:5px">
+                                        <div class="reply-value" title="{{ $invitee->last_reply_message ?: 'No reply' }}">{{ $invitee->last_reply_message ?: '—' }}</div>
+                                        <div class="subtle response-time" style="display:block;font-size:11px;line-height:1.4">{{ $invitee->rsvp_confirmed_at?->timezone('Africa/Dar_es_Salaam')->format('d M Y H:i') ?? '—' }}</div>
+                                    </div>
                                 </td>
-                                <td class="response-time">{{ $invitee->rsvp_confirmed_at?->timezone('Africa/Dar_es_Salaam')->format('d M Y H:i') ?? '—' }}</td>
                             </tr>
                         @empty
                             <tr>
@@ -1046,62 +1497,81 @@
                 </table>
             </div>
 
-            <div class="mobile-rsvp-cards" aria-label="Compact invitee RSVP, channel, reply and response time report">
-                @forelse ($invitees as $invitee)
-                    @php
-                        $mobileRsvp = $invitee->rsvp_status ?: 'pending';
-                        $mobileStatus = match ($mobileRsvp) {
-                            'attending' => 'attending',
-                            'not_attending', 'declined' => 'not-attending',
-                            default => 'pending',
-                        };
-                        $whatsappTime = $deliveryTimes[$invitee->id]['whatsapp'] ?? null;
-                        $smsTime = $deliveryTimes[$invitee->id]['sms'] ?? null;
-                    @endphp
-                    <article class="mobile-rsvp-card" aria-label="Invitee {{ $invitee->name }}">
-                        <div class="mobile-card-top">
-                            <div class="mobile-card-identity">
-                                <div class="name"><span class="mobile-card-number">{{ $invitees->firstItem() + $loop->index }}.</span> {{ $invitee->name }}</div>
-                                <div class="subtle">{{ $invitee->cardType?->name ?: '—' }}</div>
-                            </div>
-                            <span class="badge {{ $mobileStatus }}">{{ str($mobileRsvp)->replace('_', ' ')->title() }}</span>
-                        </div>
-                        <div class="mobile-card-channels">
-                            <div class="mobile-channel">
-                                <div class="mobile-channel-heading">
-                                    <svg class="channel-icon channel-icon-whatsapp" role="img" aria-label="WhatsApp" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>WhatsApp</title><path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.966-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.198-.347.223-.644.075-.297-.149-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.058-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.496.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.371-.272.297-1.04 1.016-1.04 2.479s1.065 2.875 1.213 3.073c.149.198 2.095 3.2 5.076 4.487.709.306 1.262.489 1.693.625.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.002-5.443 4.43-9.87 9.875-9.87a9.81 9.81 0 0 1 6.987 2.894 9.8 9.8 0 0 1 2.89 6.99c-.003 5.443-4.43 9.872-9.868 9.872m8.403-18.274A11.9 11.9 0 0 0 12.05 0C5.495 0 .16 5.335 .157 11.893c-.001 2.096.547 4.143 1.588 5.945L0 24l6.3-1.653a11.88 11.88 0 0 0 5.747 1.464h.005c6.557 0 11.892-5.335 11.895-11.893a11.82 11.82 0 0 0-3.493-8.413"/></svg>
-                                    WhatsApp
-                                </div>
-                                <span class="delivery-status {{ strtolower($deliveryStatuses[$invitee->id]['whatsapp'] ?? 'not sent') }}">{{ $deliveryStatuses[$invitee->id]['whatsapp'] ?? 'Not Sent' }}</span>
-                                @if ($whatsappTime)
-                                    <time class="mobile-channel-time">{{ \Illuminate\Support\Carbon::createFromFormat('d M Y H:i', $whatsappTime)->format('d M Y') }}<br>{{ \Illuminate\Support\Carbon::createFromFormat('d M Y H:i', $whatsappTime)->format('H:i') }}</time>
-                                @endif
-                            </div>
-                            <div class="mobile-channel">
-                                <div class="mobile-channel-heading">
-                                    <svg class="channel-icon channel-icon-sms" role="img" aria-label="SMS" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><title>SMS</title><rect x="2.5" y="5" width="19" height="14" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="m3.5 7 8.5 6 8.5-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                                    SMS
-                                </div>
-                                <span class="delivery-status {{ strtolower($deliveryStatuses[$invitee->id]['sms'] ?? 'not sent') }}">{{ $deliveryStatuses[$invitee->id]['sms'] ?? 'Not Sent' }}</span>
-                                @if ($smsTime)
-                                    <time class="mobile-channel-time">{{ \Illuminate\Support\Carbon::createFromFormat('d M Y H:i', $smsTime)->format('d M Y') }}<br>{{ \Illuminate\Support\Carbon::createFromFormat('d M Y H:i', $smsTime)->format('H:i') }}</time>
-                                @endif
-                            </div>
-                        </div>
-                        <div class="mobile-card-bottom">
-                            <div>
-                                <span class="mobile-card-label">WhatsApp Reply</span>
-                                <div class="mobile-card-reply">{{ $invitee->last_reply_message ?: '—' }}</div>
-                            </div>
-                            <div>
-                                <span class="mobile-card-label">RSVP Time</span>
-                                <div class="mobile-card-rsvp-time">{{ $invitee->rsvp_confirmed_at?->timezone('Africa/Dar_es_Salaam')->format('d M, H:i') ?? '—' }}</div>
-                            </div>
-                        </div>
-                    </article>
-                @empty
-                    <div class="mobile-rsvp-empty">No invitees match the selected filters.</div>
-                @endforelse
+            <div class="mobile-rsvp-cards mobile-rsvp-columns" aria-label="Compact invitee RSVP, delivery and reply report">
+                <table class="mobile-compact-table">
+                    <colgroup>
+                        <col style="width:47%">
+                        <col style="width:20%">
+                        <col style="width:33%">
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th scope="col">Invitee</th>
+                            <th scope="col">RSVP</th>
+                            <th scope="col">Messages</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($invitees as $invitee)
+                            @php
+                                $mobileRsvp = $invitee->rsvp_status ?: 'pending';
+                                $mobileStatus = match ($mobileRsvp) {
+                                    'attending' => 'attending',
+                                    'not_attending', 'declined' => 'not-attending',
+                                    default => 'pending',
+                                };
+                                $whatsappTime = $deliveryTimes[$invitee->id]['whatsapp'] ?? null;
+                                $smsTime = $deliveryTimes[$invitee->id]['sms'] ?? null;
+                            @endphp
+                            <tr class="mobile-rsvp-card">
+                                <td class="mobile-compact-identity">
+                                    <div class="name"><span class="mobile-card-number">{{ $invitees->firstItem() + $loop->index }}.</span> {{ $invitee->name }}</div>
+                                    <div class="subtle">{{ $invitee->cardType?->name ?: '—' }}</div>
+                                    @if ($showPhoneNumbers)
+                                        <div class="subtle invitee-phone" aria-label="Phone number">{{ $invitee->phone ?: '—' }}</div>
+                                    @endif
+                                    @if ($invitee->last_reply_message)
+                                        <div class="mobile-compact-reply" title="WhatsApp reply">{{ $invitee->last_reply_message }}</div>
+                                    @endif
+                                    @if ($invitee->rsvp_confirmed_at)
+                                        <time class="mobile-compact-time">RSVP {{ $invitee->rsvp_confirmed_at->timezone('Africa/Dar_es_Salaam')->format('d M, H:i') }}</time>
+                                    @endif
+                                </td>
+                                <td class="mobile-compact-rsvp"><span class="badge {{ $mobileStatus }}">{{ str($mobileRsvp)->replace('_', ' ')->title() }}</span></td>
+                                <td class="mobile-compact-messages">
+                                    <div class="mobile-compact-message">
+                                        <span class="mobile-compact-channel">WhatsApp</span>
+                                        <span class="delivery-status {{ strtolower($deliveryStatuses[$invitee->id]['whatsapp'] ?? 'not sent') }}">{{ $deliveryStatuses[$invitee->id]['whatsapp'] ?? 'Not Sent' }}</span>
+                                        @if ($whatsappTime)
+                                            <time class="mobile-compact-time">{{ $whatsappTime }}</time>
+                                        @endif
+                                    </div>
+                                    <div class="mobile-compact-message">
+                                        <span class="mobile-compact-channel">SMS</span>
+                                        <span class="delivery-status {{ strtolower($deliveryStatuses[$invitee->id]['sms'] ?? 'not sent') }}">{{ $deliveryStatuses[$invitee->id]['sms'] ?? 'Not Sent' }}</span>
+                                        @if ($smsDeliveryNotes[$invitee->id] ?? null)
+                                            <span class="mobile-compact-time">{{ $smsDeliveryNotes[$invitee->id] }}</span>
+                                        @endif
+                                        @if ($smsTime)
+                                            <time class="mobile-compact-time">{{ $smsTime }}</time>
+                                        @endif
+                                    </div>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="3" class="mobile-rsvp-empty">No invitees match the selected filters.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="pagination-page-size">
+                <label for="rsvp-report-per-page">Rows per page</label>
+                <select id="rsvp-report-per-page" name="per_page" aria-label="Rows per page">
+                    @foreach ([10, 25, 50, 100] as $size)
+                        <option value="{{ $size }}" @selected($perPage === $size)>{{ $size }}</option>
+                    @endforeach
+                </select>
             </div>
 
             @if ($invitees->hasPages())
@@ -1113,7 +1583,34 @@
                             <a class="pagination-link" rel="prev" href="{{ $invitees->previousPageUrl() }}">Previous</a>
                         @endif
 
-                        <span class="pagination-current" aria-current="page">Page {{ $invitees->currentPage() }} of {{ $invitees->lastPage() }}</span>
+                        @php
+                            $currentPage = $invitees->currentPage();
+                            $lastPage = $invitees->lastPage();
+                            $firstPage = max(1, min($currentPage - 1, $lastPage - 2));
+                            $endPage = min($lastPage, $firstPage + 2);
+                        @endphp
+
+                        @if ($firstPage > 1)
+                            <a class="pagination-link pagination-page" href="{{ $invitees->url(1) }}" aria-label="Page 1">1</a>
+                            @if ($firstPage > 2)
+                                <span class="pagination-ellipsis" aria-hidden="true">…</span>
+                            @endif
+                        @endif
+
+                        @for ($page = $firstPage; $page <= $endPage; $page++)
+                            @if ($page === $currentPage)
+                                <span class="pagination-current" aria-current="page" aria-label="Current page {{ $page }}">{{ $page }}</span>
+                            @else
+                                <a class="pagination-link pagination-page" href="{{ $invitees->url($page) }}" aria-label="Page {{ $page }}">{{ $page }}</a>
+                            @endif
+                        @endfor
+
+                        @if ($endPage < $lastPage)
+                            @if ($endPage < $lastPage - 1)
+                                <span class="pagination-ellipsis" aria-hidden="true">…</span>
+                            @endif
+                            <a class="pagination-link pagination-page" href="{{ $invitees->url($lastPage) }}" aria-label="Page {{ $lastPage }}">{{ $lastPage }}</a>
+                        @endif
 
                         @if ($invitees->hasMorePages())
                             <a class="pagination-link" rel="next" href="{{ $invitees->nextPageUrl() }}">Next</a>
@@ -1141,12 +1638,17 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
     }
 
+    document.documentElement.classList.add('rsvp-live-filtering');
+
     let debounceTimer;
     let activeRequest;
     let generation = 0;
+    const refreshIntervalMs = 20000;
 
     const valuesUrl = () => {
         const url = new URL(form.action, window.location.href);
+        const perPage = new URL(window.location.href).searchParams.get('per_page');
+        if (perPage) url.searchParams.set('per_page', perPage);
         const values = new FormData(form);
         for (const [name, value] of values.entries()) {
             if (typeof value === 'string' && value.trim() !== '') {
@@ -1158,6 +1660,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const cancelPending = () => {
         clearTimeout(debounceTimer);
+        debounceTimer = null;
         generation += 1;
         if (activeRequest) {
             activeRequest.abort();
@@ -1165,13 +1668,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
-    const load = async (url, historyMode = 'replace') => {
+    const load = async (url, historyMode = 'replace', silent = false) => {
+        if (silent && (activeRequest || debounceTimer || document.hidden)) return;
         cancelPending();
         const thisGeneration = generation;
         activeRequest = new AbortController();
         const signal = activeRequest.signal;
         results.setAttribute('aria-busy', 'true');
-        notice.textContent = 'Searching invitees…';
+        if (!silent) notice.textContent = 'Searching invitees…';
 
         try {
             const response = await fetch(url.toString(), {
@@ -1186,6 +1690,16 @@ document.addEventListener('DOMContentLoaded', () => {
             const documentResult = new DOMParser().parseFromString(html, 'text/html');
             const updated = documentResult.getElementById('rsvp-live-results');
             if (!updated) throw new Error('Search results missing');
+            // Update counts and the current filtered table from the same response.
+            const nextStats = documentResult.getElementById('rsvp-live-stats');
+            const currentStats = document.getElementById('rsvp-live-stats');
+            const nextResponseCount = documentResult.getElementById('rsvp-live-response-count');
+            const currentResponseCount = document.getElementById('rsvp-live-response-count');
+            if (!nextStats || !currentStats || !nextResponseCount || !currentResponseCount) {
+                throw new Error('Report statistics missing');
+            }
+            currentStats.innerHTML = nextStats.innerHTML;
+            currentResponseCount.textContent = nextResponseCount.textContent;
             results.innerHTML = updated.innerHTML;
             if (historyMode === 'push') {
                 window.history.pushState(null, '', url);
@@ -1196,10 +1710,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const nextClear = documentResult.querySelector('#rsvp-clear-filters');
             const currentClear = document.getElementById('rsvp-clear-filters');
             if (currentClear && nextClear) currentClear.hidden = nextClear.hidden;
-            notice.textContent = '';
+            if (!silent) notice.textContent = '';
         } catch (error) {
             if (!signal.aborted && thisGeneration === generation) {
-                notice.textContent = 'Unable to update results. Press Apply Filters to try again.';
+                if (!silent) notice.textContent = 'Unable to update results. Press Apply Filters to try again.';
             }
         } finally {
             if (thisGeneration === generation) {
@@ -1217,12 +1731,24 @@ document.addEventListener('DOMContentLoaded', () => {
     search.addEventListener('input', schedule);
 
     for (const select of form.querySelectorAll('select[name]')) {
-        select.addEventListener('change', () => load(valuesUrl()));
+        select.addEventListener('change', () => {
+            const url = valuesUrl();
+            url.searchParams.delete('page');
+            load(url);
+        });
     }
 
     form.addEventListener('submit', (event) => {
         event.preventDefault();
         load(valuesUrl());
+    });
+
+    results.addEventListener('change', (event) => {
+        if (event.target.id !== 'rsvp-report-per-page') return;
+        const url = valuesUrl();
+        url.searchParams.set('per_page', event.target.value);
+        url.searchParams.delete('page');
+        load(url, 'push');
     });
 
     results.addEventListener('click', (event) => {
@@ -1233,6 +1759,14 @@ document.addEventListener('DOMContentLoaded', () => {
         event.preventDefault();
         load(new URL(link.href, window.location.href), 'push');
     });
+
+    // Poll while the report tab is visible. Keep the current URL, page and filters.
+    // A failed background refresh leaves the last successful report visible.
+    window.setInterval(() => {
+        if (!document.hidden && !activeRequest && !debounceTimer) {
+            load(new URL(window.location.href), 'none', true);
+        }
+    }, refreshIntervalMs);
 
     window.addEventListener('popstate', () => {
         const params = new URLSearchParams(window.location.search);

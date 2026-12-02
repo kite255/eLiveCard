@@ -9,6 +9,7 @@ use App\Services\CheckInService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 class GateCheckInController extends Controller
 {
@@ -17,6 +18,7 @@ class GateCheckInController extends Controller
      */
     public function show(Event $event)
     {
+        $this->authorizeGateAccess($event);
         $recentCheckIns = Invitee::query()
             ->with('cardType')
             ->where('event_id', $event->id)
@@ -32,11 +34,12 @@ class GateCheckInController extends Controller
         return view('gate.check-in', [
             'event' => $event,
             'recentCheckIns' => $recentCheckIns,
+            'usingSharedLink' => request()->routeIs('gate.share.*'),
         ]);
     }
 
     /**
-     * Paginated attendee roster and the current officer's recent admissions.
+     * Paginated attendee roster and recent admissions for the scanner.
      * Query is always scoped to the authorized event.
      */
     public function attendees(Request $request, Event $event): JsonResponse
@@ -93,7 +96,8 @@ class GateCheckInController extends Controller
         $recent = CheckIn::query()
             ->with(['invitee.cardType'])
             ->where('event_id', $event->id)
-            ->where('checked_in_by', $request->user()->id)
+            ->when(! $request->routeIs('gate.share.*'), fn ($query) =>
+                $query->where('checked_in_by', $request->user()->id))
             ->where('status', CheckIn::STATUS_SUCCESS)
             ->latest('id')->limit(10)->get()
             ->map(fn (CheckIn $record): array => [
@@ -109,6 +113,44 @@ class GateCheckInController extends Controller
             'last_page' => $page->lastPage(),
             'total' => $page->total(),
             'recent' => $recent->values(),
+        ]);
+    }
+
+    public function scans(Request $request, Event $event): JsonResponse
+    {
+        $this->authorizeGateAccess($event);
+
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $search = mb_strtolower(trim($validated['search'] ?? ''));
+        $query = CheckIn::query()
+            ->with('invitee.cardType')
+            ->where('event_id', $event->id)
+            ->where('status', CheckIn::STATUS_SUCCESS);
+
+        if ($search !== '') {
+            $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
+            $query->whereHas('invitee', fn ($invitees) => $invitees
+                ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])
+                ->orWhereRaw("LOWER(serial_number) LIKE ? ESCAPE '!'", [$pattern]));
+        }
+
+        $page = $query->latest('id')->paginate(25);
+
+        return response()->json([
+            'data' => $page->getCollection()->map(fn (CheckIn $scan): array => [
+                'name' => $scan->invitee?->name ?? 'Invitee',
+                'serial_number' => $scan->invitee?->serial_number,
+                'card_type' => $scan->invitee?->cardType?->name,
+                'guests' => $scan->guests_checked_in,
+                'time' => $scan->checked_in_at?->format('d M Y, H:i'),
+            ]),
+            'current_page' => $page->currentPage(),
+            'last_page' => $page->lastPage(),
+            'total' => $page->total(),
         ]);
     }
 
@@ -148,6 +190,7 @@ class GateCheckInController extends Controller
      */
     public function verify(Request $request, Event $event): JsonResponse
     {
+        $this->authorizeGateAccess($event);
         $validated = $request->validate([
             'scanned_value' => ['nullable', 'string', 'max:255'],
             'search' => ['nullable', 'string', 'max:255'],
@@ -168,10 +211,12 @@ class GateCheckInController extends Controller
         $invitee = $this->findInvitee($event, $searchValue);
 
         if (! $invitee) {
-            $otherEventInvitee = $this->findInviteeInAnotherEvent(
-                currentEvent: $event,
-                searchValue: $searchValue,
-            );
+            $otherEventInvitee = $request->routeIs('gate.share.*')
+                ? null
+                : $this->findInviteeInAnotherEvent(
+                    currentEvent: $event,
+                    searchValue: $searchValue,
+                );
 
             if ($otherEventInvitee) {
                 return response()->json([
@@ -280,9 +325,11 @@ class GateCheckInController extends Controller
         Event $event,
         CheckInService $checkInService
     ): JsonResponse {
+        $this->authorizeGateAccess($event);
+
         $validated = $request->validate([
             'invitee_id' => ['required', 'integer'],
-            'guest_count' => ['required', 'integer', 'in:1'],
+            'guest_count' => ['required', 'integer', 'min:1'],
             'checkin_method' => [
                 'nullable',
                 'string',
@@ -683,9 +730,11 @@ class GateCheckInController extends Controller
             'visible_card_fields' => $visibleFields,
             'id' => $invitee->id,
             'name' => $invitee->name,
-            'phone' => $invitee->phone,
             'serial_number' => $invitee->serial_number,
-            'short_code' => $invitee->short_code,
+            ...(! request()->routeIs('gate.share.*') ? [
+                'phone' => $invitee->phone,
+                'short_code' => $invitee->short_code,
+            ] : []),
             'card_type' => $invitee->cardType?->name ?? 'N/A',
             'card_status' => $this->formatStatus($invitee->card_status ?? 'active'),
             'rsvp_status' => $invitee->rsvp_status ?? 'pending',
@@ -733,4 +782,17 @@ class GateCheckInController extends Controller
     {
         return Schema::hasColumn('invitees', $column);
     }
+    private function authorizeGateAccess(Event $event): void
+    {
+        if (request()->routeIs('gate.share.*')) {
+            return;
+        }
+
+        abort_unless(
+            $event->canBeCheckedInBy(auth()->user()),
+            403,
+            'You are not assigned to scan this event.'
+        );
+    }
+
 }

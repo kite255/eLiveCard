@@ -28,6 +28,145 @@ php artisan queue:work database --queue=communications,default --sleep=3 --tries
 
 Both services must deploy the same application commit, share the same database, and use shared public storage (or the same object-storage disk). The communications worker also listens to `default` so existing legacy jobs continue to run.
 
+
+## Deploying production web and worker services
+
+The Docker web entrypoint now rebuilds Laravel configuration, routes, views,
+Filament components and icon manifests **at container startup** in production.
+This avoids losing optimization after Coolify replaces a container and avoids
+baking stale environment secrets into the Docker image. Do not override the
+image command in the web service unless the replacement also runs the entrypoint.
+
+The optional packaged worker launcher uses **its own** Coolify environment
+and refreshes its config cache before starting a queue worker:
+
+```bash
+/usr/local/bin/elive-worker-entrypoint
+```
+
+Coolify worker command above is available in Docker images built from this
+repository. It defaults to the communications/default queues. If your worker
+runs a **different image** or checkout at `/app`, install the same repository
+version and launcher in that service first; updating the web image alone
+does not update a separately deployed worker.
+
+For a dedicated WhatsApp-sending worker, set `REQUIRE_WHATSAPP_READY=true`
+to make the launcher refuse to process jobs if WhatsApp configuration is
+disabled or incomplete. For shared SMS/WhatsApp workers, enable this guard
+only when the service is intentionally required to send WhatsApp; it will
+otherwise block SMS jobs as well when WhatsApp is disabled. Use an explicit
+opt-in rather than silently turning WhatsApp on.
+
+**After deployment, verify BOTH containers**:
+
+```bash
+php artisan whatsapp:check-config
+php artisan about
+```
+
+Confirm the new command exists and the worker reports WhatsApp enabled. If
+it does not, inspect the service's deployed image/commit and Coolify variables.
+Existing failed WhatsApp claims stay failed and must not be bulk retried.
+
+## WhatsApp readiness in Coolify
+
+WhatsApp sending is deliberately **off** by default. Never change the application
+default to true: each deployed service needs explicit opt-in and valid Meta credentials.
+
+Set the following variables in the **application** and **communications queue worker**
+Coolify services (or use verified shared environment configuration):
+
+- `WHATSAPP_ENABLED=true`
+- `WHATSAPP_DRIVER=meta_cloud_api`
+- `WHATSAPP_ACCESS_TOKEN` (secret: do not print or commit)
+- `WHATSAPP_PHONE_NUMBER_ID` (your Meta sender ID)
+
+After saving, **redeploy or restart both services**. Configuration caches can
+capture old values, and existing queue worker processes continue using their
+configuration until restarted. Ensure the current container's cached config was
+generated from the correct environment variables. Verify each running container:
+
+```bash
+php artisan whatsapp:check-config
+```
+
+The command reports effective Laravel configuration without displaying secrets,
+does not contact Meta, and never sends messages. A successful check does not
+prove template approval or message delivery.
+
+If `whatsapp_template_sends` contains previous failures such as
+"WhatsApp sending is disabled", **do not bulk retry those failures automatically**.
+Reconcile `message_logs` and provider receipts, test with one authorized recipient,
+then selectively retry confirmed failures through the existing admin workflow.
+
+## Production message delivery and scheduling
+
+Invitation SMS and WhatsApp jobs, and Message Center bulk reminder/thank-you SMS
+jobs, must be processed by a **persistent queue worker**. `schedule:run` is a
+separate service for scheduled reminders and event-completion activities; it
+does **not** replace the queue worker.
+
+Safe initial Coolify deployment (one communications worker, shared database):
+
+```bash
+php artisan queue:work database --queue=communications,default --sleep=1 --tries=3 --timeout=120
+```
+
+Run exactly one Laravel scheduler from Coolify or the host every minute:
+
+```cron
+* * * * * 
+```
+
+```bash
+cd /var/www/html && php artisan schedule:run
+```
+
+Do not launch a second scheduler if another host/container is already running one.
+Use `php artisan schedule:list` to inspect the registered schedule; this does
+not establish whether it is running. Ensure Coolify restarts the worker on
+failure and on deployment. Do **not** place `queue:work` in a one-shot task.
+
+Database queue configuration: `QUEUE_CONNECTION=database` and
+`DB_QUEUE_RETRY_AFTER=180` (must exceed `--timeout=120`).
+If you change the environment, rebuild/reload cached configuration and
+restart workers so the values take effect.
+
+SMS and WhatsApp invitation jobs default to the existing `communications`
+queue. To separate them, first start persistent workers for `sms` and
+`whatsapp`, then set `SMS_QUEUE=sms` and `WHATSAPP_QUEUE=whatsapp`, and
+restart application workers after configuration is refreshed. Card generation
+continues on its existing `card-generation` queue. Keep the `communications`
+worker alive for any other legacy jobs still routed there.
+
+Suggested starting points after provider capacity checks:
+
+```bash
+php artisan queue:work database --queue=sms --sleep=1 --tries=3 --timeout=120
+php artisan queue:work database --queue=whatsapp --sleep=1 --tries=3 --timeout=120
+php artisan queue:work database --queue=communications,default --sleep=1 --tries=3 --timeout=120
+```
+
+Use **two** independently supervised SMS worker instances initially; scale
+only after measuring provider response times and confirming provider limits.
+Do not treat worker count as a provider-approved requests-per-second limit.
+
+Operational verification (read-only):
+
+```bash
+php artisan tinker --execute='dump(DB::table("jobs")->selectRaw("queue, COUNT(*) as total")->groupBy("queue")->pluck("total", "queue")->toArray());'
+php artisan queue:failed
+php artisan schedule:list
+```
+
+**Live-send warning:** Enabling the scheduler can immediately process due
+automatic thank-you SMS for completed events. Check active event settings and
+recipient counts first. Queuing an SMS is not confirmation of delivery.
+The queue only tracks job execution; SMS delivery reports are a separate
+provider-dependent process. Provider timeouts are ambiguous, so queued manual
+event SMS jobs intentionally do not auto-retry; review the SMS logs before
+resending.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

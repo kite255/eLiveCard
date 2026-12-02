@@ -22,7 +22,7 @@
             copied: false,
             enabled: @js($record->hasValidRsvpShareLink()),
             url: @js($record->rsvp_share_url),
-            showPhone: @js((bool) $record->rsvp_share_show_phone),
+            showPhone: true,
             expiresInDays: '',
 
             notify(title, type = 'success') {
@@ -207,10 +207,7 @@
                 <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Share a secure, read-only RSVP dashboard with the client.</p>
 
                 <div class="mt-3 flex flex-wrap gap-4">
-                    <label class="inline-flex items-center gap-2 text-xs font-medium text-gray-600 dark:text-gray-300">
-                        <input type="checkbox" x-model="showPhone" class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
-                        Show phone numbers
-                    </label>
+                    
 
                     <label class="flex items-center gap-2 text-xs font-medium text-gray-600 dark:text-gray-300">
                         Expires after
@@ -250,7 +247,7 @@
         $invitees = $this->invitees;
         $event = $record;
 
-        $canSendMessages = auth()->user()?->canSendMessages() ?? false;
+        $canSendMessages = $this->canResendInvitations();
 
         $formatStatus = fn (?string $value): string =>
             $value ? str($value)->replace('_', ' ')->title()->toString() : 'Not Sent';
@@ -461,8 +458,9 @@
         .rsvp-table th:nth-child(9),.rsvp-table td:nth-child(9){width:110px}
         .rsvp-table th:nth-child(10),.rsvp-table td:nth-child(10){width:168px}
         .rsvp-table th:nth-child(11),.rsvp-table td:nth-child(11){width:106px;text-align:right}
-        .rsvp-name{font-size:13px;font-weight:850;color:#0F172A}
+        .rsvp-name{font-size:13px;font-weight:850;color:#0F172A;line-height:1.4}
         .rsvp-meta{margin-top:3px;font-size:10.5px;font-weight:650;color:#64748B}
+        .rsvp-phone{margin-top:2px;color:#617C9E;font-size:11px;font-weight:650;line-height:1.35;white-space:nowrap}
         .rsvp-badge{display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:999px;padding:5px 8px;font-size:11px;font-weight:850;line-height:1;white-space:nowrap}
         .rsvp-delivery{display:flex;flex-direction:column;gap:5px}
         .rsvp-delivery-line{display:flex;align-items:center;gap:7px;min-width:0}
@@ -726,7 +724,7 @@
 
                             <td>
                                 <div class="rsvp-name">{{ $invitee->name }}</div>
-                                <div class="rsvp-meta">{{ $invitee->phone }}</div>
+                                <div class="rsvp-phone">{{ $invitee->phone ?: '—' }}</div>
                             </td>
 
                             <td>
@@ -816,7 +814,7 @@
                                             type="button"
                                             class="rsvp-action"
                                             style="color:#213B73;"
-                                            onclick="return confirm('Resend the SMS invitation to this invitee?')"
+                                            wire:confirm="Resend the SMS invitation? The invitee may receive another copy and an additional charge may apply."
                                             wire:click="resendSmsInvitation({{ $invitee->id }})"
                                             wire:loading.attr="disabled"
                                             wire:target="resendSmsInvitation({{ $invitee->id }})"
@@ -829,7 +827,7 @@
                                             type="button"
                                             class="rsvp-action"
                                             style="color:#15803D;"
-                                            onclick="return confirm('Resend the WhatsApp invitation to this invitee?')"
+                                            wire:confirm="Resend the WhatsApp invitation? The invitee may receive another copy and an additional charge may apply."
                                             wire:click="resendWhatsAppInvitation({{ $invitee->id }})"
                                             wire:loading.attr="disabled"
                                             wire:target="resendWhatsAppInvitation({{ $invitee->id }})"

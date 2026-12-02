@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Log;
 class SyncSmsDeliveryReports extends Command
 {
     protected $signature = 'sms:sync-delivery-reports
-                            {--limit=100 : Maximum number of SMS logs to process}
+                            {--limit=25 : Maximum number of SMS logs to process}
                             {--shoot-id= : Sync only one provider shoot ID}';
 
     protected $description = 'Fetch eLive SMS delivery reports and update SMS log statuses.';
@@ -44,15 +44,47 @@ class SyncSmsDeliveryReports extends Command
             });
 
             if (\Schema::hasColumn('sms_logs', 'delivery_report_checked_at')) {
-                $query->where(function (Builder $query): void {
-                    $query
-                        ->whereNull('delivery_report_checked_at')
-                        ->orWhere(
-                            'delivery_report_checked_at',
-                            '<=',
-                            now()->subMinutes(5),
-                        );
-                });
+                // Newly sent messages need prompt feedback. Older unresolved
+                // messages are still retried, but with increasing cooldowns.
+                // Use sent_at when available; created_at covers legacy logs.
+                $now = now();
+                $recent = $now->copy()->subMinutes(15);
+                $hourOld = $now->copy()->subHour();
+                $dayOld = $now->copy()->subDay();
+                $threeDaysOld = $now->copy()->subDays(3);
+                $weekOld = $now->copy()->subDays(7);
+                $monthOld = $now->copy()->subDays(30);
+
+                // Retain automatic reconciliation for 30 days. Older messages
+                // can still be explicitly refreshed by provider shoot ID.
+                $query->whereRaw('COALESCE(sent_at, created_at) >= ?', [$monthOld])
+                    ->where(function (Builder $query) use ($now, $recent, $hourOld, $dayOld, $threeDaysOld, $weekOld): void {
+                        $query->whereNull('delivery_report_checked_at');
+                        $windows = [
+                            [null, $recent, 1],
+                            [$recent, $hourOld, 5],
+                            [$hourOld, $dayOld, 30],
+                            [$dayOld, $threeDaysOld, 120],
+                            [$threeDaysOld, $weekOld, 360],
+                            [$weekOld, null, 1440],
+                        ];
+
+                        foreach ($windows as [$upper, $lower, $minutes]) {
+                            $query->orWhere(function (Builder $q) use ($upper, $lower, $minutes, $now): void {
+                                if ($upper !== null) {
+                                    $q->whereRaw('COALESCE(sent_at, created_at) < ?', [$upper]);
+                                }
+                                if ($lower !== null) {
+                                    $q->whereRaw('COALESCE(sent_at, created_at) >= ?', [$lower]);
+                                }
+                                $q->where('delivery_report_checked_at', '<=', $now->copy()->subMinutes($minutes));
+                            });
+                        }
+                    })
+                    ->orderByRaw('CASE WHEN COALESCE(sent_at, created_at) >= ? THEN 0 '
+                        .'WHEN COALESCE(sent_at, created_at) >= ? THEN 1 ELSE 2 END', [$recent, $hourOld])
+                    ->orderByRaw('CASE WHEN delivery_report_checked_at IS NULL THEN 0 ELSE 1 END')
+                    ->orderBy('delivery_report_checked_at');
             }
         }
 
@@ -71,12 +103,15 @@ class SyncSmsDeliveryReports extends Command
         $successful = 0;
         $failed = 0;
 
-        foreach ($logs as $smsLog) {
+        // A provider shoot ID can represent several recipients. One response
+        // is reconciled against all matching recipients by SmsService.
+        foreach ($logs->unique('provider_message_id') as $smsLog) {
             $processed++;
 
             try {
                 $result = $smsService->refreshDeliveryReport(
                     (string) $smsLog->provider_message_id,
+                    auditRoutineLookup: $shootId !== '',
                 );
 
                 if ($result['success'] ?? false) {

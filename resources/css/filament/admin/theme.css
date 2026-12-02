@@ -452,6 +452,7 @@
     background-color: #f1f5f9;
 }
 
+
 /*
 |--------------------------------------------------------------------------
 | Page Headers
@@ -564,6 +565,51 @@
     border-bottom: 1px solid var(--elive-border);
 }
 
+/*
+| Keep bulk messaging actions accessible at laptop/desktop widths.
+| Filament's header can contain more actions than fit beside its title:
+| wrap the header *and* the action collection rather than letting
+| the last buttons overflow the table's rounded, clipped container.
+| Preserve each action's original color and its own authorization.
+*/
+.fi-ta-header {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.fi-ta-header-actions {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    min-width: 0;
+    max-width: 100%;
+    gap: 0.5rem;
+}
+
+.fi-ta-header-actions .fi-btn {
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+}
+
+/* The search/filter toolbar is separate from the action row. */
+.fi-ta-header-toolbar {
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 0.625rem;
+}
+
+@media (max-width: 1100px) {
+    .fi-ta-header-actions {
+        flex-basis: 100%;
+        justify-content: flex-start;
+    }
+}
+
+
 .fi-ta-header-cell {
     color: #64748b;
     font-size: 0.72rem;
@@ -630,7 +676,7 @@
     border-radius: 0.6rem;
 }
 
-.fi-pagination-item-btn {
+.fi-pagination-item-button {
     border-radius: 0.55rem;
 }
 
@@ -649,6 +695,118 @@
     border-radius: 0.9rem;
     box-shadow: var(--elive-shadow-md);
 }
+
+/* eLive Card activity notification cards.
+   Preserve Filament's native toast position, dismiss button, timers and accessibility. */
+.fi-no-notification {
+    position: relative;
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--elive-border);
+    border-top: 4px solid var(--elive-blue);
+    border-radius: 0.95rem;
+    background-color: #ffffff;
+    color: var(--elive-text);
+    box-shadow: 0 18px 42px rgba(15, 23, 42, 0.16);
+    overflow: hidden;
+}
+
+.fi-no-notification:has(.fi-color-success) {
+    border-top-color: #16a34a;
+}
+
+.fi-no-notification:has(.fi-color-warning) {
+    border-top-color: var(--elive-orange);
+}
+
+.fi-no-notification:has(.fi-color-danger) {
+    border-top-color: #dc2626;
+}
+
+.fi-no-notification:has(.fi-color-info) {
+    border-top-color: #2563eb;
+}
+
+.fi-no-notification-title {
+    color: var(--elive-text);
+    font-size: 0.92rem;
+    font-weight: 750;
+    line-height: 1.45;
+}
+
+.fi-no-notification-body {
+    color: #475569;
+    font-size: 0.85rem;
+    line-height: 1.55;
+    white-space: pre-line;
+}
+
+.dark .fi-no-notification {
+    background-color: #1e293b;
+    border-color: #334155;
+    border-top-color: var(--elive-blue);
+    color: #f8fafc;
+}
+
+.dark .fi-no-notification:has(.fi-color-success) {
+    border-top-color: #16a34a;
+}
+
+.dark .fi-no-notification:has(.fi-color-warning) {
+    border-top-color: var(--elive-orange);
+}
+
+.dark .fi-no-notification:has(.fi-color-danger) {
+    border-top-color: #dc2626;
+}
+
+.dark .fi-no-notification:has(.fi-color-info) {
+    border-top-color: #2563eb;
+}
+
+.dark .fi-no-notification-title {
+    color: #f8fafc;
+}
+
+.dark .fi-no-notification-body {
+    color: #cbd5e1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fi-no-notification {
+        animation: none;
+        transition: none;
+    }
+}
+
+/* Global Filament toast notifications for action results. */
+.fi-no {
+    z-index: 70;
+}
+
+.fi-no-notification {
+    max-width: min(26rem, calc(100vw - 1.5rem));
+    border: 1px solid var(--elive-border);
+    background: var(--elive-white);
+    overflow-wrap: anywhere;
+}
+
+.fi-no-notification-title {
+    font-weight: 700;
+}
+
+@media (max-width: 640px) {
+    .fi-no {
+        width: 100%;
+        max-width: 100vw;
+        padding: 0.75rem;
+    }
+
+    .fi-no-notification {
+        width: 100%;
+        max-width: 100%;
+    }
+}
+
 
 /*
 |--------------------------------------------------------------------------
@@ -702,6 +860,81 @@
 
     .fi-header-actions .fi-btn {
         width: 100%;
+    }
+}
+
+/*
+|--------------------------------------------------------------------------
+| Responsive admin content: readable forms, usable tables and actions
+|--------------------------------------------------------------------------
+*/
+
+/* Allow flexible admin panels to shrink instead of widening the viewport. */
+.fi-main,
+.fi-page,
+.fi-section,
+.fi-ta,
+.fi-fo-component-ctn {
+    min-width: 0;
+}
+
+/* Dense invitee and report tables scroll inside their own region on phones. */
+.fi-ta-content {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.fi-modal-window {
+    max-width: min(calc(100vw - 1rem), 48rem);
+}
+
+@media (max-width: 640px) {
+    .fi-main {
+        padding-inline: 0.75rem;
+    }
+
+    .fi-page {
+        gap: 1rem;
+    }
+
+    .fi-header-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: stretch;
+        gap: 0.5rem;
+    }
+
+    .fi-header-actions > * {
+        min-width: 0;
+    }
+
+    .fi-ta-header-toolbar,
+    .fi-ta-header,
+    .fi-ta-header-actions {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .fi-ta-header-actions .fi-btn {
+        max-width: 100%;
+        white-space: normal;
+        text-align: center;
+    }
+
+    .fi-modal-window {
+        width: calc(100vw - 1rem);
+        max-height: calc(100dvh - 1rem);
+        overflow-y: auto;
+    }
+
+    .fi-modal-footer-actions {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .fi-section-content {
+        min-width: 0;
     }
 }
 
@@ -765,4 +998,525 @@
 .dark .fi-dropdown-panel {
     background-color: #111827;
     border-color: #273244;
+}
+
+
+/* Invitee management: keep toolbar and default columns within the workspace. */
+.fi-ta:has(.elive-delivery-status) .fi-ta-header-actions {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    gap: 0.375rem;
+}
+.fi-ta:has(.elive-delivery-status) .fi-ta-header-actions .fi-btn {
+    font-size: 0.75rem;
+    padding-inline: 0.5rem;
+    min-width: 0;
+}
+.fi-ta:has(.elive-delivery-status) .fi-ta-header-actions > * {
+    max-width: 100%;
+}
+.fi-ta:has(.elive-delivery-status) .fi-ta-content table {
+    width: 100%;
+    min-width: 0;
+}
+.fi-ta:has(.elive-delivery-status) .fi-ta-header-cell,
+.fi-ta:has(.elive-delivery-status) .fi-ta-cell {
+    padding-inline: 0.375rem;
+}
+.fi-ta:has(.elive-delivery-status) .fi-ta-header-cell {
+    white-space: normal;
+    font-size: 0.65rem;
+    letter-spacing: 0;
+}
+.fi-ta:has(.elive-delivery-status) .fi-ta-text {
+    padding-inline: 0.375rem;
+    padding-block: 0.375rem;
+}
+.fi-ta:has(.elive-delivery-status) .fi-ta-text-item,
+.fi-ta:has(.elive-delivery-status) .fi-ta-text-item-label {
+    font-size: 0.75rem;
+}
+.fi-ta:has(.elive-delivery-status) .fi-ta-actions {
+    gap: 0.25rem;
+}
+@media (min-width: 641px) {
+    .fi-ta:has(.elive-delivery-status) .fi-ta-content table {
+        table-layout: auto;
+    }
+}
+
+
+/* Invitee pagination: compact controls, visible focus and branded active page. */
+.fi-ta:has(.elive-delivery-status) .fi-pagination {
+    gap: 0.5rem 1rem;
+    flex-wrap: wrap;
+    padding-block: 0.625rem;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination-overview {
+    font-size: 0.75rem;
+    color: #64748b;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination .fi-input-wrp {
+    border: 1px solid var(--elive-border);
+    border-radius: 0.5rem;
+    box-shadow: none;
+    outline: none;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination .fi-input-wrp:focus-within {
+    outline: 2px solid var(--elive-blue);
+    outline-offset: 2px;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination-items {
+    gap: 0.125rem;
+    border: 0;
+    box-shadow: none;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination-item {
+    border: 0;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination-item-button {
+    min-width: 1.875rem;
+    border-radius: 0.375rem;
+    font-size: 0.75rem;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination-item.fi-active .fi-pagination-item-button,
+.fi-ta:has(.elive-delivery-status) .fi-pagination-item-button[aria-current="page"] {
+    background: var(--elive-blue);
+    color: #fff;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination-item-button:focus-visible {
+    outline: 2px solid var(--elive-blue);
+    outline-offset: 2px;
+}
+.fi-ta:has(.elive-delivery-status) .fi-ta-filters {
+    gap: 0.75rem;
+}
+@media (max-width: 640px) {
+    .fi-ta:has(.elive-delivery-status) .fi-pagination {
+        justify-content: center;
+    }
+}
+
+
+/* Responsive admin shell: keep controls inside the viewport without hiding data. */
+.fi-main-ctn, .fi-main, .fi-page, .fi-section-content,
+.fi-ta-ctn, .fi-ta-header-toolbar, .fi-ta-search-field,
+.fi-ta-filters, .fi-fo-field-wrp {
+    min-width: 0;
+    max-width: 100%;
+}
+.fi-ta-header-toolbar > *, .fi-header-actions > * {
+    min-width: 0;
+    max-width: 100%;
+}
+.fi-ta-filters .fi-fo-component-ctn {
+    min-width: 0;
+}
+.fi-ta-content {
+    overscroll-behavior-x: contain;
+}
+.fi-pagination {
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+}
+@media (max-width: 1023px) {
+    .fi-ta-filters .fi-fo-component-ctn {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .fi-ta-header-toolbar .fi-ta-search-field {
+        flex: 1 1 14rem;
+    }
+    .fi-ta-header-actions {
+        justify-content: flex-start;
+    }
+}
+@media (max-width: 640px) {
+    .fi-main { padding-inline: 0.75rem; }
+    .fi-global-search { min-width: 0; }
+    .fi-header-heading { overflow-wrap: anywhere; }
+    .fi-ta-header { padding: 0.75rem; }
+    .fi-ta-header-actions,
+    .fi-ta:has(.elive-delivery-status) .fi-ta-header-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+        gap: 0.5rem;
+        align-items: stretch;
+    }
+    .fi-ta-header-actions > * { min-width: 0; }
+    .fi-ta-header-actions .fi-btn,
+    .fi-ta:has(.elive-delivery-status) .fi-ta-header-actions .fi-btn {
+        width: 100%;
+        min-height: 44px;
+        padding: 0.5rem;
+        font-size: 0.8125rem;
+        white-space: normal;
+    }
+    .fi-ta-header-toolbar {
+        padding-inline: 0.75rem;
+        gap: 0.5rem;
+    }
+    .fi-ta-header-toolbar .fi-ta-search-field {
+        flex: 1 1 100%;
+        width: 100%;
+    }
+    .fi-ta-filters .fi-fo-component-ctn {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .fi-ta-filters .fi-fo-component-ctn > * {
+        grid-column: 1 / -1;
+        min-width: 0;
+    }
+    .fi-ta-filters .fi-btn, .fi-modal-footer-actions .fi-btn {
+        min-height: 44px;
+    }
+    .fi-pagination { justify-content: center; padding-inline: 0.75rem; }
+    .fi-pagination-item-button { min-height: 40px; }
+    .fi-modal-footer-actions > * { flex: 1 1 auto; min-width: 0; }
+    .fi-dropdown-panel { max-width: calc(100vw - 1.5rem); }
+}
+@media (max-width: 360px) {
+    .fi-ta-header-actions,
+    .fi-ta:has(.elive-delivery-status) .fi-ta-header-actions {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+
+/* Match the centered RSVP report footer, using Filament 3.3's native
+   paginator controls and their existing Livewire page navigation. */
+.fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "size" "pages" "summary";
+    gap: 0.625rem;
+    padding: 0.75rem 1rem;
+    justify-items: center;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) > div:has(> .fi-pagination-records-per-page-select) {
+    grid-area: size;
+    justify-self: stretch;
+    display: flex;
+    justify-content: flex-end;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--elive-border);
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) .fi-pagination-records-per-page-select:not(.fi-compact) {
+    display: block;
+    font-size: 0.75rem;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) .fi-pagination-records-per-page-select.fi-compact {
+    display: none;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) .fi-pagination-items {
+    grid-area: pages;
+    display: flex;
+    flex-wrap: wrap;
+    justify-self: center;
+    justify-content: center;
+    gap: 0.375rem;
+    background: transparent;
+    box-shadow: none;
+    --tw-ring-shadow: 0 0 #0000;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) .fi-pagination-previous-btn,
+.fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) .fi-pagination-next-btn {
+    display: none;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) .fi-pagination-overview {
+    grid-area: summary;
+    display: block;
+    justify-self: center;
+    text-align: center;
+    font-size: 0.75rem;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) .fi-pagination-item-button {
+    min-width: 2.125rem;
+    min-height: 2.125rem;
+    border: 1px solid var(--elive-border);
+    border-radius: 0.5rem;
+    color: var(--elive-blue);
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) .fi-pagination-item.fi-active .fi-pagination-item-button,
+.fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) .fi-pagination-item-button[aria-current="page"] {
+    background: var(--elive-blue);
+    border-color: var(--elive-blue);
+    color: #fff;
+}
+.dark .fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) .fi-pagination-item:not(.fi-active) .fi-pagination-item-button {
+    color: #cbd5e1;
+}
+@media (max-width: 640px) {
+    .fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) {
+        padding-inline: 0.75rem;
+    }
+    .fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) > div:has(> .fi-pagination-records-per-page-select) {
+        justify-content: center;
+    }
+    .fi-ta:has(.elive-delivery-status) .fi-pagination:not(.fi-simple) .fi-pagination-item-button {
+        min-width: 2.5rem;
+        min-height: 2.5rem;
+    }
+}
+
+
+/* Compact admin navigation: preserve Filament's native collapse controls,
+   authorization, search bindings and mobile overlay. */
+.fi-sidebar-header,
+.fi-topbar nav {
+    min-height: 4rem;
+    height: 4rem;
+}
+.fi-sidebar-header {
+    padding-inline: 0.875rem;
+}
+.fi-sidebar-header .fi-logo {
+    max-height: 2.35rem;
+    max-width: 11.875rem;
+    object-fit: contain;
+}
+.fi-sidebar-nav {
+    padding: 0.875rem 0.625rem 1.25rem;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+    overscroll-behavior-y: contain;
+}
+.fi-sidebar-nav::-webkit-scrollbar {
+    width: 5px;
+}
+.fi-sidebar-nav::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 999px;
+}
+.fi-sidebar-nav::-webkit-scrollbar-track {
+    background: transparent;
+}
+.fi-sidebar-nav-groups {
+    gap: 0.875rem;
+}
+.fi-sidebar-group {
+    gap: 0.25rem;
+}
+.fi-sidebar-group-label {
+    margin-top: 0;
+    padding-inline: 0.625rem;
+    color: #64748b;
+    font-size: 0.65rem;
+    letter-spacing: 0.06em;
+    font-weight: 700;
+}
+.fi-sidebar-group-items {
+    gap: 0.125rem;
+}
+.fi-sidebar-item-button {
+    min-height: 2.625rem;
+    padding: 0.5rem 0.625rem;
+    border-radius: 0.625rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+.fi-sidebar-item-button:hover {
+    transform: none;
+}
+.fi-sidebar-item-icon {
+    width: 1.125rem;
+    height: 1.125rem;
+    color: #64748b;
+}
+.fi-sidebar-item.fi-active > .fi-sidebar-item-button {
+    background: var(--elive-blue);
+    box-shadow: none;
+}
+.fi-sidebar-item.fi-active > .fi-sidebar-item-button::before {
+    inset-block: 0.625rem;
+}
+.fi-sidebar-item.fi-active > .fi-sidebar-item-button:hover {
+    background: var(--elive-blue-dark);
+}
+.fi-topbar {
+    box-shadow: none;
+    backdrop-filter: none;
+}
+.fi-topbar nav {
+    gap: 0.75rem;
+    padding-inline: 1.125rem;
+}
+.fi-global-search {
+    width: min(100%, 19rem);
+    min-width: 0;
+}
+.fi-global-search-field {
+    min-height: 2.375rem;
+    border: 1px solid var(--elive-border);
+    border-radius: 0.625rem;
+    background-color: var(--elive-white);
+}
+.fi-notifications-trigger .fi-icon-btn {
+    color: #475569;
+}
+.fi-sidebar-header .fi-icon-btn,
+.fi-topbar-open-sidebar-btn,
+.fi-topbar-close-sidebar-btn,
+.fi-user-menu-trigger,
+.fi-notifications-trigger .fi-icon-btn {
+    min-height: 2.5rem;
+    min-width: 2.5rem;
+    border-radius: 0.625rem;
+}
+.fi-sidebar-header .fi-icon-btn {
+    color: #64748b;
+}
+.fi-user-menu-trigger .fi-avatar {
+    box-shadow: none;
+}
+.dark .fi-sidebar-group-label,
+.dark .fi-sidebar-item-icon,
+.dark .fi-notifications-trigger .fi-icon-btn {
+    color: #cbd5e1;
+}
+.dark .fi-global-search-field {
+    background-color: #111827;
+    border-color: #334155;
+}
+.dark .fi-sidebar-nav {
+    scrollbar-color: #475569 transparent;
+}
+.dark .fi-sidebar-nav::-webkit-scrollbar-thumb {
+    background: #475569;
+}
+@media (max-width: 1023px) {
+    .fi-topbar nav { padding-inline: 0.875rem; }
+    .fi-sidebar-item-button { min-height: 2.75rem; }
+}
+@media (max-width: 640px) {
+    .fi-topbar nav { padding-inline: 0.625rem; gap: 0.375rem; }
+    .fi-global-search { width: auto; flex: 1 1 auto; }
+    .fi-sidebar-header .fi-icon-btn,
+    .fi-topbar-open-sidebar-btn,
+    .fi-topbar-close-sidebar-btn,
+    .fi-user-menu-trigger,
+    .fi-notifications-trigger .fi-icon-btn {
+        min-height: 44px;
+        min-width: 44px;
+    }
+}
+
+
+/* Refined topbar controls. Target the native Filament 3.3 end group,
+   without replacing search, notification or account menu behavior. */
+.fi-topbar nav > div[x-persist^="topbar.end"] {
+    min-width: 0;
+    gap: 0.625rem;
+}
+.fi-topbar .fi-global-search {
+    width: clamp(12rem, 24vw, 20rem);
+    min-width: 0;
+}
+.fi-topbar .fi-global-search-field .fi-input-wrp,
+.fi-topbar .fi-global-search-field.fi-input-wrp {
+    min-height: 2.5rem;
+    background: #f8fafc;
+    border: 1px solid var(--elive-border);
+    border-radius: 0.625rem;
+    box-shadow: none;
+}
+.fi-topbar .fi-global-search-field .fi-input-wrp:focus-within,
+.fi-topbar .fi-global-search-field.fi-input-wrp:focus-within {
+    background: #fff;
+    border-color: var(--elive-blue);
+    box-shadow: 0 0 0 2px rgb(33 59 115 / 10%);
+}
+.fi-topbar .fi-global-search-field input {
+    font-size: 0.875rem;
+}
+.fi-topbar .fi-global-search-field input::placeholder {
+    color: #64748b;
+}
+.fi-topbar .fi-notifications-trigger,
+.fi-topbar .fi-user-menu {
+    flex-shrink: 0;
+}
+.fi-topbar .fi-notifications-trigger .fi-icon-btn {
+    width: 2.5rem;
+    height: 2.5rem;
+    color: var(--elive-blue);
+    background: #f8fafc;
+    border: 1px solid var(--elive-border);
+    border-radius: 0.625rem;
+}
+.fi-topbar .fi-notifications-trigger .fi-icon-btn:hover {
+    background: var(--elive-blue-light);
+}
+.fi-topbar .fi-user-menu button:has(> .fi-avatar) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding-inline: 0.375rem;
+    border-radius: 0.625rem;
+}
+.fi-topbar .fi-user-menu button:has(> .fi-avatar)::after {
+    content: '';
+    width: 0.4rem;
+    height: 0.4rem;
+    border-right: 1.5px solid #64748b;
+    border-bottom: 1.5px solid #64748b;
+    transform: rotate(45deg);
+    margin-block-start: -0.2rem;
+}
+.fi-topbar .fi-user-menu button:has(> .fi-avatar):hover {
+    background: #f1f5f9;
+}
+.fi-topbar .fi-user-menu .fi-avatar {
+    box-shadow: none;
+    background: var(--elive-blue);
+    color: #fff;
+}
+.fi-topbar button:focus-visible {
+    outline: 2px solid var(--elive-blue);
+    outline-offset: 2px;
+}
+.dark .fi-topbar .fi-global-search-field .fi-input-wrp,
+.dark .fi-topbar .fi-global-search-field.fi-input-wrp,
+.dark .fi-topbar .fi-notifications-trigger .fi-icon-btn {
+    background: #1e293b;
+    border-color: #334155;
+    color: #e2e8f0;
+}
+.dark .fi-topbar .fi-user-menu button:has(> .fi-avatar):hover {
+    background: #1e293b;
+}
+.dark .fi-topbar .fi-global-search-field input::placeholder {
+    color: #94a3b8;
+}
+@media (max-width: 640px) {
+    .fi-topbar nav > div[x-persist^="topbar.end"] {
+        flex: 1 1 auto;
+        justify-content: flex-end;
+        gap: 0.375rem;
+    }
+    .fi-topbar .fi-global-search {
+        flex: 1 1 0;
+        width: auto;
+        max-width: 20rem;
+    }
+    .fi-topbar .fi-notifications-trigger .fi-icon-btn,
+    .fi-topbar .fi-user-menu button:has(> .fi-avatar) {
+        min-width: 44px;
+        min-height: 44px;
+        justify-content: center;
+    }
+    .fi-topbar .fi-user-menu button:has(> .fi-avatar)::after {
+        display: none;
+    }
+}
+
+/* Filament 3.3 applies the active state to the list item, while the label
+   has its own text color. Keep both in sync with the brand. */
+.fi-ta:has(.elive-delivery-status) .fi-pagination-item.fi-active .fi-pagination-item-label {
+    color: #fff;
+}
+.fi-ta:has(.elive-delivery-status) .fi-pagination-item-button {
+    justify-content: center;
+    align-items: center;
 }
