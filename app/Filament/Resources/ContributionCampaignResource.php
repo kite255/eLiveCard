@@ -166,9 +166,15 @@ class ContributionCampaignResource extends Resource
             ]),
 
             Forms\Components\Section::make('WhatsApp Delivery')
-                ->description('Select the approved WhatsApp template to deliver the card.')
+                ->description('The backend selects the contribution template automatically when automatic routing is enabled.')
                 ->schema([
+                    Forms\Components\Placeholder::make('automatic_contribution_template')
+                        ->label('Automatic WhatsApp Template')
+                        ->content(fn () => config('whatsapp_templates.contribution.name').' ('.config('whatsapp_templates.contribution.language').')')
+                        ->visible(fn () => \App\Services\WhatsAppPurposeRouter::enabled()),
                     Forms\Components\Select::make('whatsapp_template_name')
+                        ->visible(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
+                        ->dehydrated(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
                         ->label('WhatsApp Template')
                         ->options(ContributionCampaign::whatsappTemplateOptions())
                         ->default(fn () => config('whatsapp_templates.contribution.name'))
@@ -180,6 +186,8 @@ class ContributionCampaignResource extends Resource
                         ->afterStateUpdated(fn (Forms\Set $set, ?string $state) => $set('whatsapp_language_code', ContributionCampaign::whatsappTemplateLanguage($state)))
                         ->helperText('Contribution Card includes a member-name parameter; Contribution Plain uses a static message body.'),
                     Forms\Components\Select::make('whatsapp_language_code')
+                        ->visible(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
+                        ->dehydrated(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
                         ->options(fn (Forms\Get $get): array => ContributionCampaign::whatsappTemplateLanguage($get('whatsapp_template_name')) === 'en' ? ['en' => 'English'] : ['sw' => 'Swahili'])
                         ->default(fn () => config('whatsapp_templates.contribution.language'))->required()->native(false)
                         ->helperText('Must match the approved Meta template language.'),
