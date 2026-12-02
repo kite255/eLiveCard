@@ -1026,14 +1026,10 @@
         </div>
     </div>
 
-    <div class="gate-guest-totals" aria-label="Event guest totals" aria-live="polite">
-        <div><strong id="gateExpected">{{ number_format($guestTotals['expected']) }}</strong><span>Expected</span></div>
-        <div><strong id="gateCheckedIn">{{ number_format($guestTotals['checked_in']) }}</strong><span>Checked in</span></div>
-        <div><strong id="gateRemaining">{{ number_format($guestTotals['remaining']) }}</strong><span>Remaining</span></div>
-    </div>
     <nav class="gate-tabs" aria-label="Gate scanner sections">
         <button type="button" class="gate-tab active" data-tab="scan" onclick="switchGateTab('scan')">Scan</button>
         <button type="button" class="gate-tab" data-tab="attendees" onclick="switchGateTab('attendees')">All Attendees</button>
+        <button type="button" class="gate-tab" data-tab="statistics" onclick="switchGateTab('statistics')">Statistics</button>
         <button type="button" class="gate-tab" data-tab="recent" onclick="switchGateTab('recent')">{{ ($usingSharedLink ?? false) ? 'All Scans' : 'My Recent Scans' }}</button>
     </nav>
     <section id="gateTabScan">
@@ -1138,6 +1134,14 @@
                 <button type="button" id="rosterNext" class="btn-light" onclick="loadGateRoster(rosterPage+1)">Next</button>
             </div>
         </div>
+    </section>
+    <section id="gateTabStatistics" hidden>
+    <div class="gate-guest-totals" aria-label="Event guest totals" aria-live="polite">
+        <div><strong id="gateExpected">{{ number_format($guestTotals['expected']) }}</strong><span>Expected</span></div>
+        <div><strong id="gateCheckedIn">{{ number_format($guestTotals['checked_in']) }}</strong><span>Checked in</span></div>
+        <div><strong id="gateRemaining">{{ number_format($guestTotals['remaining']) }}</strong><span>Remaining</span></div>
+    </div>
+        <div class="gate-roster-footer"><span id="gateStatisticsStatus" role="status"></span><button type="button" class="btn-light" onclick="refreshGateStatistics()">Refresh</button></div>
     </section>
     <section id="gateTabRecent" hidden>
     <div class="panel footer-panel">
@@ -1291,13 +1295,14 @@
     let scanRequest = null;
 
     function switchGateTab(tab) {
-        ['scan', 'attendees', 'recent'].forEach(key => {
+        ['scan', 'attendees', 'statistics', 'recent'].forEach(key => {
             document.getElementById('gateTab' + key.charAt(0).toUpperCase() + key.slice(1)).hidden = key !== tab;
             document.querySelector('[data-tab="' + key + '"]').classList.toggle('active', key === tab);
         });
         if (tab !== 'scan') { clearSelection(); stopScanner(); }
         if (tab === 'scan') startScanner();
         if (tab === 'attendees') loadGateRoster(rosterPage);
+        if (tab === 'statistics') refreshGateStatistics();
         if (tab === 'recent') {
             if (scanHistoryUrl) loadGateScans(scanPage);
             else loadGateRoster(1);
@@ -1310,6 +1315,23 @@
             const value = Number(totals[key]);
             const element = document.getElementById(id);
             if (element && Number.isFinite(value)) element.textContent = value.toLocaleString();
+        }
+    }
+
+    async function refreshGateStatistics() {
+        const status = document.getElementById('gateStatisticsStatus');
+        status.textContent = 'Refreshing…';
+        try {
+            const response = await fetch(attendeesUrl, {
+                credentials: 'same-origin', headers: {Accept: 'application/json'}, cache: 'no-store'
+            });
+            if (!response.ok) throw new Error('Statistics unavailable');
+            const data = await response.json();
+            if (!data.guest_totals) throw new Error('Statistics unavailable');
+            updateGateGuestTotals(data.guest_totals);
+            status.textContent = '';
+        } catch (error) {
+            status.textContent = 'Could not refresh. Showing last available totals.';
         }
     }
 
