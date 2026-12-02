@@ -228,10 +228,10 @@ class MessageTemplatesRelationManager extends RelationManager
                     ->schema([
                         Forms\Components\TextInput::make('whatsapp_template_name')
                             ->label('Meta Template Name')
-                            ->placeholder('Example: event_invitation_en')
+                            ->placeholder('Example: social_invitation_sw_v1')
                             ->required(fn (Forms\Get $get): bool => $get('channel') === MessageTemplate::CHANNEL_WHATSAPP)
                             ->maxLength(255)
-                            ->helperText('Use only the exact approved Meta template name: event_invitation_en, event_ticket_en, or event_invitation_sw.'),
+                            ->helperText('Use the exact Meta-approved name and matching component structure. Select the verified social_invitation_sw_v1 template in Event Settings for invitations.'),
 
                         Forms\Components\Select::make('whatsapp_language_code')
                             ->label('WhatsApp Language')
@@ -256,7 +256,7 @@ class MessageTemplatesRelationManager extends RelationManager
                         Forms\Components\Placeholder::make('whatsapp_warning')
                             ->label('Allowed Meta Templates')
                             ->content(new HtmlString(
-                                '<div style="background:#F8FAFC;border-left:4px solid #FD9618;border-radius:12px;padding:12px;color:#111827;line-height:1.6;">Use only: <strong>event_invitation_en</strong>, <strong>event_ticket_en</strong>, or <strong>event_invitation_sw</strong>.</div>'
+                                '<div style="background:#F8FAFC;border-left:4px solid #FD9618;border-radius:12px;padding:12px;color:#111827;line-height:1.6;">For the new account use the verified <strong>social_invitation_sw_v1</strong> (sw) or <strong>contribution_card</strong> (en) with the matching message type.</div>'
                             ))
                             ->columnSpanFull(),
                     ])
@@ -442,7 +442,7 @@ class MessageTemplatesRelationManager extends RelationManager
                     ->action(fn () => $this->createDefaultsAndNotify()),
 
                 Tables\Actions\Action::make('sync_whatsapp_provider_templates')
-                    ->visible(fn (): bool => $this->canManageMessages())
+                    ->visible(fn (): bool => ! app()->environment('staging') && ! \App\Services\WhatsAppPurposeRouter::enabled() && $this->canManageMessages())
                     ->label('Sync WhatsApp Templates')
                     ->icon('heroicon-o-arrow-path-rounded-square')
                     ->button()
@@ -1131,6 +1131,11 @@ eLive Card",
     private function syncWhatsAppProviderTemplatesAndNotify(): void
     {
         $this->ensureCanManageMessages();
+
+        if (app()->environment('staging') || \App\Services\WhatsAppPurposeRouter::enabled()) {
+            Notification::make()->title('Use verified template registration when automatic routing is enabled')->warning()->send();
+            return;
+        }
 
         $updated = $this->syncWhatsAppProviderTemplates();
 

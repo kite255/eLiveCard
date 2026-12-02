@@ -7,6 +7,7 @@ on:
       - staging
       - dev
       - 'feature/**'
+      - 'release/**'
   pull_request:
 
 jobs:

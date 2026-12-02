@@ -194,6 +194,9 @@ return [
     */
 
     'whatsapp' => [
+        'automatic_templates' => filter_var(env('WHATSAPP_AUTOMATIC_TEMPLATES', env('APP_ENV') === 'staging'), FILTER_VALIDATE_BOOL),
+        'test_phone' => env('WHATSAPP_TEST_PHONE'),
+
 
         /*
         |--------------------------------------------------------------------------

@@ -356,13 +356,13 @@ class InviteesRelationManager extends RelationManager
             $sms = \App\Models\SmsLog::query()->whereIn('id', $latestIds)->get()->keyBy('invitee_id');
         }
 
-        if ($ids !== [] && $event->default_whatsapp_template_id && Schema::hasTable('whatsapp_template_sends')) {
+        if ($ids !== [] && app(\App\Services\InviteeInvitationService::class)->template($event, 'whatsapp')?->id && Schema::hasTable('whatsapp_template_sends')) {
             $whatsapp = DB::table('whatsapp_template_sends as tracked')
                 ->join('invitees as recipient', 'recipient.id', '=', 'tracked.invitee_id')
                 ->where('tracked.event_id', $event->getKey())
                 ->where('recipient.event_id', $event->getKey())
                 ->whereIn('tracked.invitee_id', $ids)
-                ->where('tracked.message_template_id', $event->default_whatsapp_template_id)
+                ->where('tracked.message_template_id', app(\App\Services\InviteeInvitationService::class)->template($event, 'whatsapp')?->id)
                 ->whereColumn('tracked.phone_generation', 'recipient.invitation_phone_generation')
                 ->pluck('tracked.status', 'tracked.invitee_id');
         }
@@ -393,7 +393,7 @@ class InviteesRelationManager extends RelationManager
         if (isset($data['ids'][$record->id])) {
             return $data['whatsapp']->get($record->id);
         }
-        $templateId = $this->getOwnerRecord()->default_whatsapp_template_id;
+        $templateId = app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp')?->id;
         if (! $templateId || ! Schema::hasTable('whatsapp_template_sends')) {
             return null;
         }
@@ -1282,7 +1282,7 @@ class InviteesRelationManager extends RelationManager
                         ->modalDescription(fn (): string => 'Send invitations to '.$this->whatsappUnsentCount($this->toolbarTargetIds('filtered')).' unsent invitees?')
                         ->requiresConfirmation()
                         ->action(function (array $data): void {
-                            $templateId = (int) ($this->getOwnerRecord()->fresh()->default_whatsapp_template_id ?? 0);
+                            $templateId = (int) (app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp')?->id ?? 0);
                             $selectedTemplate = $templateId > 0 ? $this->messageTemplateById($templateId, 'whatsapp') : null;
 
                             if (! $selectedTemplate || $selectedTemplate->type !== MessageTemplate::TYPE_INVITATION) {
@@ -1468,7 +1468,7 @@ class InviteesRelationManager extends RelationManager
                         ->modalSubmitActionLabel('Retry Failed')
                         ->requiresConfirmation()
                         ->action(function (): void {
-                            $templateId = (int) ($this->getOwnerRecord()->fresh()->default_whatsapp_template_id ?? 0);
+                            $templateId = (int) (app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp')?->id ?? 0);
                             $template = $templateId > 0 ? $this->messageTemplateById($templateId, 'whatsapp') : null;
 
                             if (! $template || $template->type !== MessageTemplate::TYPE_INVITATION) {
@@ -3143,7 +3143,7 @@ class InviteesRelationManager extends RelationManager
 
     protected function whatsappUnsentCount(?array $ids): int
     {
-        $templateId = (int) ($this->getOwnerRecord()->fresh()->default_whatsapp_template_id ?? 0);
+        $templateId = (int) (app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp')?->id ?? 0);
         $template = $templateId > 0 ? $this->messageTemplateById($templateId, 'whatsapp') : null;
         if (! $template || $template->type !== MessageTemplate::TYPE_INVITATION
             || ! Schema::hasTable('whatsapp_template_sends')) {
@@ -3611,7 +3611,7 @@ class InviteesRelationManager extends RelationManager
             return in_array($state['label'], ['Submitted', 'Delivered'], true);
         }
 
-        $templateId = $this->getOwnerRecord()->default_whatsapp_template_id;
+        $templateId = app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp')?->id;
         if (! $templateId || ! Schema::hasTable('whatsapp_template_sends')) {
             return false;
         }
@@ -3834,6 +3834,11 @@ class InviteesRelationManager extends RelationManager
 
     protected function resolveMessageTemplate(string $channel, string $type, ?int $messageTemplateId = null): ?MessageTemplate
     {
+        if ($channel === 'whatsapp' && \App\Services\WhatsAppPurposeRouter::enabled() && in_array($type, ['invitation', 'contribution'], true)) {
+            $configured = \App\Services\WhatsAppPurposeRouter::template($type);
+            return $configured && (! $messageTemplateId || (int) $configured->id === $messageTemplateId) ? $configured : null;
+        }
+
         if ($messageTemplateId) {
             return $this->messageTemplateById($messageTemplateId, $channel);
         }
@@ -4347,6 +4352,8 @@ class InviteesRelationManager extends RelationManager
         ]);
 
         try {
+            \App\Support\WhatsAppStagingRecipient::ensureAllowed($phone);
+
             $payload = $this->buildWhatsappCloudPayload(
                 invitee: $invitee,
                 phone: ltrim($phone, '+'),
@@ -4504,6 +4511,8 @@ class InviteesRelationManager extends RelationManager
                 'event_invitation_en',
                 'event_invitation_sw',
                 'contribution_card_sw',
+                config('whatsapp_templates.invitation.name'),
+                config('whatsapp_templates.contribution.name'),
             ], true)) {
                 $headerImageUrl = $this->whatsappHeaderImageUrl($invitee);
 
@@ -4526,7 +4535,7 @@ class InviteesRelationManager extends RelationManager
                 ];
             }
 
-            if ($providerTemplateName === 'contribution_card_sw' || $templateType === 'contribution') {
+            if (in_array($providerTemplateName, ['contribution_card_sw', config('whatsapp_templates.contribution.name')], true) || $templateType === 'contribution') {
                 $components[] = [
                     'type' => 'body',
                     'parameters' => [
