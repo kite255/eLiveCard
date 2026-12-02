@@ -3632,35 +3632,55 @@ class InviteesRelationManager extends RelationManager
             return Tables\Actions\Action::make('force_resend_whatsapp_invitation')
                 ->label('Resend WhatsApp Invitation')
                 ->icon('heroicon-o-arrow-path')
-                ->color('warning')
+                ->color('primary')
                 ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner()
                     && $record->card_status === Invitee::CARD_STATUS_ACTIVE
                     && filled($record->phone) && filled($record->short_code)
                     && $this->displayHasInvitationSubmission($record, 'whatsapp'))
                 ->requiresConfirmation()
                 ->modalIcon('heroicon-o-paper-airplane')
-                ->modalIconColor('warning')
-                ->modalHeading(fn (Invitee $record): string => 'Resend WhatsApp Invitation to '.$record->name.'?')
-                ->modalDescription('This is an intentional resend to one contact. It may result in a duplicate message and an additional provider charge.')
-                ->modalSubmitActionLabel('Confirm Intentional Resend')
-                ->modalCancelActionLabel('Cancel Resend')
+                ->modalIconColor('primary')
+                ->modalHeading('Resend WhatsApp Invitation?')
+                ->modalWidth('md')
+                
+                ->modalSubmitActionLabel('Resend WhatsApp')
+                ->modalCancelActionLabel('Cancel')
                 ->form([
-                    Forms\Components\Placeholder::make('previous_whatsapp_status')
-                        ->label('Previous invitation status')
-                        ->content(fn (Invitee $record): string => ucfirst(
-                            (string) ($this->displayWhatsAppStatus($record) ?? 'Needs Review')
-                        ).' — the original message history is preserved.'),
-                    Forms\Components\Textarea::make('resend_reason')
+                    Forms\Components\Placeholder::make('resend_summary')
+                        ->hiddenLabel()
+                        ->content(function (Invitee $record) {
+                            $record->loadMissing('cardType');
+                            $status = $record->report_whatsapp_status ?? $this->displayWhatsAppStatus($record) ?? 'unknown';
+                            $lastSent = $record->whatsapp_sent_at;
+
+                            return view('filament.components.whatsapp-resend-summary', [
+                                'recipient' => $record->name,
+                                'cardType' => $record->cardType?->name ?? '—',
+                                'status' => $status,
+                                'lastSent' => $lastSent
+                                    ? \Illuminate\Support\Carbon::parse($lastSent)->timezone('Africa/Dar_es_Salaam')->format('d M Y, H:i').' EAT'
+                                    : '—',
+                            ]);
+                        }),
+                    Forms\Components\Select::make('resend_reason')
+                        ->label('Reason (optional)')
+                        ->options([
+                            'Recipient requested another copy' => 'Recipient requested another copy',
+                            'Invitation details updated' => 'Invitation details updated',
+                            'Recipient lost the invitation' => 'Recipient lost the invitation',
+                            'Previous delivery failed' => 'Previous delivery failed',
+                            'other' => 'Other',
+                        ])
+                        ->placeholder('Select a reason (optional)')
+                        ->native(false)
+                        ->live(),
+                    Forms\Components\Textarea::make('resend_other_reason')
                         ->label('Reason for resending')
-                        ->placeholder('E.g. The recipient requested another copy.')
-                        ->required()
+                        ->visible(fn (Forms\Get $get): bool => $get('resend_reason') === 'other')
+                        ->required(fn (Forms\Get $get): bool => $get('resend_reason') === 'other')
                         ->minLength(10)
                         ->maxLength(500)
                         ->rows(2),
-                    Forms\Components\Checkbox::make('confirm_duplicate')
-                        ->label('I understand this may send another invitation and incur a charge.')
-                        ->accepted()
-                        ->required(),
                 ])
                 ->action(function (Invitee $record, array $data): void {
                     abort_unless($this->canSendMessagesForOwner()
@@ -3678,7 +3698,11 @@ class InviteesRelationManager extends RelationManager
                     $this->processInviteeInvitation(
                         $record,
                         'whatsapp',
-                        trim((string) $data['resend_reason']),
+                        ($data['resend_reason'] ?? null) === 'other'
+                            ? trim((string) ($data['resend_other_reason'] ?? ''))
+                            : (filled($data['resend_reason'] ?? null)
+                                ? (string) $data['resend_reason']
+                                : 'Manual WhatsApp resend confirmed by administrator.'),
                     );
                 });
         }
