@@ -1149,7 +1149,9 @@
         <div><strong id="gateCheckedIn">{{ number_format($guestTotals['checked_in']) }}</strong><span>Checked in</span></div>
         <div><strong id="gateRemaining">{{ number_format($guestTotals['remaining']) }}</strong><span>Remaining</span></div>
     </div>
-        @php($attendanceRate = $guestTotals['expected'] > 0 ? min(100, $guestTotals['checked_in'] / $guestTotals['expected'] * 100) : 0)
+        @php
+            $attendanceRate = $guestTotals['expected'] > 0 ? min(100, $guestTotals['checked_in'] / $guestTotals['expected'] * 100) : 0;
+        @endphp
         <progress id="gateAttendanceProgress" class="gate-attendance-progress" max="100" value="{{ $attendanceRate }}" aria-label="Attendance percentage"></progress>
         <div class="gate-attendance-rate" id="gateAttendanceRate">{{ number_format($attendanceRate, 1) }}% attendance</div>
         <div class="gate-roster-footer"><span id="gateStatisticsStatus" class="gate-attendance-rate" role="status">Auto-refresh every 15s</span><button type="button" class="btn-light" onclick="refreshGateStatistics()">Refresh</button></div>
