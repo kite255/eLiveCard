@@ -446,10 +446,30 @@ class GateScannerSharingAccessTest extends TestCase
             'request_id' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertOk()->assertJsonPath('guest_totals.remaining', 0);
         $this->getJson($second->scannerUrl().'/scans')->assertOk()->assertJsonPath('total', 1);
+        $activity = app(\App\Services\GateOfficerActivityService::class)->forEvent($event->id)->keyBy('id');
+        $this->assertSame(1, $activity[$first->id]['cards']);
+        $this->assertSame(1, $activity[$first->id]['guests']);
+        $this->assertSame(1, $activity[$second->id]['guests']);
+        $record = CheckIn::query()->findOrFail($admission->json('check_in_id'));
+        $this->assertSame('Officer One', $record->scannerAttribution());
+        $export = new \App\Exports\EventCheckInsExport($event->id);
+        $mapped = array_combine($export->headings(), $export->map($record));
+        $this->assertSame('Officer One', $mapped['Scanned By']);
+        $this->assertSame('Main Entrance', $mapped['Entrance']);
+
         $first->update(['revoked_at' => now()]);
         $this->get($url)->assertNotFound();
         $this->postJson($url.'/confirm', ['invitee_id' => $invitee->id, 'guest_count' => 1])->assertNotFound();
         $this->get($second->scannerUrl())->assertOk();
+        $activity = app(\App\Services\GateOfficerActivityService::class)->forEvent($event->id)->keyBy('id');
+        $this->assertTrue($activity[$first->id]['revoked']);
+        $this->assertSame(1, $activity[$first->id]['guests']);
+        $record->update(['status' => CheckIn::STATUS_CANCELLED]);
+        $activity = app(\App\Services\GateOfficerActivityService::class)->forEvent($event->id)->keyBy('id');
+        $this->assertSame(0, $activity[$first->id]['guests']);
+        $this->assertSame(0, $activity[$first->id]['cards']);
+        $this->assertSame(1, $activity[$second->id]['guests']);
+
     }
 
 }
