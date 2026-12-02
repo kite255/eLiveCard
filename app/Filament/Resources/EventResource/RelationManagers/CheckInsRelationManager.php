@@ -157,6 +157,20 @@ class CheckInsRelationManager extends RelationManager
             ->emptyStateHeading('No check-ins yet')
             ->emptyStateDescription('Guest check-ins for this event will appear here after QR scanning or manual check-in.')
             ->headerActions([
+                Tables\Actions\Action::make('officer_activity')
+                    ->label('Gate Officer Activity')
+                    ->icon('heroicon-o-chart-bar')
+                    ->visible(fn (): bool => auth()->user()?->canManageEvent($this->getOwnerRecord()) ?? false)
+                    ->modalHeading('Gate Officer Activity')
+                    ->modalDescription('Active admissions only. Cancelled admissions are excluded. Cards may appear under more than one officer when guests arrive separately.')
+                    ->modalContent(function () {
+                        abort_unless(auth()->user()?->canManageEvent($this->getOwnerRecord()), 403);
+                        return view('filament.events.gate-officer-activity', [
+                            'officers' => app(\App\Services\GateOfficerActivityService::class)->forEvent((int) $this->getOwnerRecord()->getKey()),
+                        ]);
+                    })
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Close'),
                 Tables\Actions\Action::make('export_check_ins')
                     ->label('Export Check-ins')
                     ->icon('heroicon-o-arrow-down-tray')
