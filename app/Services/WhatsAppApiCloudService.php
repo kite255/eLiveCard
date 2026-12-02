@@ -435,6 +435,8 @@ class WhatsAppApiCloudService
             );
         }
 
+        \App\Support\WhatsAppStagingRecipient::ensureAllowed($recipient);
+
         // Log only the template structure, not phone numbers, image URLs, or tokens.
         if ($contributionRecipient) {
             Log::info('Contribution WhatsApp template payload structure', [
