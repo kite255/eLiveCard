@@ -410,6 +410,8 @@ class InviteesRelationManager extends RelationManager
             ->modifyQueryUsing(
                 fn (Builder $query): Builder => $query->select('invitees.*')
                     ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->expression().') AS report_whatsapp_status')
+                    ->selectRaw('CASE WHEN '.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->inFlightExpression().' THEN 1 ELSE 0 END AS whatsapp_in_flight')
+                    ->selectRaw('CASE WHEN '.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->submittedExpression().' THEN 1 ELSE 0 END AS whatsapp_ever_submitted')
                     ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->timestampExpression().') AS report_whatsapp_status_at')
                     ->with(['cardType', 'latestGeneratedCard'])
             )
@@ -1881,6 +1883,8 @@ class InviteesRelationManager extends RelationManager
                             && $record->card_status === Invitee::CARD_STATUS_ACTIVE
                             && filled($record->short_code)
                             && filled(WhatsAppPhone::normalize((string) $record->phone))
+                            && ! (bool) $record->whatsapp_in_flight
+                            && ! (bool) $record->whatsapp_ever_submitted
                             && ! $this->displayHasInvitationSubmission($record, 'whatsapp')
                             && in_array($this->displayWhatsAppStatus($record), ['not_sent'], true))
                         ->modalHeading('Send WhatsApp Invitation?')
@@ -1938,7 +1942,7 @@ class InviteesRelationManager extends RelationManager
                         ->action(fn (Invitee $record) => $this->processInviteeInvitation($record, 'sms')),
 
                     // Show Resend instead of Send after the current phone's invitation
-                    // has been submitted. Resend always requires a reason and acknowledgement.
+                    // has been submitted. Explicit confirmation authorizes an audited resend.
                     $this->resendInvitationAction('whatsapp'),
                     $this->resendInvitationAction('sms'),
 
@@ -3625,6 +3629,7 @@ class InviteesRelationManager extends RelationManager
                 ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner()
                     && $record->card_status === Invitee::CARD_STATUS_ACTIVE
                     && filled($record->phone) && filled($record->short_code)
+                    && ! (bool) $record->whatsapp_in_flight
                     && $this->displayHasInvitationSubmission($record, 'whatsapp'))
                 ->requiresConfirmation()
                 ->modalIcon('heroicon-o-paper-airplane')
