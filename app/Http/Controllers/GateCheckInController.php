@@ -245,7 +245,7 @@ class GateCheckInController extends Controller
                     searchValue: $searchValue,
                 );
 
-            if ($otherEventInvitee && $otherEventInvitee->event?->canBeCheckedInBy($request->user())) {
+            if ($otherEventInvitee && $request->user() && $otherEventInvitee->event?->canBeCheckedInBy($request->user())) {
                 return response()->json([
                     'status' => 'error',
                     'title' => 'Wrong Event',
@@ -331,6 +331,8 @@ class GateCheckInController extends Controller
                 'title' => $result['title'],
                 'message' => $result['message'],
                 'check_in_id' => $result['check_in_id'] ?? null,
+                'correction_token' => $result['success'] ? $this->correctionToken($request, $event, (int) $result['check_in_id']) : null,
+                'success_message' => ['guests_checked_in_now' => 1, 'total_checked_in' => $currentCount, 'allowed_guests' => $currentLimit],
                 'invitee' => $this->inviteePayload($invitee, $this->allowedGuests($invitee),
                     $this->confirmedGuests($invitee), $currentLimit, $currentCount, max(0, $currentLimit - $currentCount)),
             ], $result['success'] ? 200 : 409);
@@ -497,6 +499,7 @@ class GateCheckInController extends Controller
             'title' => $result['title'] ?? 'Check-in Successful',
             'message' => "{$invitee->name} has been checked in successfully.",
             'check_in_id' => $result['check_in_id'] ?? null,
+            'correction_token' => $this->correctionToken($request, $event, (int) $result['check_in_id']),
             'guest_totals' => $this->guestTotals($event),
             'success_message' => [
                 'heading' => 'Check-in Successful',
@@ -521,6 +524,40 @@ class GateCheckInController extends Controller
             ],
             'invitee' => $inviteePayload,
         ]);
+    }
+
+    private function correctionToken(Request $request, Event $event, int $recordId): string
+    {
+        return \Illuminate\Support\Facades\Crypt::encryptString(json_encode([
+            'event' => $event->id, 'record' => $recordId,
+            'session' => hash('sha256', $request->session()->token()),
+            'user' => $request->user()?->id,
+            'expires' => now()->addSeconds(30)->timestamp,
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    public function correct(Request $request, Event $event, CheckInService $service): JsonResponse
+    {
+        $this->authorizeGateAccess($event);
+        $validated = $request->validate([
+            'correction_token' => ['required', 'string', 'max:4096'],
+            'guest_count' => ['required', 'integer', 'min:0'],
+        ]);
+        try {
+            $token = json_decode(\Illuminate\Support\Facades\Crypt::decryptString($validated['correction_token']), true, 512, JSON_THROW_ON_ERROR);
+        } catch (\Throwable) {
+            abort(403);
+        }
+        abort_unless((int) ($token['event'] ?? 0) === (int) $event->id
+            && ($token['user'] ?? null) === $request->user()?->id
+            && hash_equals(hash('sha256', $request->session()->token()), (string) ($token['session'] ?? ''))
+            && (int) ($token['expires'] ?? 0) >= now()->timestamp, 403);
+        $result = $service->correctLatestAdmission((int) $event->id, (int) $token['record'], (int) $validated['guest_count'], $request->user());
+        return response()->json([
+            'status' => $result['success'] ? 'success' : 'error',
+            'message' => $result['message'],
+            'guest_totals' => $this->guestTotals($event),
+        ], $result['success'] ? 200 : 409);
     }
 
     private function responseStatusForServiceResult(array $result): string
@@ -686,7 +723,7 @@ class GateCheckInController extends Controller
                     $checkedIn += $admitted;
                     if (in_array($invitee->card_status ?? 'active', ['active', 'generated', 'sent'], true)) {
                         $allowed = $this->gateGuestLimit($invitee);
-                        $expected += $allowed;
+                        $expected += max($allowed, $admitted);
                         $remaining += max(0, $allowed - $admitted);
                     } else {
                         // Preserve already admitted guests even if their card is later blocked.
