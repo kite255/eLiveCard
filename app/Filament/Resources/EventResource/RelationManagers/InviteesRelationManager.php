@@ -3525,6 +3525,8 @@ class InviteesRelationManager extends RelationManager
         ]);
 
         try {
+            \App\Support\WhatsAppStagingRecipient::ensureAllowed($phone);
+
             $payload = $this->buildWhatsappCloudPayload(
                 invitee: $invitee,
                 phone: ltrim($phone, '+'),
