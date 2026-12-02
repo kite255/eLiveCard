@@ -171,17 +171,17 @@ class ContributionCampaignResource extends Resource
                     Forms\Components\Select::make('whatsapp_template_name')
                         ->label('WhatsApp Template')
                         ->options(ContributionCampaign::whatsappTemplateOptions())
-                        ->default('contribution_card_sw')
+                        ->default(fn () => config('whatsapp_templates.contribution.name'))
                         ->searchable()
                         ->preload()
                         ->native(false)
                         ->live()
                         ->required()
-                        ->afterStateUpdated(fn (Forms\Set $set, ?string $state) => $set('whatsapp_language_code', $state === 'contribution_plain' ? 'en' : 'sw'))
+                        ->afterStateUpdated(fn (Forms\Set $set, ?string $state) => $set('whatsapp_language_code', ContributionCampaign::whatsappTemplateLanguage($state)))
                         ->helperText('Contribution Card includes a member-name parameter; Contribution Plain uses a static message body.'),
                     Forms\Components\Select::make('whatsapp_language_code')
-                        ->options(fn (Forms\Get $get): array => $get('whatsapp_template_name') === 'contribution_plain' ? ['en' => 'English'] : ['sw' => 'Swahili'])
-                        ->default('sw')->required()->native(false)
+                        ->options(fn (Forms\Get $get): array => ContributionCampaign::whatsappTemplateLanguage($get('whatsapp_template_name')) === 'en' ? ['en' => 'English'] : ['sw' => 'Swahili'])
+                        ->default(fn () => config('whatsapp_templates.contribution.language'))->required()->native(false)
                         ->helperText('Must match the approved Meta template language.'),
                 ])->columns(2)->collapsible(),
         ]);
