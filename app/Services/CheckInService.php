@@ -21,7 +21,8 @@ class CheckInService
         ?int $expectedEventId = null,
         ?int $expectedCheckedInCount = null,
         ?string $expectedQrHash = null,
-        bool $singleOnly = false
+        bool $singleOnly = false,
+        ?string $requestKey = null
     ): array {
         if ($guestsCount < 1) {
             return [
@@ -40,7 +41,8 @@ class CheckInService
                 $expectedEventId,
                 $expectedCheckedInCount,
                 $expectedQrHash,
-                $singleOnly
+                $singleOnly,
+                $requestKey
             ): array {
                 $lockedInvitee = Invitee::query()
                     ->whereKey($invitee->id)
@@ -57,6 +59,20 @@ class CheckInService
                         'title' => 'Wrong Event',
                         'message' => 'This invitation belongs to another event.',
                     ];
+                }
+
+                if ($requestKey !== null) {
+                    $existing = CheckIn::query()->where('gate_request_key', $requestKey)->first();
+                    if ($existing) {
+                        if ((int) $existing->invitee_id !== (int) $lockedInvitee->id
+                            || (int) $existing->guests_checked_in !== $guestsCount
+                            || $existing->status !== CheckIn::STATUS_SUCCESS) {
+                            return ['success' => false, 'title' => 'Request Already Used', 'message' => 'This admission request cannot be repeated. Verify attendance before continuing.'];
+                        }
+                        return ['success' => true, 'replayed' => true, 'title' => 'Already Recorded',
+                            'message' => 'This admission was already recorded. No additional guests admitted.',
+                            'check_in_id' => $existing->id];
+                    }
                 }
 
                 $method = $this->normalizeMethod($method);
@@ -196,6 +212,10 @@ class CheckInService
                         guestsCount: $guestsCount,
                     ),
                 );
+
+                if ($requestKey !== null) {
+                    $checkIn->forceFill(['gate_request_key' => $requestKey])->save();
+                }
 
                 AuditLogService::updated(
                     subject: $lockedInvitee,
