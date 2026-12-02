@@ -317,7 +317,7 @@ class ViewEvent extends ViewRecord
             'gateOfficerName' => ['required', 'string', 'max:100'],
             'gateOfficerEntrance' => ['nullable', 'string', 'max:100'],
         ]);
-        $token = bin2hex(random_bytes(32));
+        $token = \App\Models\Event::newScannerToken();
         \App\Models\GateOfficerLink::create([
             'event_id' => $this->record->getKey(),
             'name' => trim($data['gateOfficerName']),
