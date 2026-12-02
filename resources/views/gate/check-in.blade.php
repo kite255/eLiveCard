@@ -1993,12 +1993,12 @@
         }
     }
     function showUnresolvedAdmission(retry) {
-        showResult('warning', 'Admission status uncertain', 'Retry the original request before admitting any further guests.');
+        showResult('warning', 'Connection Problem', 'Unable to confirm check-in. Please try again.');
         manualMatchesOpen = true;
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'sticky-confirm-button';
-        button.textContent = 'Retry Original Request';
+        button.textContent = 'Try Again';
         button.onclick = retry;
         document.getElementById('inviteeInfo').appendChild(button);
     }
