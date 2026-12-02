@@ -1043,6 +1043,42 @@
             .event-title { font-size:18px; }
             .event-meta { font-size:12px; }
         }
+        .gate-tab { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; flex:1; }
+        .gate-tab svg,.gate-settings-trigger svg,.gate-camera-toggle svg { width:19px; height:19px; flex:none; }
+        .gate-settings-trigger,.gate-camera-toggle { display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:7px; }
+        .gate-panel-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+        .gate-panel-heading .panel-title { margin:0; }
+        .gate-camera-toggle { color:var(--blue); background:transparent; }
+        .camera-recovery > svg { width:36px; height:36px; color:#cbd5e1; }
+        .camera-recovery span { font-size:13px; color:#cbd5e1; }
+        .camera-recovery button { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:8px 14px; }
+        .camera-recovery button svg { width:16px; height:16px; }
+        .gate-search-field { display:flex; align-items:center; position:relative; min-width:0; flex:1; }
+        .gate-search-field svg { position:absolute; left:11px; width:17px; height:17px; color:#64748b; pointer-events:none; }
+        #manualInput { width:100%; padding-left:34px; }
+        .gate-manual-panel .search-box { display:flex; flex-direction:column; gap:8px; }
+        .gate-manual-panel .search-box button { width:100%; }
+        @media(max-width:600px) {
+            :root { --topbar-height:58px; }
+            .topbar { padding:6px 12px; }
+            .brand-wrap { gap:8px; }
+            .brand-logo { width:82px; }
+            .header-strip { display:none; }
+            .brand { font-size:16px; }
+            .container { margin:10px auto; padding-left:10px; padding-right:10px; }
+            .event-card { padding:10px; border-radius:10px; margin-bottom:8px; }
+            .event-title { font-size:16px; margin-bottom:3px; }
+            .gate-tabs { margin:8px 0; gap:4px; }
+            .gate-tab { min-height:52px; padding:6px 2px; border-radius:9px; }
+            .gate-scan-layout { display:block; background:white; border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+            .gate-scan-layout > .panel { border:0; box-shadow:none; border-radius:0; padding:12px; }
+            .gate-manual-panel { border-top:1px solid var(--border) !important; }
+            .gate-manual-panel .panel-title { font-size:14px; margin-bottom:8px; }
+            .gate-camera-panel #reader { min-height:220px; }
+            .gate-camera-panel .camera-help.active { padding:6px 0; background:transparent; border:0; font-size:12px; }
+            .gate-camera-panel .camera-help p { margin:4px 0; color:var(--muted); }
+            .gate-camera-panel .scanner-status { font-size:12px; }
+        }
     </style>
 </head>
 <body>
@@ -1062,18 +1098,18 @@
             <div class="brand">Gate Check-in</div>
         </div>
 
-        <button type="button" class="gate-settings-trigger" onclick="openGateSettings()" aria-label="Scanner settings" title="Scanner settings">⚙</button>
+        <button type="button" class="gate-settings-trigger" onclick="openGateSettings()" aria-label="Scanner settings" title="Scanner settings"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="m9 3-.6 2.4-2 .9L4 5.5 2 9l1.8 1.7v2.6L2 15l2 3.5 2.4-.8 2 .9L9 21h6l.6-2.4 2-.9 2.4.8 2-3.5-1.8-1.7v-2.6L22 9l-2-3.5-2.4.8-2-.9L15 3z"/></svg></button>
     </div>
 </header>
 
 <div class="container">
     <div class="event-card">
         <h1 class="event-title">{{ $event->title ?? $event->name ?? 'Event' }}</h1>
-        @if(isset($gateOfficerLink))
-            <div class="event-meta">{{ $gateOfficerLink->name }} @if($gateOfficerLink->gate_name) · {{ $gateOfficerLink->gate_name }} @endif</div>
-        @endif
-
         <div class="event-meta">
+            @if(isset($gateOfficerLink))
+                {{ $gateOfficerLink->name }} @if($gateOfficerLink->gate_name) · {{ $gateOfficerLink->gate_name }} @endif
+                @if(!empty($event->event_date)) · @endif
+            @endif
             @if(! empty($event->event_date))
                 {{ \Illuminate\Support\Carbon::parse($event->event_date)->format('d M Y') }}
             @endif
@@ -1085,24 +1121,24 @@
     </div>
 
     <nav class="gate-tabs" aria-label="Gate scanner sections">
-        <button type="button" class="gate-tab active" data-tab="scan" onclick="switchGateTab('scan')">Scan</button>
-        <button type="button" class="gate-tab" data-tab="attendees" onclick="switchGateTab('attendees')">All Attendees</button>
-        <button type="button" class="gate-tab" data-tab="statistics" onclick="switchGateTab('statistics')">Statistics</button>
-        <button type="button" class="gate-tab" data-tab="recent" onclick="switchGateTab('recent')">{{ ($usingSharedLink ?? false) && !isset($gateOfficerLink) ? 'All Scans' : 'My Recent Scans' }}</button>
+        <button type="button" class="gate-tab active" data-tab="scan" onclick="switchGateTab('scan')"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4h4m8 0h4v4M4 16v4h4m8 0h4v-4M8 12h8M12 8v8"/></svg><span>Scan</span></button>
+        <button type="button" class="gate-tab" data-tab="attendees" onclick="switchGateTab('attendees')"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2"/></svg><span>Attendees</span></button>
+        <button type="button" class="gate-tab" data-tab="statistics" onclick="switchGateTab('statistics')"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V12h4v8m2 0V4h4v16m2 0v-11h4v11"/></svg><span>Statistics</span></button>
+        <button type="button" class="gate-tab" data-tab="recent" onclick="switchGateTab('recent')" aria-label="{{ ($usingSharedLink ?? false) && !isset($gateOfficerLink) ? 'All Scans' : 'My Recent Scans' }}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 1 2 6M3 4v8h8m1-5v5l4 2"/></svg><span>History</span></button>
     </nav>
     <section id="gateTabScan">
         <div id="gateCorrection" hidden><span id="gateRecentLabel"></span><button type="button" id="gateUndoButton" class="btn-light" onclick="openGateCorrection()">Undo / Correct</button></div>
-    <div class="grid">
-        <div class="panel">
-            <h2 class="panel-title">QR Scanner</h2>
-
-            <label class="camera-choice">Camera <select id="gateCameraChoice" aria-label="Scanner camera"><option value="auto">Automatic (rear preferred)</option><option value="rear">Rear camera</option><option value="front">Front camera</option></select></label>
+    <div class="grid gate-scan-layout">
+        <div class="panel gate-camera-panel">
+            <div class="gate-panel-heading"><h2 class="panel-title">QR Scanner</h2><button type="button" class="gate-camera-toggle" aria-label="Choose camera" title="Choose camera" aria-expanded="false" onclick="toggleGateCameraChoice(this)"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M8 6l2-3h4l2 3"/><circle cx="12" cy="13" r="3"/><path d="M15 12l2 2-2 2"/></svg></button></div>
+            <label class="camera-choice" id="gateCameraChoiceRow" hidden>Camera <select id="gateCameraChoice" aria-label="Scanner camera"><option value="auto">Automatic (rear preferred)</option><option value="rear">Rear camera</option><option value="front">Front camera</option></select></label>
             <div class="camera-preview">
                 <div id="reader"></div>
                 <div id="cameraRecovery" class="camera-recovery" hidden>
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M4 8v10h14M8 6l2-3h4l2 3h4v12M10 10a3 3 0 0 0 4 4"/></svg>
                     <strong>Camera unavailable</strong>
-                    <span>Check camera access or try a different camera.</span>
-                    <button type="button" class="btn-orange" onclick="startScanner()">Retry Camera</button>
+                    <span>Check camera access and try again.</span>
+                    <button type="button" class="btn-orange" onclick="startScanner()"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 14-2l1 6M4 12l1 6a8 8 0 0 0 14-2"/></svg> Retry Camera</button>
                 </div>
             </div>
 
@@ -1143,18 +1179,20 @@
             </div>
         </div>
 
-        <div class="panel">
-            <h2 class="panel-title">Manual Search</h2>
+        <div class="panel gate-manual-panel">
+            <h2 class="panel-title">Manual search</h2>
 
             <form id="manualSearchForm" class="search-box">
+                <div class="gate-search-field"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>
                 <input
                     type="text"
                     id="manualInput"
                     name="search"
-                    placeholder="Serial, last 6 code, phone, name, or short code..."
+                    placeholder="Name, phone or serial number"
+                    aria-label="Search by name, phone, serial number or short code"
                     autocomplete="off"
-                >
-                <button type="submit" class="btn-orange">Search</button>
+                ></div>
+                <button type="submit" class="btn-primary">Search Invitee</button>
             </form>
 
             <div id="resultBox" class="result">
@@ -1664,7 +1702,7 @@
 
         if (button) {
             button.disabled = busy;
-            button.innerText = busy ? 'Searching...' : 'Search';
+            button.innerText = busy ? 'Searching...' : 'Search Invitee';
         }
     }
 
@@ -1775,6 +1813,12 @@
             gatePreferences[key] = key === 'delay' ? Number(event.target.value) : event.target.checked;
             saveGatePreferences();
         });
+    }
+    function toggleGateCameraChoice(button) {
+        const row = document.getElementById('gateCameraChoiceRow');
+        row.hidden = !row.hidden;
+        button.setAttribute('aria-expanded', String(!row.hidden));
+        if (!row.hidden) document.getElementById('gateCameraChoice').focus();
     }
     document.getElementById('gateCameraChoice').value = gatePreferences.camera;
     document.getElementById('gateCameraChoice').addEventListener('change', async event => {
