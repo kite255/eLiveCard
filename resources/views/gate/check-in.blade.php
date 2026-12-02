@@ -13,6 +13,9 @@
     <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" type="text/javascript" defer></script>
 
     <style>
+        .gate-guest-totals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0 0; padding:12px 6px; border:1px solid var(--border); border-radius:12px; background:var(--white); text-align:center; }
+        .gate-guest-totals strong { display:block; font-size:clamp(18px,5vw,24px); font-weight:700; font-variant-numeric:tabular-nums; color:var(--dark); }
+        .gate-guest-totals span { display:block; font-size:12px; color:var(--muted); margin-top:4px; }
         .gate-tabs { display:flex; gap:8px; overflow-x:auto; margin:16px 0; }
         .gate-tab { border:1px solid #CBD5E1; border-radius:10px; background:#FFF; padding:12px 14px; cursor:pointer; white-space:nowrap; font-weight:600; color:#213B73; }
         .gate-tab.active { background:#213B73; color:#FFF; }
@@ -1023,6 +1026,11 @@
         </div>
     </div>
 
+    <div class="gate-guest-totals" aria-label="Event guest totals" aria-live="polite">
+        <div><strong id="gateExpected">{{ number_format($guestTotals['expected']) }}</strong><span>Expected</span></div>
+        <div><strong id="gateCheckedIn">{{ number_format($guestTotals['checked_in']) }}</strong><span>Checked in</span></div>
+        <div><strong id="gateRemaining">{{ number_format($guestTotals['remaining']) }}</strong><span>Remaining</span></div>
+    </div>
     <nav class="gate-tabs" aria-label="Gate scanner sections">
         <button type="button" class="gate-tab active" data-tab="scan" onclick="switchGateTab('scan')">Scan</button>
         <button type="button" class="gate-tab" data-tab="attendees" onclick="switchGateTab('attendees')">All Attendees</button>
@@ -1296,6 +1304,15 @@
         }
     }
 
+    function updateGateGuestTotals(totals) {
+        if (!totals) return;
+        for (const [id, key] of [['gateExpected', 'expected'], ['gateCheckedIn', 'checked_in'], ['gateRemaining', 'remaining']]) {
+            const value = Number(totals[key]);
+            const element = document.getElementById(id);
+            if (element && Number.isFinite(value)) element.textContent = value.toLocaleString();
+        }
+    }
+
     async function loadGateRoster(page = 1) {
         if (page < 1 || page > rosterLastPage && rosterLastPage > 0) return;
         const params = new URLSearchParams({
@@ -1309,6 +1326,7 @@
             });
             if (!response.ok) throw new Error('Could not load attendee records.');
             const data = await response.json();
+            updateGateGuestTotals(data.guest_totals);
             rosterPage = data.current_page;
             rosterLastPage = data.last_page;
             document.getElementById('rosterCount').textContent = data.total + ' attendees · Page ' + rosterPage + ' / ' + rosterLastPage;
@@ -1982,6 +2000,7 @@
 
             if (data.status === 'success') {
                 hideStickyCheckInBar();
+                updateGateGuestTotals(data.guest_totals);
                 prependRecentCheckIn(data);
                 showCheckInPopup(data);
                 return;
