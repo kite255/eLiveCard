@@ -68,8 +68,11 @@ class GateScannerSharingAccessTest extends TestCase
         $this->assertMatchesRegularExpression('~/g/[a-f0-9]{24}$~', $url);
         $this->assertNull($otherEvent->gateShareUrl());
 
-        $this->get($url)->assertOk();
-        $this->get($url.'/attendees')->assertOk()->assertJsonPath('total', 1);
+        $this->get($url)->assertOk()->assertSee('Expected')->assertSee('Checked in')->assertSee('Remaining');
+        $this->get($url.'/attendees')->assertOk()->assertJsonPath('total', 1)
+            ->assertJsonPath('guest_totals.expected', 4)
+            ->assertJsonPath('guest_totals.checked_in', 0)
+            ->assertJsonPath('guest_totals.remaining', 4);
         $this->postJson($url.'/verify', ['search' => 'Other Guest'])->assertNotFound();
         $this->postJson($url.'/verify', ['search' => 'Group Guest'])
             ->assertOk()
@@ -81,6 +84,9 @@ class GateScannerSharingAccessTest extends TestCase
         $this->postJson($url.'/confirm', ['invitee_id' => $invitee->id, 'guest_count' => 3])
             ->assertOk()
             ->assertJsonPath('invitee.remaining_guests', 1)
+            ->assertJsonPath('guest_totals.expected', 4)
+            ->assertJsonPath('guest_totals.checked_in', 3)
+            ->assertJsonPath('guest_totals.remaining', 1)
             ->assertJsonMissingPath('invitee.short_code')
             ->assertJsonMissingPath('invitee.phone');
         $this->postJson($url.'/confirm', ['invitee_id' => $invitee->id, 'guest_count' => 2])
