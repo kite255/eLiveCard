@@ -167,6 +167,16 @@ class GateScannerSharingAccessTest extends TestCase
 
         $workspace->call('disableGateShare')->assertSee('Create General Scanner Link');
         $this->assertNull($event->fresh()->gateShareUrl());
+
+        $workspace->set('gateOfficerName', 'Entrance Officer')
+            ->set('gateOfficerEntrance', 'Main Entrance')
+            ->call('createGateOfficerLink')->assertHasNoErrors()->assertSee('Entrance Officer');
+        $link = \App\Models\GateOfficerLink::query()->where('event_id', $event->id)->sole();
+        $this->assertSame('Main Entrance', $link->gate_name);
+        $this->assertSame(hash('sha256', $link->token), $link->token_hash);
+        $this->assertNotSame($link->token, $link->getRawOriginal('token'));
+        $workspace->call('revokeGateOfficerLink', $link->id)->assertSee('Revoked');
+        $this->assertNotNull($link->fresh()->revoked_at);
     }
 
     public function test_authenticated_scanner_links_require_login_and_event_assignment(): void
@@ -336,6 +346,18 @@ class GateScannerSharingAccessTest extends TestCase
         $this->getJson($second->scannerUrl().'/scans')->assertOk()->assertJsonPath('total', 0);
         $this->postJson($second->scannerUrl().'/correct', ['correction_token' => $admission->json('correction_token'),
             'guest_count' => 0])->assertForbidden();
+        // A second officer who verified the old count cannot accidentally admit
+        // another guest with that stale selection. A fresh selection is allowed.
+        $this->postJson($second->scannerUrl().'/confirm', [
+            'invitee_id' => $invitee->id, 'guest_count' => 1, 'expected_checked_in_count' => 0,
+            'request_id' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertStatus(409);
+        $this->assertSame(1, (int) $invitee->fresh()->checked_in_count);
+        $this->postJson($second->scannerUrl().'/confirm', [
+            'invitee_id' => $invitee->id, 'guest_count' => 1, 'expected_checked_in_count' => 1,
+            'request_id' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertOk()->assertJsonPath('guest_totals.remaining', 0);
+        $this->getJson($second->scannerUrl().'/scans')->assertOk()->assertJsonPath('total', 1);
         $first->update(['revoked_at' => now()]);
         $this->get($url)->assertNotFound();
         $this->postJson($url.'/confirm', ['invitee_id' => $invitee->id, 'guest_count' => 1])->assertNotFound();
