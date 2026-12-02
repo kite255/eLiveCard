@@ -306,16 +306,16 @@ class InviteeInvitationService
                         'phone_generation' => (int) $invitee->invitation_phone_generation,
                     ];
                     // A queued worker only processes pending claims.
-                    $claimStatus = $resendReason === null ? 'pending' : 'sending';
+                    $claimStatus = 'sending';
                     $now = now();
 
-                    if ($resendReason !== null && DB::table('whatsapp_template_sends as sends')
+                    if (DB::table('whatsapp_template_sends as sends')
                         ->join('message_templates as templates', 'templates.id', '=', 'sends.message_template_id')
                         ->where('sends.invitee_id', $invitee->id)
                         ->where('sends.event_id', $event->id)
                         ->where('templates.type', MessageTemplate::TYPE_INVITATION)
                         ->where('sends.phone_generation', (int) $invitee->invitation_phone_generation)
-                        ->whereIn('sends.status', ['pending', 'sending'])
+                        ->whereIn('sends.status', ['pending', 'sending', 'queued', 'processing', 'unverified'])
                         ->exists()) {
                         return $this->result('skipped', 'A WhatsApp invitation is already queued or processing.');
                     }
