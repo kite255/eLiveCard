@@ -65,7 +65,7 @@ class GateScannerSharingAccessTest extends TestCase
         $url = $event->gateShareUrl();
         $event->enableGateShare();
         $this->assertSame($url, $event->fresh()->gateShareUrl());
-        $this->assertMatchesRegularExpression('~/g/[a-f0-9]{24}$~', $url);
+        $this->assertMatchesRegularExpression('~/g/[A-Za-z0-9_-]{22}$~', $url);
         $this->assertNull($otherEvent->gateShareUrl());
 
         $this->get($url)->assertOk()->assertSee('Expected')->assertSee('Checked in')->assertSee('Remaining')->assertSee('gateAttendanceProgress');
@@ -173,10 +173,54 @@ class GateScannerSharingAccessTest extends TestCase
             ->call('createGateOfficerLink')->assertHasNoErrors()->assertSee('Entrance Officer');
         $link = \App\Models\GateOfficerLink::query()->where('event_id', $event->id)->sole();
         $this->assertSame('Main Entrance', $link->gate_name);
+        $this->assertMatchesRegularExpression('~/go/[A-Za-z0-9_-]{22}$~', $link->scannerUrl());
         $this->assertSame(hash('sha256', $link->token), $link->token_hash);
         $this->assertNotSame($link->token, $link->getRawOriginal('token'));
         $workspace->call('revokeGateOfficerLink', $link->id)->assertSee('Revoked');
         $this->assertNotNull($link->fresh()->revoked_at);
+    }
+
+    public function test_short_and_legacy_scanner_links_remain_compatible_and_revocable(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
+        $event = Event::query()->create(['user_id' => $owner->id, 'title' => 'Scanner credentials',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE]);
+        $legacy = bin2hex(random_bytes(12));
+        $event->forceFill(['gate_share_token' => $legacy])->save();
+        $legacyUrl = $event->gateShareUrl();
+        $event->enableGateShare();
+        $this->assertSame($legacyUrl, $event->gateShareUrl());
+        $this->get($legacyUrl)->assertOk();
+        $this->getJson($legacyUrl.'/statistics')->assertOk();
+        $event->disableGateShare();
+        $this->get($legacyUrl)->assertNotFound();
+        $event->enableGateShare();
+        $token = $event->gateShareToken();
+        $url = $event->gateShareUrl();
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9_-]{22}$/', $token);
+        $this->assertSame(16, strlen(base64_decode(strtr($token, '-_', '+/').'==', true)));
+        $this->assertNull($event->gate_share_token);
+        $this->assertSame(hash('sha256', $token), $event->gate_share_token_hash);
+        $this->assertNotSame($token, $event->gate_share_token_encrypted);
+        $event->enableGateShare();
+        $this->assertSame($url, $event->gateShareUrl());
+        $this->get($url)->assertOk();
+        $this->getJson($url.'/statistics')->assertOk();
+        $links = [];
+        foreach ([bin2hex(random_bytes(32)), Event::newScannerToken()] as $officerToken) {
+            $link = \App\Models\GateOfficerLink::create(['event_id' => $event->id, 'name' => 'Officer',
+                'token' => $officerToken, 'token_hash' => hash('sha256', $officerToken)]);
+            $links[] = [$link, $link->scannerUrl()];
+            $this->get($link->scannerUrl())->assertOk();
+            $this->getJson($link->scannerUrl().'/statistics')->assertOk();
+        }
+        $event->disableGateShare();
+        $this->get($url)->assertNotFound();
+        foreach ($links as [$link, $officerUrl]) {
+            $this->get($officerUrl)->assertOk();
+            $link->update(['revoked_at' => now()]);
+            $this->get($officerUrl)->assertNotFound();
+        }
     }
 
     public function test_authenticated_scanner_links_require_login_and_event_assignment(): void
