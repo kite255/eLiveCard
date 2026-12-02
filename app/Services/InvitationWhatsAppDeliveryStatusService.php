@@ -54,7 +54,7 @@ class InvitationWhatsAppDeliveryStatusService
             WHERE wt.event_id = invitees.event_id AND wt.invitee_id = invitees.id
             AND wt.phone_generation = invitees.invitation_phone_generation
             AND mt.channel = 'whatsapp' AND mt.type = 'invitation'
-            AND wt.status IN ('pending', 'queued', 'sending', 'processing'))";
+            AND wt.status IN ('pending', 'queued', 'sending', 'processing', 'unverified'))";
     }
 
     public function submittedExpression(): string
