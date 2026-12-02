@@ -241,4 +241,35 @@ class GateScannerSharingAccessTest extends TestCase
             ->assertOk()->assertJsonPath('status', 'warning');
         $this->assertSame(1, (int) $invitee->fresh()->checked_in_count);
     }
+    public function test_gate_correction_reduces_admission_and_preserves_original_record(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
+        $event = Event::query()->create(['user_id' => $owner->id, 'title' => 'Correction gate',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE]);
+        $type = CardType::query()->create(['event_id' => $event->id, 'name' => 'Family',
+            'allowed_people' => 5, 'is_active' => true]);
+        $invitee = Invitee::query()->create(['event_id' => $event->id, 'card_type_id' => $type->id,
+            'name' => 'Family Guest', 'phone' => '255700000004', 'allowed_guests' => 5,
+            'card_status' => Invitee::CARD_STATUS_ACTIVE]);
+        $event->enableGateShare();
+        $url = $event->gateShareUrl();
+        $this->withSession(['_token' => 'gate-correction-test-session']);
+        $admission = $this->postJson($url.'/confirm', [
+            'invitee_id' => $invitee->id, 'guest_count' => 5, 'expected_checked_in_count' => 0,
+        ])->assertOk();
+        $token = $admission->json('correction_token');
+        $original = $admission->json('check_in_id');
+        $this->assertNotEmpty($token);
+        $this->postJson($url.'/correct', ['correction_token' => 'invalid', 'guest_count' => 3])->assertForbidden();
+        $this->postJson($url.'/correct', ['correction_token' => $token, 'guest_count' => 3])
+            ->assertOk()->assertJsonPath('guest_totals.checked_in', 3)->assertJsonPath('guest_totals.remaining', 2);
+        $this->assertSame(3, (int) $invitee->fresh()->checked_in_count);
+        $this->assertDatabaseHas('check_ins', ['id' => $original, 'status' => CheckIn::STATUS_CANCELLED, 'guests_checked_in' => 5]);
+        $this->assertDatabaseHas('check_ins', ['invitee_id' => $invitee->id, 'status' => CheckIn::STATUS_SUCCESS, 'guests_checked_in' => 3]);
+        $this->postJson($url.'/correct', ['correction_token' => $token, 'guest_count' => 2])->assertConflict();
+        $next = $this->postJson($url.'/confirm', ['invitee_id' => $invitee->id, 'guest_count' => 1, 'expected_checked_in_count' => 3])->assertOk();
+        $this->travel(31)->seconds();
+        $this->postJson($url.'/correct', ['correction_token' => $next->json('correction_token'), 'guest_count' => 0])->assertForbidden();
+        $this->assertSame(4, (int) $invitee->fresh()->checked_in_count);
+    }
 }
