@@ -6,7 +6,7 @@ use Tests\TestCase;
 
 class TargetedWhatsAppResendActionTest extends TestCase
 {
-    public function test_resend_requires_reason_and_duplicate_acknowledgement(): void
+    public function test_resend_uses_compact_confirmation_with_optional_audited_reason(): void
     {
         $source = file_get_contents(app_path('Filament/Resources/EventResource/RelationManagers/InviteesRelationManager.php'));
         $start = strpos($source, "Action::make('force_resend_whatsapp_invitation')");
@@ -14,20 +14,22 @@ class TargetedWhatsAppResendActionTest extends TestCase
         $this->assertNotFalse($start);
         $this->assertNotFalse($end);
         $action = substr($source, $start, $end - $start);
-        $this->assertStringContainsString("Textarea::make('resend_reason')", $action);
-        $this->assertStringContainsString("Checkbox::make('confirm_duplicate')", $action);
-        $this->assertStringContainsString('->accepted()', $action);
+        $this->assertStringContainsString("Select::make('resend_reason')", $action);
+        $this->assertStringContainsString("Textarea::make('resend_other_reason')", $action);
+        $this->assertStringNotContainsString("Checkbox::make('confirm_duplicate')", $action);
+        $this->assertStringContainsString('->requiresConfirmation()', $action);
         $this->assertStringContainsString('->minLength(10)', $action);
         $this->assertStringContainsString('->maxLength(500)', $action);
-        $this->assertStringContainsString("trim((string) \$data['resend_reason'])", $action);
-        $this->assertStringContainsString('Confirm Intentional Resend', $action);
+        $this->assertStringContainsString('Manual WhatsApp resend confirmed by administrator.', $action);
+        $this->assertStringContainsString("->modalSubmitActionLabel('Resend WhatsApp')", $action);
+        $this->assertStringContainsString('filament.components.whatsapp-resend-summary', $action);
         $this->assertStringContainsString('displayWhatsAppStatus($record)', $action);
     }
 
     public function test_existing_resend_service_checks_in_flight_and_audits_reason(): void
     {
         $source = file_get_contents(app_path('Services/InviteeInvitationService.php'));
-        $this->assertStringContainsString("whereIn('sends.status', ['pending', 'sending'])", $source);
+        $this->assertStringContainsString("whereIn('sends.status', ['pending', 'sending', 'queued', 'processing', 'unverified'])", $source);
         $this->assertStringContainsString('recordResend($invitee, $channel, $resendReason)', $source);
     }
 }

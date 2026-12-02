@@ -504,21 +504,10 @@ class WhatsAppApiCloudService
                         30
                     )
                 )
+                // Invitation POSTs are not idempotent; never replay an ambiguous submission.
                 ->retry(
-                    times: (int) config(
-                        'services.whatsapp.retry_times',
-                        2
-                    ),
-                    sleepMilliseconds: (int) config(
-                        'services.whatsapp.retry_delay',
-                        500
-                    ),
-                    when: static function (
-                        Throwable $exception,
-                        $request
-                    ): bool {
-                        return true;
-                    },
+                    times: $messageType === 'invitation' ? 1 : (int) config('services.whatsapp.retry_times', 2),
+                    sleepMilliseconds: (int) config('services.whatsapp.retry_delay', 500),
                     throw: false,
                 )
                 ->post(
