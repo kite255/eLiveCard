@@ -166,22 +166,30 @@ class ContributionCampaignResource extends Resource
             ]),
 
             Forms\Components\Section::make('WhatsApp Delivery')
-                ->description('Select the approved WhatsApp template to deliver the card.')
+                ->description('The backend selects the contribution template automatically when automatic routing is enabled.')
                 ->schema([
+                    Forms\Components\Placeholder::make('automatic_contribution_template')
+                        ->label('Automatic WhatsApp Template')
+                        ->content(fn () => config('whatsapp_templates.contribution.name').' ('.config('whatsapp_templates.contribution.language').')')
+                        ->visible(fn () => \App\Services\WhatsAppPurposeRouter::enabled()),
                     Forms\Components\Select::make('whatsapp_template_name')
+                        ->visible(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
+                        ->dehydrated(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
                         ->label('WhatsApp Template')
                         ->options(ContributionCampaign::whatsappTemplateOptions())
-                        ->default('contribution_card_sw')
+                        ->default(fn () => \App\Services\WhatsAppPurposeRouter::enabled() ? config('whatsapp_templates.contribution.name') : 'contribution_card_sw')
                         ->searchable()
                         ->preload()
                         ->native(false)
                         ->live()
                         ->required()
-                        ->afterStateUpdated(fn (Forms\Set $set, ?string $state) => $set('whatsapp_language_code', $state === 'contribution_plain' ? 'en' : 'sw'))
+                        ->afterStateUpdated(fn (Forms\Set $set, ?string $state) => $set('whatsapp_language_code', ContributionCampaign::whatsappTemplateLanguage($state)))
                         ->helperText('Contribution Card includes a member-name parameter; Contribution Plain uses a static message body.'),
                     Forms\Components\Select::make('whatsapp_language_code')
-                        ->options(fn (Forms\Get $get): array => $get('whatsapp_template_name') === 'contribution_plain' ? ['en' => 'English'] : ['sw' => 'Swahili'])
-                        ->default('sw')->required()->native(false)
+                        ->visible(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
+                        ->dehydrated(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
+                        ->options(fn (Forms\Get $get): array => ContributionCampaign::whatsappTemplateLanguage($get('whatsapp_template_name')) === 'en' ? ['en' => 'English'] : ['sw' => 'Swahili'])
+                        ->default(fn () => \App\Services\WhatsAppPurposeRouter::enabled() ? config('whatsapp_templates.contribution.language') : 'sw')->required()->native(false)
                         ->helperText('Must match the approved Meta template language.'),
                 ])->columns(2)->collapsible(),
         ]);
