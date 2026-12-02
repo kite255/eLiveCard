@@ -306,4 +306,39 @@ class GateScannerSharingAccessTest extends TestCase
         ]))->assertOk();
         $this->assertSame(3, (int) $invitee->fresh()->checked_in_count);
     }
+
+    public function test_individual_gate_links_are_revocable_and_have_separate_scan_history(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
+        $event = Event::query()->create(['user_id' => $owner->id, 'title' => 'Officer gate',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE]);
+        $type = CardType::query()->create(['event_id' => $event->id, 'name' => 'Double',
+            'allowed_people' => 2, 'is_active' => true]);
+        $invitee = Invitee::query()->create(['event_id' => $event->id, 'card_type_id' => $type->id,
+            'name' => 'Officer Guest', 'phone' => '255700000006', 'allowed_guests' => 2,
+            'card_status' => Invitee::CARD_STATUS_ACTIVE]);
+        $links = collect(['Officer One', 'Officer Two'])->map(function ($name) use ($event) {
+            $token = bin2hex(random_bytes(32));
+            return \App\Models\GateOfficerLink::create(['event_id' => $event->id, 'name' => $name,
+                'gate_name' => 'Main Entrance', 'token' => $token, 'token_hash' => hash('sha256', $token)]);
+        });
+        [$first, $second] = $links->all();
+        $url = $first->scannerUrl();
+        $this->get($url)->assertOk()->assertSee('Officer One')->assertSee('Main Entrance');
+        $this->getJson($url.'/statistics')->assertOk()->assertJsonPath('guest_totals.expected', 2);
+        $this->withSession(['_token' => 'officer-link-test']);
+        $admission = $this->postJson($url.'/confirm', ['invitee_id' => $invitee->id,
+            'guest_count' => 1, 'expected_checked_in_count' => 0,
+            'request_id' => (string) \Illuminate\Support\Str::uuid()])->assertOk();
+        $this->assertDatabaseHas('check_ins', ['id' => $admission->json('check_in_id'), 'gate_officer_link_id' => $first->id]);
+        $this->getJson($url.'/scans')->assertOk()->assertJsonPath('total', 1);
+        $this->getJson($second->scannerUrl().'/scans')->assertOk()->assertJsonPath('total', 0);
+        $this->postJson($second->scannerUrl().'/correct', ['correction_token' => $admission->json('correction_token'),
+            'guest_count' => 0])->assertForbidden();
+        $first->update(['revoked_at' => now()]);
+        $this->get($url)->assertNotFound();
+        $this->postJson($url.'/confirm', ['invitee_id' => $invitee->id, 'guest_count' => 1])->assertNotFound();
+        $this->get($second->scannerUrl())->assertOk();
+    }
+
 }
