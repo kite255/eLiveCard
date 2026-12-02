@@ -357,4 +357,29 @@ class InviteeDedicatedInvitationActionsTest extends TestCase
         $this->assertSame('failed', $service->send($event, $invitee, 'whatsapp')['status']);
         Queue::assertNothingPushed();
     }
+
+    public function test_automatic_routing_ignores_legacy_event_selection_and_uses_registered_invitation(): void
+    {
+        config()->set('services.whatsapp.automatic_templates', true);
+        Queue::fake();
+        $event = $this->event();
+        $invitee = $this->invitee($event);
+        $legacy = $this->template($event, 'whatsapp');
+        $event->forceFill(['default_whatsapp_template_id' => $legacy->id])->save();
+        $configured = MessageTemplate::create([
+            'event_id' => null, 'channel' => 'whatsapp', 'type' => 'invitation',
+            'name' => 'Social Invitation', 'content' => 'Invitation',
+            'whatsapp_template_name' => 'social_invitation_sw_v1',
+            'whatsapp_language_code' => 'sw', 'status' => 'active',
+        ]);
+        $service = app(InviteeInvitationService::class);
+        $this->assertSame($configured->id, $service->template($event, 'whatsapp')->id);
+        $this->assertSame('queued', $service->send($event, $invitee, 'whatsapp')['status']);
+        $this->assertSame('skipped', $service->send($event, $invitee->fresh(), 'whatsapp')['status']);
+        Queue::assertPushed(SendInvitationWhatsAppJob::class, fn ($job) => $job->messageTemplateId === $configured->id && $job->languageCode === 'sw');
+        $this->assertSame($legacy->id, $event->fresh()->default_whatsapp_template_id);
+        $configured->update(['status' => 'inactive']);
+        $this->assertNull($service->template($event, 'whatsapp'));
+    }
+
 }
