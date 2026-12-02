@@ -1013,13 +1013,16 @@
             <div class="brand">Gate Check-in</div>
         </div>
 
-        <div class="badge">Scanner</div>
+        <div class="badge">{{ isset($gateOfficerLink) ? 'Officer Scanner' : 'Scanner' }}</div>
     </div>
 </header>
 
 <div class="container">
     <div class="event-card">
         <h1 class="event-title">{{ $event->title ?? $event->name ?? 'Event' }}</h1>
+        @if(isset($gateOfficerLink))
+            <div class="event-meta">{{ $gateOfficerLink->name }} @if($gateOfficerLink->gate_name) · {{ $gateOfficerLink->gate_name }} @endif</div>
+        @endif
 
         <div class="event-meta">
             @if(! empty($event->event_date))
@@ -1036,7 +1039,7 @@
         <button type="button" class="gate-tab active" data-tab="scan" onclick="switchGateTab('scan')">Scan</button>
         <button type="button" class="gate-tab" data-tab="attendees" onclick="switchGateTab('attendees')">All Attendees</button>
         <button type="button" class="gate-tab" data-tab="statistics" onclick="switchGateTab('statistics')">Statistics</button>
-        <button type="button" class="gate-tab" data-tab="recent" onclick="switchGateTab('recent')">{{ ($usingSharedLink ?? false) ? 'All Scans' : 'My Recent Scans' }}</button>
+        <button type="button" class="gate-tab" data-tab="recent" onclick="switchGateTab('recent')">{{ ($usingSharedLink ?? false) && !isset($gateOfficerLink) ? 'All Scans' : 'My Recent Scans' }}</button>
     </nav>
     <section id="gateTabScan">
     <div class="grid">
@@ -1159,7 +1162,7 @@
     </section>
     <section id="gateTabRecent" hidden>
     <div class="panel footer-panel">
-        <h2 class="panel-title">{{ ($usingSharedLink ?? false) ? 'All Scans' : 'My Recent Scans' }}</h2>
+        <h2 class="panel-title">{{ ($usingSharedLink ?? false) && !isset($gateOfficerLink) ? 'All Scans' : 'My Recent Scans' }}</h2>
 
         @if ($usingSharedLink ?? false)
             <form class="gate-roster-controls" onsubmit="event.preventDefault(); loadGateScans(1)">
@@ -1315,9 +1318,9 @@
     let scannerRestartTimer = null;
 
     @php
-        $scannerRoute = ($usingSharedLink ?? false) ? 'gate.share.' : 'gate.check-in.';
-        $scannerEvent = ($usingSharedLink ?? false) ? $event->gate_share_token : $event->getKey();
-        $scanHistoryUrl = ($usingSharedLink ?? false) ? route('gate.share.scans', ['event' => $scannerEvent]) : null;
+        $scannerRoute = isset($gateOfficerLink) ? 'gate.share.officer.' : (($usingSharedLink ?? false) ? 'gate.share.' : 'gate.check-in.');
+        $scannerEvent = isset($gateOfficerLink) ? $gateOfficerLink->token : (($usingSharedLink ?? false) ? $event->gate_share_token : $event->getKey());
+        $scanHistoryUrl = ($usingSharedLink ?? false) ? route($scannerRoute.'scans', ['event' => $scannerEvent]) : null;
     @endphp
     const verifyUrl = @json(route($scannerRoute.'verify', ['event' => $scannerEvent]));
     const correctionUrl = @json(route($scannerRoute.'correct', ['event' => $scannerEvent]));
@@ -2029,7 +2032,7 @@
     // Retry the exact same serialized admission payload, never a new admission.
     let unresolvedAdmission = null;
     const recoveryKey = 'elive.gate.pending.v1.' + @json($event->getKey());
-    const recoverySession = @json(hash('sha256', csrf_token().'|'.(auth()->id() ?? 'shared').'|'.$scannerRoute));
+    const recoverySession = @json(hash('sha256', csrf_token().'|'.(auth()->id() ?? 'shared').'|'.$scannerRoute.'|'.($gateOfficerLink->id ?? '')));
     let recoveryBlocked = false;
 
     function persistGateAdmission(kind, payload) {
