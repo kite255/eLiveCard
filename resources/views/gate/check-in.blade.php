@@ -1272,6 +1272,8 @@
     let html5QrCode = null;
     let selectedInviteeId = null;
     let selectedInvitee = null;
+    let manualMatchesOpen = false;
+    let selectedMethod = 'manual';
     let remainingGuests = 0;
     let scannerRunning = false;
     let scannerStarting = false;
@@ -1615,6 +1617,7 @@
 
     function clearSelection() {
         cancelScannerRestart();
+        manualMatchesOpen = false;
         selectedInviteeId = null;
         selectedInvitee = null;
         remainingGuests = 0;
@@ -1780,7 +1783,7 @@
         popup.classList.add('active');
         document.body.style.overflow = 'hidden';
         if (status === 'success') {
-            navigator.vibrate?.(100);
+            try { navigator.vibrate?.(100); } catch (_) {}
             window.clearTimeout(popupAutoCloseTimer);
             popupAutoCloseTimer = window.setTimeout(closeCheckInPopup, 1600);
         }
@@ -1870,7 +1873,7 @@
         };
     }
 
-    async function verifyValue(value, source = 'manual') {
+    async function verifyValue(value, source = 'manual', matchId = null) {
         value = normalizeSearchValue(value);
 
         if (!value) {
@@ -1914,12 +1917,32 @@
                     scanned_value: value,
                     search: value,
                     source,
+                    selected_invitee_id: matchId,
                 }),
             });
 
             const data = await readJsonResponse(response);
             const invitee = data.invitee || null;
             const status = data.status || 'error';
+            selectedMethod = source === 'scanner' ? 'qr' : 'manual';
+            if (status === 'multiple_matches') {
+                showResult('warning', data.title, data.message);
+                manualMatchesOpen = true;
+                const list = document.getElementById('inviteeInfo');
+                for (const match of data.matches || []) {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'btn-light';
+                    button.style.cssText = 'width:100%;text-align:left;margin-top:8px;white-space:normal';
+                    button.textContent = `${match.name} · ${match.card_type || 'Card'} · ${match.serial_number || ''} · ${match.checked_in_count}/${match.allowed_guests}`;
+                    button.onclick = () => verifyValue(value, 'manual', match.id);
+                    list.appendChild(button);
+                }
+                const cancel = document.createElement('button');
+                cancel.type = 'button'; cancel.className = 'btn-light'; cancel.textContent = 'Cancel';
+                cancel.onclick = resetForNextGuest; list.appendChild(cancel);
+                return;
+            }
 
             if (data.auto_checked_in === true && response.ok) {
                 hideStickyCheckInBar();
@@ -2043,6 +2066,7 @@
                     invitee_id: selectedInviteeId,
                     guest_count: guestCount,
                     expected_checked_in_count: Number(selectedInvitee?.checked_in_count ?? 0),
+                    checkin_method: selectedMethod,
                 }),
             });
 
@@ -2362,6 +2386,7 @@
                     if (
                         scanLocked ||
                         selectedInviteeId ||
+                        manualMatchesOpen ||
                         document.getElementById('checkInPopup')?.classList.contains('active') ||
                         document.getElementById('gateTabScan').hidden ||
                         verificationInProgress ||
