@@ -356,17 +356,6 @@ class InviteesRelationManager extends RelationManager
             $sms = \App\Models\SmsLog::query()->whereIn('id', $latestIds)->get()->keyBy('invitee_id');
         }
 
-        if ($ids !== [] && app(\App\Services\InviteeInvitationService::class)->template($event, 'whatsapp')?->id && Schema::hasTable('whatsapp_template_sends')) {
-            $whatsapp = DB::table('whatsapp_template_sends as tracked')
-                ->join('invitees as recipient', 'recipient.id', '=', 'tracked.invitee_id')
-                ->where('tracked.event_id', $event->getKey())
-                ->where('recipient.event_id', $event->getKey())
-                ->whereIn('tracked.invitee_id', $ids)
-                ->where('tracked.message_template_id', app(\App\Services\InviteeInvitationService::class)->template($event, 'whatsapp')?->id)
-                ->whereColumn('tracked.phone_generation', 'recipient.invitation_phone_generation')
-                ->pluck('tracked.status', 'tracked.invitee_id');
-        }
-
         return $this->inviteeDisplayData = [
             'ids' => array_fill_keys($ids, true),
             'sms' => $sms,
@@ -1891,7 +1880,7 @@ class InviteesRelationManager extends RelationManager
                         ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner()
                             && $record->card_status === Invitee::CARD_STATUS_ACTIVE
                             && filled($record->short_code)
-                            && filled(WhatsAppPhone::normalize($record->phone))
+                            && filled(WhatsAppPhone::normalize((string) $record->phone))
                             && ! $this->displayHasInvitationSubmission($record, 'whatsapp')
                             && in_array($this->displayWhatsAppStatus($record), ['not_sent'], true))
                         ->modalHeading('Send WhatsApp Invitation?')
@@ -3160,8 +3149,8 @@ class InviteesRelationManager extends RelationManager
             return 0;
         }
 
-        return $this->whatsappUnsentQuery($templateId, $ids)->pluck('phone')
-            ->filter(fn ($phone): bool => filled(WhatsAppPhone::normalize($phone)))->count();
+        return $this->whatsappUnsentQuery($templateId, $ids)->with('latestGeneratedCard')->get()
+            ->filter(fn (Invitee $invitee): bool => filled(WhatsAppPhone::normalize((string) $invitee->phone)) && $this->generatedCardFileExists($invitee))->count();
     }
 
     protected function toolbarTargetFields(): array
@@ -3348,7 +3337,7 @@ class InviteesRelationManager extends RelationManager
                 continue;
             }
 
-            if ($channel === 'whatsapp' && blank(WhatsAppPhone::normalize($invitee->phone))) {
+            if ($channel === 'whatsapp' && (blank(WhatsAppPhone::normalize($invitee->phone)) || ($recipientScope === 'not_sent' && ! $this->generatedCardFileExists($invitee)))) {
                 $skipped++;
 
                 continue;
@@ -3787,6 +3776,12 @@ class InviteesRelationManager extends RelationManager
 
         foreach ($records as $record) {
             if (! $record instanceof Invitee) {
+                $counts['skipped']++;
+                continue;
+            }
+
+            if ($channel === 'whatsapp' && ($this->whatsappActionStatus($record) !== 'not_sent'
+                || ! $this->generatedCardFileExists($record))) {
                 $counts['skipped']++;
                 continue;
             }
