@@ -72,6 +72,15 @@ class WhatsAppApiCloudService
                 language: $languageCode,
             );
 
+        if (WhatsAppPurposeRouter::enabled()) {
+            $configured = WhatsAppPurposeRouter::template('invitation');
+            if (! $configured || ($messageTemplateId && (int) $configured->id !== $messageTemplateId)) {
+                throw new RuntimeException('The configured invitation template is unavailable or the queued selection is outdated.');
+            }
+            $messageTemplate = $configured;
+            $languageCode = $configured->whatsapp_language_code;
+        }
+
         if (! $messageTemplate) {
             throw new RuntimeException(
                 "No active {$this->languageLabel($languageCode)} WhatsApp invitation template was found."
@@ -231,6 +240,11 @@ class WhatsAppApiCloudService
             language: $languageCode,
         );
 
+        if (WhatsAppPurposeRouter::enabled()) {
+            $messageTemplate = WhatsAppPurposeRouter::template('contribution');
+            $languageCode = $messageTemplate?->whatsapp_language_code ?? $languageCode;
+        }
+
         if (! $messageTemplate) {
             throw new RuntimeException(
                 "No active {$this->languageLabel($languageCode)} WhatsApp contribution-card template was found."
@@ -310,7 +324,18 @@ class WhatsAppApiCloudService
             $imageUrl = url($imageUrl);
         }
 
-        $templateName = $campaign->whatsapp_template_name ?: 'contribution_card_sw';
+        $templateName = $campaign->whatsapp_template_name ?: config('whatsapp_templates.contribution.name');
+        $languageCode = $templateName === config('whatsapp_templates.contribution.name')
+            ? config('whatsapp_templates.contribution.language')
+            : ($campaign->whatsapp_language_code ?: MessageTemplate::LANGUAGE_SWAHILI);
+        if (WhatsAppPurposeRouter::enabled()) {
+            $configured = WhatsAppPurposeRouter::template('contribution');
+            if (! $configured) {
+                throw new RuntimeException('The configured contribution template is unavailable.');
+            }
+            $templateName = $configured->whatsapp_template_name;
+            $languageCode = $configured->whatsapp_language_code;
+        }
         $components = [$this->imageHeaderComponent($imageUrl)];
 
         // contribution_plain has a static body: Meta rejects unexpected body parameters.
@@ -324,7 +349,7 @@ class WhatsAppApiCloudService
         return $this->sendTemplate(
             phone: $recipient->phone,
             templateName: $templateName,
-            languageCode: $campaign->whatsapp_language_code ?: MessageTemplate::LANGUAGE_SWAHILI,
+            languageCode: $languageCode,
             components: $components,
             messageType: MessageTemplate::TYPE_CONTRIBUTION,
             contributionRecipient: $recipient,
@@ -431,6 +456,8 @@ class WhatsAppApiCloudService
                 'A valid WhatsApp recipient phone number is required.'
             );
         }
+
+        \App\Support\WhatsAppStagingRecipient::ensureAllowed($recipient);
 
         // Log only the template structure, not phone numbers, image URLs, or tokens.
         if ($contributionRecipient) {
