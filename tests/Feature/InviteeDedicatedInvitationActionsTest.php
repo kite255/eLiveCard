@@ -382,4 +382,27 @@ class InviteeDedicatedInvitationActionsTest extends TestCase
         $this->assertNull($service->template($event, 'whatsapp'));
     }
 
+    public function test_direct_send_blocks_unverified_claim_from_previous_template(): void
+    {
+        Queue::fake();
+        $event = $this->event();
+        $invitee = $this->invitee($event);
+        $old = $this->template($event, 'whatsapp');
+        $new = $this->template($event, 'whatsapp');
+        $event->forceFill(['default_whatsapp_template_id' => $new->id])->save();
+        DB::table('whatsapp_template_sends')->insert([
+            'event_id' => $event->id, 'invitee_id' => $invitee->id,
+            'message_template_id' => $old->id,
+            'phone_generation' => (int) $invitee->invitation_phone_generation,
+            'status' => 'unverified', 'attempts' => 1,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $gateway = \Mockery::mock(WhatsAppApiCloudService::class);
+        $gateway->shouldNotReceive('sendInvitation');
+        app()->instance(WhatsAppApiCloudService::class, $gateway);
+        $service = app(InviteeInvitationService::class);
+        $this->assertSame('skipped', $service->sendImmediately($event, $invitee, 'whatsapp')['status']);
+        $this->assertSame('skipped', $service->sendImmediately($event, $invitee, 'whatsapp', 'Guest requested another copy.')['status']);
+        Queue::assertNothingPushed();
+    }
 }
