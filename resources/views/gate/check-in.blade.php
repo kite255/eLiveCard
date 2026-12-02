@@ -1079,6 +1079,13 @@
             .gate-camera-panel .camera-help p { margin:4px 0; color:var(--muted); }
             .gate-camera-panel .scanner-status { font-size:12px; }
         }
+        .gate-pref .gate-switch { position:relative; display:inline-flex; width:44px; height:26px; flex:0 0 44px; }
+        .gate-pref .gate-switch input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; z-index:1; }
+        .gate-switch-track { width:44px; height:26px; border-radius:20px; background:#cbd5e1; position:relative; pointer-events:none; }
+        .gate-switch-track::after { content:''; position:absolute; left:3px; top:3px; width:20px; height:20px; background:white; border-radius:50%; }
+        .gate-switch input:checked + .gate-switch-track { background:#213B73; }
+        .gate-switch input:checked + .gate-switch-track::after { transform:translateX(18px); }
+        .gate-switch input:focus-visible + .gate-switch-track { outline:2px solid #FD9618; outline-offset:3px; }
     </style>
 </head>
 <body>
@@ -1311,10 +1318,10 @@
 
 <dialog id="gateSettings" class="gate-dialog" aria-labelledby="gateSettingsTitle">
     <h2 id="gateSettingsTitle">Scanner Settings</h2>
-    <label class="gate-pref">Sound <input id="gateSound" type="checkbox"></label>
-    <label class="gate-pref">Vibration <input id="gateVibration" type="checkbox"></label>
-    <label class="gate-pref">Auto Scan Next <input id="gateAutoNext" type="checkbox"></label>
-    <label class="gate-pref" id="gateDelayRow">Auto scan delay <select id="gateDelay"><option value="1">1 second</option><option value="2">2 seconds</option><option value="3">3 seconds</option><option value="5">5 seconds</option></select></label>
+    <label class="gate-pref"><span>Sound</span><span class="gate-switch"><input id="gateSound" type="checkbox" role="switch" checked><span class="gate-switch-track" aria-hidden="true"></span></span></label>
+    <label class="gate-pref"><span>Vibration</span><span class="gate-switch"><input id="gateVibration" type="checkbox" role="switch" checked><span class="gate-switch-track" aria-hidden="true"></span></span></label>
+    <label class="gate-pref"><span>Auto Scan Next</span><span class="gate-switch"><input id="gateAutoNext" type="checkbox" role="switch" checked><span class="gate-switch-track" aria-hidden="true"></span></span></label>
+    <label class="gate-pref" id="gateDelayRow">Auto scan delay <select id="gateDelay"><option value="1">1 second</option><option value="2" selected>2 seconds</option><option value="3">3 seconds</option><option value="5">5 seconds</option></select></label>
     <p>Preferences are saved on this browser. Sound and vibration depend on device support.</p>
     <div class="gate-dialog-actions"><button class="btn-orange" type="button" onclick="document.getElementById('gateSettings').close()">Done</button><button class="btn-light" type="button" onclick="resetGatePreferences()">Reset to defaults</button></div>
 </dialog>
@@ -1831,6 +1838,7 @@
         await stopScanner();
         await startScanner();
     });
+    renderGatePreferences();
     let gateAudio = null;
     function unlockGateAudio() {
         try {
