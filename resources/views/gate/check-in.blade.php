@@ -994,6 +994,43 @@
             }
         }
         [hidden] { display: none !important; }
+
+        [hidden] { display: none !important; }
+        .gate-settings-trigger { background: transparent; color: white; border: 1px solid #ffffff66; border-radius: 8px; padding: 8px; font-size: 18px; cursor: pointer; }
+        .gate-dialog { border: 0; border-radius: 16px; padding: 18px; width: min(92vw, 390px); max-height: 90dvh; overflow: auto; color: #111827; background: white; box-shadow: 0 12px 48px #0004; }
+        .gate-dialog::backdrop { background: #11182799; }
+        .gate-dialog h2 { font-size: 18px; margin: 0 0 12px; }
+        .gate-dialog p { margin: 6px 0; font-size: 13px; }
+        .gate-pref { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-bottom:1px solid #e2e8f0; }
+        .gate-pref input { width:22px; height:22px; accent-color:#213B73; }
+        .gate-dialog select { padding:10px; border:1px solid #cbd5e1; border-radius:8px; background:white; color:#111827; font:inherit; min-width:0; }
+        .gate-dialog-actions { display:grid; gap:8px; margin-top:12px; }
+        .gate-dialog-actions button { min-height:44px; }
+        #gateCorrection { margin:8px 0; padding:8px 12px; border:1px solid #cbd5e1; border-radius:10px; background:white; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:13px; }
+        #gateCorrection button, #popupUndoButton { min-height:44px; }
+        .gate-quantity { display:flex; gap:5px; margin:12px 0; }
+        .gate-quantity button { flex:1; min-width:0; min-height:44px; border:1px solid #cbd5e1; border-radius:8px; background:#f1f5f9; color:#111827; font-weight:700; }
+        .gate-quantity button[aria-pressed="true"] { background:#213B73; color:white; }
+        .gate-quantity select { flex:1; }
+        .gate-correct-preview { background:#f8fafc; border-radius:8px; padding:10px; }
+        .gate-correct-preview p { display:flex; justify-content:space-between; gap:8px; }
+        .popup-overlay.gate-success .popup-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+        .popup-overlay.gate-success .popup-info { padding:8px; border-radius:10px; text-align:center; }
+        .popup-overlay.gate-success .popup-info span { font-size:11px; }
+        .popup-overlay.gate-success .popup-info strong { font-size:17px; }
+        .popup-overlay.gate-success .popup-header { padding:14px 12px; }
+        .popup-overlay.gate-success .popup-icon { width:40px; height:40px; font-size:24px; margin-bottom:5px; }
+        .popup-overlay.gate-success .popup-title { font-size:21px; }
+        .popup-overlay.gate-success .popup-name-box { padding:8px; margin-bottom:8px; }
+        .popup-overlay.gate-success .popup-actions { position:static; padding:4px 0 8px; margin-top:8px; gap:6px; }
+        .popup-overlay.gate-success .popup-actions button { min-height:44px; border-radius:10px; }
+        .popup-overlay.gate-success .popup-time { margin-top:8px; }
+        @media(max-width:600px) {
+            .gate-dialog { margin:auto auto 0; width:100%; max-width:100%; border-radius:16px 16px 0 0; padding-bottom:calc(18px + env(safe-area-inset-bottom)); }
+            .popup-overlay.gate-success { align-items:center; padding:12px; }
+            .popup-overlay.gate-success .popup-card { height:auto; max-height:calc(100dvh - 24px); border-radius:16px; }
+            .popup-overlay.gate-success .popup-body { padding:12px; }
+        }
     </style>
 </head>
 <body>
@@ -1013,7 +1050,7 @@
             <div class="brand">Gate Check-in</div>
         </div>
 
-        <div class="badge">{{ isset($gateOfficerLink) ? 'Officer Scanner' : 'Scanner' }}</div>
+        <button type="button" class="gate-settings-trigger" onclick="openGateSettings()" aria-label="Scanner settings" title="Scanner settings">⚙</button>
     </div>
 </header>
 
@@ -1042,6 +1079,7 @@
         <button type="button" class="gate-tab" data-tab="recent" onclick="switchGateTab('recent')">{{ ($usingSharedLink ?? false) && !isset($gateOfficerLink) ? 'All Scans' : 'My Recent Scans' }}</button>
     </nav>
     <section id="gateTabScan">
+        <div id="gateCorrection" hidden><span id="gateRecentLabel"></span><button type="button" id="gateUndoButton" class="btn-light" onclick="openGateCorrection()">Undo / Correct</button></div>
     <div class="grid">
         <div class="panel">
             <h2 class="panel-title">QR Scanner</h2>
@@ -1218,18 +1256,29 @@
     </div>
 </div>
 
-{{-- Recent admission correction remains available while scanning. --}}
-<div id="gateCorrection" hidden role="status" style="position:fixed;top:12px;left:50%;transform:translateX(-50%);width:min(92%,440px);z-index:10000;background:#fff;color:#111827;border:1px solid #cbd5e1;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0002">
+<dialog id="gateSettings" class="gate-dialog" aria-labelledby="gateSettingsTitle">
+    <h2 id="gateSettingsTitle">Scanner Settings</h2>
+    <label class="gate-pref">Sound <input id="gateSound" type="checkbox"></label>
+    <label class="gate-pref">Vibration <input id="gateVibration" type="checkbox"></label>
+    <label class="gate-pref">Auto Scan Next <input id="gateAutoNext" type="checkbox"></label>
+    <label class="gate-pref" id="gateDelayRow">Auto scan delay <select id="gateDelay"><option value="1">1 second</option><option value="2">2 seconds</option><option value="3">3 seconds</option><option value="5">5 seconds</option></select></label>
+    <p>Preferences are saved on this browser. Sound and vibration depend on device support.</p>
+    <div class="gate-dialog-actions"><button class="btn-orange" type="button" onclick="document.getElementById('gateSettings').close()">Done</button><button class="btn-light" type="button" onclick="resetGatePreferences()">Reset to defaults</button></div>
+</dialog>
+<dialog id="gateCorrectionDialog" class="gate-dialog" aria-labelledby="gateCorrectionTitle">
+    <h2 id="gateCorrectionTitle">Correct Check-in</h2>
     <strong id="gateCorrectionSummary"></strong>
-    <button type="button" id="gateUndoButton" class="btn-light" onclick="openGateCorrection()">Undo / Correct</button>
-    <div id="gateCorrectionOptions" hidden>
-        <label for="gateCorrectedCount">Actual guests admitted</label>
-        <select id="gateCorrectedCount"></select>
-        <button type="button" id="gateApplyCorrection" class="btn-orange" onclick="applyGateCorrection()">Apply correction</button>
-        <button type="button" class="btn-light" onclick="closeGateCorrection()">Cancel</button>
+    <p id="gateCorrectionPrevious"></p>
+    <div id="gateCorrectionOptions">
+        <label for="gateCorrectedCount">Actual guests admitted in the last scan</label>
+        <div class="gate-quantity" id="gateQuantityButtons"></div>
+        <div class="gate-quantity" id="gateQuantitySelect"><button type="button" aria-label="Decrease quantity" onclick="stepGateQuantity(-1)">−</button><select id="gateCorrectedCount"></select><button type="button" aria-label="Increase quantity" onclick="stepGateQuantity(1)">+</button></div>
+        <div class="gate-correct-preview"><p>New total admitted <strong id="gateCorrectTotal"></strong></p><p>Remaining guests <strong id="gateCorrectRemaining"></strong></p></div>
+        <p id="gateReverseWarning" hidden>Reverses all guests from the last admission.</p>
+        <div class="gate-dialog-actions"><button type="button" id="gateApplyCorrection" class="btn-orange" onclick="applyGateCorrection()">Apply correction</button><button type="button" class="btn-light" onclick="closeGateCorrection()">Cancel</button></div>
     </div>
     <p id="gateCorrectionStatus" aria-live="polite"></p>
-</div>
+</dialog>
 
 {{-- Check-in Success Popup --}}
 <div id="checkInPopup" class="popup-overlay" role="dialog" aria-modal="true" aria-labelledby="popupTitle">
@@ -1294,6 +1343,7 @@
                 <button type="button" class="btn-orange" onclick="closeCheckInPopup()">
                     Scan Next Card
                 </button>
+                <button type="button" id="popupUndoButton" class="btn-light" hidden onclick="openGateCorrection()">Undo / Correct</button>
             </div>
         </div>
     </div>
@@ -1676,6 +1726,38 @@
         return keys.includes(key) || (key === 'allowed_guests' && keys.includes('guest_count'));
     }
 
+    const defaultGatePreferences = {sound:true, vibration:true, autoNext:true, delay:2};
+    let gatePreferences = {...defaultGatePreferences};
+    try {
+        const saved = JSON.parse(localStorage.getItem('elive.gate.preferences.v1') || '{}');
+        for (const key of ['sound','vibration','autoNext']) if (typeof saved?.[key] === 'boolean') gatePreferences[key] = saved[key];
+        if ([1,2,3,5].includes(saved?.delay)) gatePreferences.delay = saved.delay;
+    } catch (_) {}
+    const gatePreferenceInputs = {sound:'gateSound', vibration:'gateVibration', autoNext:'gateAutoNext', delay:'gateDelay'};
+    function renderGatePreferences() {
+        for (const [key,id] of Object.entries(gatePreferenceInputs)) {
+            const input = document.getElementById(id);
+            if (key === 'delay') input.value = String(gatePreferences.delay);
+            else input.checked = gatePreferences[key];
+        }
+        document.getElementById('gateDelayRow').hidden = !gatePreferences.autoNext;
+    }
+    function saveGatePreferences() {
+        try { localStorage.setItem('elive.gate.preferences.v1', JSON.stringify(gatePreferences)); } catch (_) {}
+        renderGatePreferences();
+    }
+    function resetGatePreferences() { gatePreferences = {...defaultGatePreferences}; saveGatePreferences(); }
+    function openGateSettings() {
+        if (checkInInProgress || verificationInProgress || correctionOpen || correctionBusy || unresolvedAdmission) return;
+        renderGatePreferences();
+        document.getElementById('gateSettings').showModal();
+    }
+    for (const [key,id] of Object.entries(gatePreferenceInputs)) {
+        document.getElementById(id).addEventListener('change', event => {
+            gatePreferences[key] = key === 'delay' ? Number(event.target.value) : event.target.checked;
+            saveGatePreferences();
+        });
+    }
     let gateAudio = null;
     function unlockGateAudio() {
         try {
@@ -1688,8 +1770,8 @@
     document.addEventListener('pointerdown', unlockGateAudio, {passive:true});
     document.addEventListener('keydown', unlockGateAudio);
     function gateFeedback(type) {
-        try { navigator.vibrate?.(type === 'success' ? 100 : [100,80,100]); } catch (_) {}
-        if (!gateAudio || gateAudio.state !== 'running') return;
+        try { if (gatePreferences.vibration) navigator.vibrate?.(type === 'success' ? 100 : [100,80,100]); } catch (_) {}
+        if (!gatePreferences.sound || !gateAudio || gateAudio.state !== 'running') return;
         try {
             const tones = type === 'success' ? [880,1175] : type === 'warning' ? [440,440] : [330,220];
             tones.forEach((frequency, index) => {
@@ -1760,49 +1842,84 @@
     let correctionOpen = false;
     let correctionBusy = false;
 
-    function rememberGateCorrection(response) {
-        const count = Number(response.success_message?.guests_checked_in_now || 0);
-        if (!response.correction_token || count < 1) return;
-        recentCorrection = {token: response.correction_token, count, expires: Date.now() + 30000};
-        document.getElementById('gateCorrectionSummary').textContent = (response.invitee?.name || 'Invitee') + ' · ' + count + ' admitted';
-        document.getElementById('gateCorrectionStatus').textContent = '';
-        document.getElementById('gateCorrectionOptions').hidden = true;
-        document.getElementById('gateUndoButton').hidden = false;
-        document.getElementById('gateCorrection').hidden = false;
+    function clearGateCorrection() {
+        recentCorrection = null;
         clearTimeout(correctionTimer);
-        correctionTimer = setTimeout(() => {
-            recentCorrection = null;
-            correctionOpen = false;
-            document.getElementById('gateCorrection').hidden = true;
-        }, 30000);
+        document.getElementById('gateCorrection').hidden = true;
+        document.getElementById('popupUndoButton').hidden = true;
+        if (!correctionBusy) closeGateCorrection();
     }
 
+    function rememberGateCorrection(response) {
+        clearGateCorrection();
+        const details = response.success_message || {};
+        const count = Number(details.guests_checked_in_now || 0);
+        if (!response.correction_token || count < 1) return;
+        const total = Number(details.total_checked_in ?? response.invitee?.checked_in_count ?? count);
+        const allowed = Number(details.allowed_guests ?? response.invitee?.gate_limit ?? response.invitee?.allowed_guests ?? total);
+        const name = details.invitee_name || response.invitee?.name || 'Invitee';
+        recentCorrection = {token:response.correction_token,count,previous:Math.max(0,total-count),allowed,name,expires:Date.now()+30000};
+        document.getElementById('gateRecentLabel').textContent = name + ' · ' + count + ' admitted';
+        document.getElementById('gateCorrection').hidden = false;
+        document.getElementById('popupUndoButton').hidden = false;
+        correctionTimer = setTimeout(clearGateCorrection, 30000);
+    }
+    function renderGateQuantity() {
+        if (!recentCorrection) return;
+        const n = Number(document.getElementById('gateCorrectedCount').value);
+        for (const button of document.querySelectorAll('#gateQuantityButtons button')) button.setAttribute('aria-pressed', String(Number(button.dataset.count) === n));
+        document.getElementById('gateCorrectTotal').textContent = (recentCorrection.previous+n) + ' of ' + recentCorrection.allowed;
+        document.getElementById('gateCorrectRemaining').textContent = Math.max(0,recentCorrection.allowed-recentCorrection.previous-n);
+        document.getElementById('gateReverseWarning').hidden = n !== 0;
+        document.getElementById('gateApplyCorrection').disabled = correctionBusy || n === recentCorrection.count;
+    }
+    function stepGateQuantity(delta) {
+        if (!recentCorrection || correctionBusy) return;
+        const select = document.getElementById('gateCorrectedCount');
+        select.value = String(Math.min(recentCorrection.count,Math.max(0,Number(select.value)+delta)));
+        renderGateQuantity();
+    }
+    document.getElementById('gateCorrectedCount').addEventListener('change', renderGateQuantity);
     function openGateCorrection() {
-        if (!recentCorrection || checkInInProgress || verificationInProgress || selectedInviteeId && !document.getElementById('checkInPopup').classList.contains('active')) return;
-        if (document.getElementById('checkInPopup').classList.contains('active')) closeCheckInPopup();
+        if (!recentCorrection || Date.now() >= recentCorrection.expires || checkInInProgress || verificationInProgress || correctionBusy || unresolvedAdmission || selectedInviteeId && !document.getElementById('checkInPopup').classList.contains('active')) return;
+        window.clearTimeout(popupAutoCloseTimer);
         correctionOpen = true;
         const select = document.getElementById('gateCorrectedCount');
-        select.replaceChildren();
-        for (let n = 0; n < recentCorrection.count; n++) {
-            const option = document.createElement('option');
-            option.value = String(n);
-            option.textContent = n === 0 ? '0 — Reverse admission' : n + ' guest(s)';
-            select.appendChild(option);
+        const buttons = document.getElementById('gateQuantityButtons');
+        select.replaceChildren(); buttons.replaceChildren();
+        for (let n=0;n<=recentCorrection.count;n++) {
+            const option = document.createElement('option'); option.value=String(n); option.textContent=n+' guest(s)'; select.appendChild(option);
+            if (recentCorrection.count<=5) {
+                const button=document.createElement('button'); button.type='button'; button.dataset.count=String(n); button.textContent=String(n);
+                button.onclick=()=>{if(!correctionBusy){select.value=String(n);renderGateQuantity();}}; buttons.appendChild(button);
+            }
         }
-        select.value = String(recentCorrection.count - 1);
-        document.getElementById('gateCorrectionOptions').hidden = false;
-        document.getElementById('gateUndoButton').hidden = true;
+        select.value=String(recentCorrection.count);
+        buttons.hidden=recentCorrection.count>5;
+        document.getElementById('gateQuantitySelect').hidden=recentCorrection.count<=5;
+        document.getElementById('gateCorrectionSummary').textContent=recentCorrection.name;
+        document.getElementById('gateCorrectionPrevious').textContent='Previously admitted: '+recentCorrection.previous+' · Last admission: '+recentCorrection.count;
+        document.getElementById('gateCorrectionStatus').textContent='';
+        document.getElementById('gateCorrectionOptions').hidden=false;
+        renderGateQuantity();
+        document.getElementById('gateCorrectionDialog').showModal();
     }
-
     function closeGateCorrection() {
         if (correctionBusy) return;
-        correctionOpen = false;
-        document.getElementById('gateCorrectionOptions').hidden = true;
-        document.getElementById('gateUndoButton').hidden = false;
+        correctionOpen=false;
+        const dialog=document.getElementById('gateCorrectionDialog');
+        if(dialog.open) dialog.close();
+        if (gatePreferences.autoNext && document.getElementById('checkInPopup').classList.contains('active')) {
+            clearTimeout(popupAutoCloseTimer);
+            popupAutoCloseTimer=setTimeout(closeCheckInPopup,gatePreferences.delay*1000);
+        }
     }
+    document.getElementById('gateCorrectionDialog').addEventListener('cancel',event=>{event.preventDefault();closeGateCorrection();});
 
     async function applyGateCorrection() {
         if (!recentCorrection || correctionBusy || Date.now() >= recentCorrection.expires) return;
+        const quantity = Number(document.getElementById('gateCorrectedCount').value);
+        if (!Number.isInteger(quantity) || quantity < 0 || quantity >= recentCorrection.count) return;
         correctionBusy = true;
         const button = document.getElementById('gateApplyCorrection');
         const status = document.getElementById('gateCorrectionStatus');
@@ -1811,24 +1928,23 @@
             const response = await fetch(correctionUrl, {
                 method: 'POST', credentials: 'same-origin',
                 headers: {'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':csrfToken},
-                body: JSON.stringify({correction_token: recentCorrection.token, guest_count: Number(document.getElementById('gateCorrectedCount').value)})
+                body: JSON.stringify({correction_token: recentCorrection.token, guest_count: quantity})
             });
             const data = await readJsonResponse(response);
             if (!response.ok || data.status !== 'success') throw new Error(data.message || 'Correction unavailable.');
             updateGateGuestTotals(data.guest_totals);
-            recentCorrection = null;
-            clearTimeout(correctionTimer);
-            document.getElementById('gateCorrectionOptions').hidden = true;
-            document.getElementById('gateUndoButton').hidden = true;
-            status.textContent = 'Check-in corrected.';
-            correctionTimer = setTimeout(() => document.getElementById('gateCorrection').hidden = true, 1800);
-            correctionOpen = false;
+            clearGateCorrection();
+            correctionBusy = false;
+            closeGateCorrection();
+            closeCheckInPopup();
             lastScannedAt = Date.now();
+            showResult('success', 'Check-in corrected', data.message || 'Admission corrected.');
         } catch (error) {
             status.textContent = error.message || 'Verify the admission before retrying.';
         } finally {
             correctionBusy = false;
-            button.disabled = false;
+            if (!recentCorrection) closeGateCorrection();
+            else renderGateQuantity();
         }
     }
 
@@ -1846,6 +1962,9 @@
         const status = response.status || 'success';
 
         header.className = 'popup-header';
+        popup.classList.toggle('gate-success', status === 'success');
+        document.getElementById('popupUndoButton').hidden = true;
+        clearTimeout(popupAutoCloseTimer);
 
         if (status === 'warning') {
             header.classList.add('warning');
@@ -1940,7 +2059,7 @@
         if (status === 'success') {
             rememberGateCorrection(response);
             window.clearTimeout(popupAutoCloseTimer);
-            popupAutoCloseTimer = window.setTimeout(closeCheckInPopup, 1600);
+            if (gatePreferences.autoNext) popupAutoCloseTimer = window.setTimeout(closeCheckInPopup, gatePreferences.delay * 1000);
         }
     }
 
@@ -2125,7 +2244,7 @@
             return;
         }
 
-        if (verificationInProgress || checkInInProgress || correctionOpen || correctionBusy) {
+        if (verificationInProgress || checkInInProgress || correctionOpen || correctionBusy || document.getElementById('gateSettings').open) {
             return;
         }
 
@@ -2614,7 +2733,7 @@
                         selectedInviteeId ||
                         manualMatchesOpen ||
                         unresolvedAdmission ||
-                        correctionOpen || correctionBusy ||
+                        correctionOpen || correctionBusy || document.getElementById('gateSettings').open ||
                         document.getElementById('checkInPopup')?.classList.contains('active') ||
                         document.getElementById('gateTabScan').hidden ||
                         verificationInProgress ||
