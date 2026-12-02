@@ -71,7 +71,7 @@ class SendInvitationWhatsAppJob implements ShouldBeUnique, ShouldQueue
             : null;
 
         // Keep legacy protection for invitation jobs dispatched outside the bulk toolbar.
-        if (! $tracking) {
+        if (! $tracking || \App\Services\WhatsAppPurposeRouter::enabled()) {
             $alreadySent = $invitee->messageLogs()
                 ->where('event_id', $invitee->event_id)
                 ->where('channel', 'whatsapp')
@@ -80,6 +80,10 @@ class SendInvitationWhatsAppJob implements ShouldBeUnique, ShouldQueue
                 ->exists();
 
             if ($alreadySent) {
+                if ($tracking && $tracking->status === 'pending') {
+                    DB::table('whatsapp_template_sends')->where('id', $tracking->id)
+                        ->where('status', 'pending')->update(['status' => 'submitted', 'last_error' => null, 'updated_at' => now()]);
+                }
                 return;
             }
         }
