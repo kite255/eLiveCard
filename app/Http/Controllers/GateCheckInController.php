@@ -53,14 +53,14 @@ class GateCheckInController extends Controller
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        $query = Invitee::query()->with('cardType')->where('event_id', $event->id);
+        $query = Invitee::query()->with('cardType')->where('invitees.event_id', $event->id);
         $search = trim($validated['search'] ?? '');
         if ($search !== '') {
             $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
             $query->where(function ($q) use ($pattern): void {
-                $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])
-                    ->orWhereRaw("LOWER(phone) LIKE ? ESCAPE '!'", [$pattern])
-                    ->orWhereRaw("LOWER(serial_number) LIKE ? ESCAPE '!'", [$pattern]);
+                $q->whereRaw("LOWER(invitees.name) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(invitees.phone) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(invitees.serial_number) LIKE ? ESCAPE '!'", [$pattern]);
             });
         }
 
@@ -70,22 +70,14 @@ class GateCheckInController extends Controller
                 $q->whereNull('checked_in_count')->orWhere('checked_in_count', 0);
             });
         } elseif (in_array($status, ['partial', 'checked_in'], true)) {
-            // Evaluate the same effective allowance as the admission service.
-            // Do not filter a paginated result after pagination.
-            $matchingIds = [];
-            (clone $query)->where('checked_in_count', '>', 0)
-                ->chunkById(500, function ($invitees) use ($status, &$matchingIds): void {
-                    foreach ($invitees as $invitee) {
-                        $complete = (int) $invitee->checked_in_count >= $this->gateGuestLimit($invitee);
-                        if ($complete === ($status === 'checked_in')) {
-                            $matchingIds[] = (int) $invitee->id;
-                        }
-                    }
-                });
-            $query->whereIntegerInRaw('id', $matchingIds);
+            $allowed = 'CASE WHEN invitees.allowed_guests > 0 THEN invitees.allowed_guests WHEN card_types.allowed_people > 0 THEN card_types.allowed_people ELSE 1 END';
+            $operator = $status === 'checked_in' ? '>=' : '<';
+            $query->leftJoin('card_types', 'card_types.id', '=', 'invitees.card_type_id')
+                ->select('invitees.*')->where('invitees.checked_in_count', '>', 0)
+                ->whereRaw("invitees.checked_in_count $operator ($allowed)");
         }
 
-        $page = $query->orderBy('name')->orderBy('id')->paginate(25);
+        $page = $query->orderBy('invitees.name')->orderBy('invitees.id')->paginate(25);
         $items = $page->getCollection()->map(function (Invitee $invitee): array {
             $allowed = $this->allowedGuests($invitee);
             $checked = max(0, (int) $invitee->checked_in_count);
@@ -777,30 +769,28 @@ class GateCheckInController extends Controller
         return 1;
     }
 
+    public function statistics(Event $event): JsonResponse
+    {
+        $this->authorizeGateAccess($event);
+        return response()->json(['guest_totals' => $this->guestTotals($event)])
+            ->header('Cache-Control', 'no-store');
+    }
+
     /** Event-wide guest counts, independent of roster filters and pagination. */
     private function guestTotals(Event $event): array
     {
-        $expected = 0;
-        $checkedIn = 0;
-        $remaining = 0;
-
-        Invitee::query()->where('event_id', $event->id)->with('cardType')
-            ->chunkById(500, function ($invitees) use (&$expected, &$checkedIn, &$remaining): void {
-                foreach ($invitees as $invitee) {
-                    $admitted = max(0, (int) $invitee->checked_in_count);
-                    $checkedIn += $admitted;
-                    if (in_array($invitee->card_status ?? 'active', ['active', 'generated', 'sent'], true)) {
-                        $allowed = $this->gateGuestLimit($invitee);
-                        $expected += max($allowed, $admitted);
-                        $remaining += max(0, $allowed - $admitted);
-                    } else {
-                        // Preserve already admitted guests even if their card is later blocked.
-                        $expected += $admitted;
-                    }
-                }
-            });
-
-        return ['expected' => $expected, 'checked_in' => $checkedIn, 'remaining' => $remaining];
+        // Use the same allowance precedence as Invitee and CheckInService.
+        // Card types use allowed_people in the current database schema.
+        $allowed = 'CASE WHEN invitees.allowed_guests > 0 THEN invitees.allowed_guests WHEN card_types.allowed_people > 0 THEN card_types.allowed_people ELSE 1 END';
+        $admitted = 'CASE WHEN invitees.checked_in_count > 0 THEN invitees.checked_in_count ELSE 0 END';
+        $remaining = "CASE WHEN COALESCE(invitees.card_status, 'active') IN ('active', 'generated', 'sent') AND ($allowed) > ($admitted) THEN ($allowed) - ($admitted) ELSE 0 END";
+        $totals = Invitee::query()->where('invitees.event_id', $event->id)
+            ->leftJoin('card_types', 'card_types.id', '=', 'invitees.card_type_id')
+            ->selectRaw("COALESCE(SUM($admitted), 0) AS admitted_total, COALESCE(SUM($remaining), 0) AS remaining_total")
+            ->toBase()->first();
+        $checkedIn = (int) $totals->admitted_total;
+        $remainingCount = (int) $totals->remaining_total;
+        return ['expected' => $checkedIn + $remainingCount, 'checked_in' => $checkedIn, 'remaining' => $remainingCount];
     }
 
     private function confirmedGuests(Invitee $invitee): int
