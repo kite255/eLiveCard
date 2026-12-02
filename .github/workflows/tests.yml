@@ -27,10 +27,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y gosu
-          script="$PWD/docker/elive-prepare-storage"
-          chmod +x "$script"
           sandbox="$(mktemp -d)"
           chmod 755 "$sandbox"
+          script="$sandbox/elive-prepare-storage"
+          install -m 755 docker/elive-prepare-storage "$script"
           cd "$sandbox"
           mkdir -p storage/app/public/contribution-campaigns/contribution-cards
           touch storage/app/public/keep-existing-card
