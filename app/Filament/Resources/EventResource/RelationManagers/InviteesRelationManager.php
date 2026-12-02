@@ -2189,13 +2189,12 @@ class InviteesRelationManager extends RelationManager
                         ->form([
                             Forms\Components\Hidden::make('expected_count'),
                             Forms\Components\Hidden::make('expected_latest_id'),
-                            Forms\Components\Textarea::make('reason')->label('Reason')->required()->maxLength(500)->rows(2),
                         ])
                         ->action(function (Invitee $record, array $data): void {
                             abort_unless($this->canManageInviteesForOwner(), 403);
                             $result = app(\App\Services\CheckInService::class)->uncheckInvitee(
                                 (int) $this->getOwnerRecord()->getKey(), (int) $record->id, auth()->user(),
-                                (int) ($data['expected_count'] ?? 0), (int) ($data['expected_latest_id'] ?? 0), (string) ($data['reason'] ?? ''),
+                                (int) ($data['expected_count'] ?? 0), (int) ($data['expected_latest_id'] ?? 0), 'Administrative reversal',
                             );
                             $this->brandedNotification()
                                 ->title($result['success'] ? 'Invitee unchecked' : 'Unable to uncheck invitee')
