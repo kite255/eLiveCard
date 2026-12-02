@@ -3682,6 +3682,8 @@ class InviteesRelationManager extends RelationManager
                 'event_invitation_en',
                 'event_invitation_sw',
                 'contribution_card_sw',
+                config('whatsapp_templates.invitation.name'),
+                config('whatsapp_templates.contribution.name'),
             ], true)) {
                 $headerImageUrl = $this->whatsappHeaderImageUrl($invitee);
 
@@ -3704,7 +3706,7 @@ class InviteesRelationManager extends RelationManager
                 ];
             }
 
-            if ($providerTemplateName === 'contribution_card_sw' || $templateType === 'contribution') {
+            if (in_array($providerTemplateName, ['contribution_card_sw', config('whatsapp_templates.contribution.name')], true) || $templateType === 'contribution') {
                 $components[] = [
                     'type' => 'body',
                     'parameters' => [
