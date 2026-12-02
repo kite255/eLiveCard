@@ -80,8 +80,12 @@ class WhatsAppInvitationAuditTest extends TestCase
         $source = file_get_contents(app_path(
             'Filament/Resources/EventResource/RelationManagers/InviteesRelationManager.php'
         ));
-        $this->assertStringContainsString("->modalSubmitActionLabel('Confirm & Send')", $source);
-        $this->assertStringContainsString(".' unsent invitees?'", $source);
+        $this->assertStringContainsString("->modalSubmitActionLabel('Send Unsent Invitations')", $source);
+        $this->assertStringContainsString("view('filament.components.whatsapp-bulk-summary'", $source);
+        $this->assertStringContainsString('->requiresConfirmation()', $source);
+        $summary = file_get_contents(resource_path('views/filament/components/whatsapp-bulk-summary.blade.php'));
+        $this->assertStringContainsString('Eligible to send', $summary);
+        $this->assertStringContainsString('Previously submitted invitations will not be resent.', $summary);
         $this->assertStringContainsString('protected function whatsappUnsentCount(', $source);
         $this->assertStringContainsString('protected function whatsappUnsentQuery(', $source);
         $this->assertStringNotContainsString("Placeholder::make('whatsapp_send_review')", $source);

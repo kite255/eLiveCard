@@ -13,6 +13,14 @@
     <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" type="text/javascript" defer></script>
 
     <style>
+        .gate-guest-totals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0 0; padding:12px 6px; border:1px solid var(--border); border-radius:12px; background:var(--white); text-align:center; }
+        .gate-guest-totals strong { display:block; font-size:clamp(18px,5vw,24px); font-weight:700; font-variant-numeric:tabular-nums; color:var(--dark); }
+        .gate-guest-totals span { display:block; font-size:12px; color:var(--muted); margin-top:4px; }
+        #gateExpected { color:var(--blue); }
+        #gateCheckedIn { color:#15803D; }
+        #gateRemaining { color:#92400E; }
+        .gate-attendance-progress { width:100%; height:8px; margin-top:14px; accent-color:var(--blue); display:block; }
+        .gate-attendance-rate { font-size:12px; color:var(--muted); margin-top:6px; }
         .gate-tabs { display:flex; gap:8px; overflow-x:auto; margin:16px 0; }
         .gate-tab { border:1px solid #CBD5E1; border-radius:10px; background:#FFF; padding:12px 14px; cursor:pointer; white-space:nowrap; font-weight:600; color:#213B73; }
         .gate-tab.active { background:#213B73; color:#FFF; }
@@ -985,6 +993,7 @@
                 font-size: 16px;
             }
         }
+        [hidden] { display: none !important; }
     </style>
 </head>
 <body>
@@ -1004,13 +1013,16 @@
             <div class="brand">Gate Check-in</div>
         </div>
 
-        <div class="badge">Scanner</div>
+        <div class="badge">{{ isset($gateOfficerLink) ? 'Officer Scanner' : 'Scanner' }}</div>
     </div>
 </header>
 
 <div class="container">
     <div class="event-card">
         <h1 class="event-title">{{ $event->title ?? $event->name ?? 'Event' }}</h1>
+        @if(isset($gateOfficerLink))
+            <div class="event-meta">{{ $gateOfficerLink->name }} @if($gateOfficerLink->gate_name) · {{ $gateOfficerLink->gate_name }} @endif</div>
+        @endif
 
         <div class="event-meta">
             @if(! empty($event->event_date))
@@ -1026,7 +1038,8 @@
     <nav class="gate-tabs" aria-label="Gate scanner sections">
         <button type="button" class="gate-tab active" data-tab="scan" onclick="switchGateTab('scan')">Scan</button>
         <button type="button" class="gate-tab" data-tab="attendees" onclick="switchGateTab('attendees')">All Attendees</button>
-        <button type="button" class="gate-tab" data-tab="recent" onclick="switchGateTab('recent')">{{ ($usingSharedLink ?? false) ? 'All Scans' : 'My Recent Scans' }}</button>
+        <button type="button" class="gate-tab" data-tab="statistics" onclick="switchGateTab('statistics')">Statistics</button>
+        <button type="button" class="gate-tab" data-tab="recent" onclick="switchGateTab('recent')">{{ ($usingSharedLink ?? false) && !isset($gateOfficerLink) ? 'All Scans' : 'My Recent Scans' }}</button>
     </nav>
     <section id="gateTabScan">
     <div class="grid">
@@ -1131,9 +1144,25 @@
             </div>
         </div>
     </section>
+    <section id="gateTabStatistics" hidden>
+    <div class="panel">
+    <h2 class="panel-title">Event Attendance</h2>
+    <div class="gate-guest-totals" aria-label="Event guest totals" aria-live="polite">
+        <div><strong id="gateExpected">{{ number_format($guestTotals['expected']) }}</strong><span>Expected</span></div>
+        <div><strong id="gateCheckedIn">{{ number_format($guestTotals['checked_in']) }}</strong><span>Checked in</span></div>
+        <div><strong id="gateRemaining">{{ number_format($guestTotals['remaining']) }}</strong><span>Remaining</span></div>
+    </div>
+        @php
+            $attendanceRate = $guestTotals['expected'] > 0 ? min(100, $guestTotals['checked_in'] / $guestTotals['expected'] * 100) : 0;
+        @endphp
+        <progress id="gateAttendanceProgress" class="gate-attendance-progress" max="100" value="{{ $attendanceRate }}" aria-label="Attendance percentage"></progress>
+        <div class="gate-attendance-rate" id="gateAttendanceRate">{{ number_format($attendanceRate, 1) }}% attendance</div>
+        <div class="gate-roster-footer"><span id="gateStatisticsStatus" class="gate-attendance-rate" role="status">Auto-refresh every 15s</span><button type="button" class="btn-light" onclick="refreshGateStatistics()">Refresh</button></div>
+    </div>
+    </section>
     <section id="gateTabRecent" hidden>
     <div class="panel footer-panel">
-        <h2 class="panel-title">{{ ($usingSharedLink ?? false) ? 'All Scans' : 'My Recent Scans' }}</h2>
+        <h2 class="panel-title">{{ ($usingSharedLink ?? false) && !isset($gateOfficerLink) ? 'All Scans' : 'My Recent Scans' }}</h2>
 
         @if ($usingSharedLink ?? false)
             <form class="gate-roster-controls" onsubmit="event.preventDefault(); loadGateScans(1)">
@@ -1165,7 +1194,7 @@
                 <span id="stickyInviteeSummary">Scan or search an invitee first.</span>
             </div>
 
-            <div class="sticky-guest-select">
+            <div class="sticky-guest-select" id="stickyGuestSelect">
                 <label for="stickyGuestCount">Guests</label>
                 <select id="stickyGuestCount">
                     <option value="1">1 guest</option>
@@ -1173,6 +1202,11 @@
             </div>
         </div>
 
+        <div id="doubleAdmissionActions" hidden style="display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%">
+            <button type="button" class="btn-primary" onclick="confirmCheckIn(2)">Check In Both Guests</button>
+            <button type="button" class="btn-light" onclick="confirmCheckIn(1)">Check In 1 Guest</button>
+        </div>
+        <button type="button" class="btn-light" onclick="resetForNextGuest()">Cancel</button>
         <button
             type="button"
             id="stickyConfirmButton"
@@ -1182,6 +1216,19 @@
             Confirm Check-in
         </button>
     </div>
+</div>
+
+{{-- Recent admission correction remains available while scanning. --}}
+<div id="gateCorrection" hidden role="status" style="position:fixed;top:12px;left:50%;transform:translateX(-50%);width:min(92%,440px);z-index:10000;background:#fff;color:#111827;border:1px solid #cbd5e1;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0002">
+    <strong id="gateCorrectionSummary"></strong>
+    <button type="button" id="gateUndoButton" class="btn-light" onclick="openGateCorrection()">Undo / Correct</button>
+    <div id="gateCorrectionOptions" hidden>
+        <label for="gateCorrectedCount">Actual guests admitted</label>
+        <select id="gateCorrectedCount"></select>
+        <button type="button" id="gateApplyCorrection" class="btn-orange" onclick="applyGateCorrection()">Apply correction</button>
+        <button type="button" class="btn-light" onclick="closeGateCorrection()">Cancel</button>
+    </div>
+    <p id="gateCorrectionStatus" aria-live="polite"></p>
 </div>
 
 {{-- Check-in Success Popup --}}
@@ -1256,6 +1303,8 @@
     let html5QrCode = null;
     let selectedInviteeId = null;
     let selectedInvitee = null;
+    let manualMatchesOpen = false;
+    let selectedMethod = 'manual';
     let remainingGuests = 0;
     let scannerRunning = false;
     let scannerStarting = false;
@@ -1269,13 +1318,17 @@
     let scannerRestartTimer = null;
 
     @php
-        $scannerRoute = ($usingSharedLink ?? false) ? 'gate.share.' : 'gate.check-in.';
-        $scannerEvent = ($usingSharedLink ?? false) ? $event->gate_share_token : $event->getKey();
-        $scanHistoryUrl = ($usingSharedLink ?? false) ? route('gate.share.scans', ['event' => $scannerEvent]) : null;
+        $scannerRoute = isset($gateOfficerLink) ? 'gate.share.officer.' : (($usingSharedLink ?? false) ? 'gate.share.' : 'gate.check-in.');
+        $scannerEvent = isset($gateOfficerLink) ? $gateOfficerLink->token : (($usingSharedLink ?? false) ? $event->gate_share_token : $event->getKey());
+        $scanHistoryUrl = ($usingSharedLink ?? false) ? route($scannerRoute.'scans', ['event' => $scannerEvent]) : null;
     @endphp
     const verifyUrl = @json(route($scannerRoute.'verify', ['event' => $scannerEvent]));
+    const correctionUrl = @json(route($scannerRoute.'correct', ['event' => $scannerEvent]));
     const confirmUrl = @json(route($scannerRoute.'confirm', ['event' => $scannerEvent]));
     const attendeesUrl = @json(route($scannerRoute.'attendees', ['event' => $scannerEvent]));
+    const statisticsUrl = @json(route($scannerRoute.'statistics', ['event' => $scannerEvent]));
+    let statisticsBusy = false;
+    let totalsVersion = 0;
     let rosterPage = 1;
     let rosterLastPage = 1;
     const scanHistoryUrl = @json($scanHistoryUrl);
@@ -1283,16 +1336,55 @@
     let scanRequest = null;
 
     function switchGateTab(tab) {
-        ['scan', 'attendees', 'recent'].forEach(key => {
+        if (checkInInProgress || verificationInProgress || correctionOpen || correctionBusy || unresolvedAdmission) return;
+        ['scan', 'attendees', 'statistics', 'recent'].forEach(key => {
             document.getElementById('gateTab' + key.charAt(0).toUpperCase() + key.slice(1)).hidden = key !== tab;
             document.querySelector('[data-tab="' + key + '"]').classList.toggle('active', key === tab);
         });
         if (tab !== 'scan') { clearSelection(); stopScanner(); }
         if (tab === 'scan') startScanner();
         if (tab === 'attendees') loadGateRoster(rosterPage);
+        if (tab === 'statistics') refreshGateStatistics();
         if (tab === 'recent') {
             if (scanHistoryUrl) loadGateScans(scanPage);
             else loadGateRoster(1);
+        }
+    }
+
+    function updateGateGuestTotals(totals) {
+        if (!totals) return;
+        totalsVersion++;
+        for (const [id, key] of [['gateExpected', 'expected'], ['gateCheckedIn', 'checked_in'], ['gateRemaining', 'remaining']]) {
+            const value = Number(totals[key]);
+            const element = document.getElementById(id);
+            if (element && Number.isFinite(value) && element.textContent !== value.toLocaleString()) element.textContent = value.toLocaleString();
+        }
+        const expected = Number(totals.expected);
+        const checked = Number(totals.checked_in);
+        const rate = expected > 0 ? Math.min(100, Math.max(0, checked / expected * 100)) : 0;
+        document.getElementById('gateAttendanceProgress').value = rate;
+        document.getElementById('gateAttendanceRate').textContent = rate.toFixed(1) + '% attendance';
+    }
+
+    async function refreshGateStatistics() {
+        const status = document.getElementById('gateStatisticsStatus');
+        if (statisticsBusy || document.hidden || checkInInProgress || verificationInProgress || correctionBusy || unresolvedAdmission) return;
+        statisticsBusy = true;
+        const version = totalsVersion;
+        status.textContent = 'Refreshing…';
+        try {
+            const response = await fetch(statisticsUrl, {
+                credentials: 'same-origin', headers: {Accept: 'application/json'}, cache: 'no-store'
+            });
+            if (!response.ok) throw new Error('Statistics unavailable');
+            const data = await response.json();
+            if (!data.guest_totals) throw new Error('Statistics unavailable');
+            if (version === totalsVersion && !checkInInProgress && !verificationInProgress && !correctionBusy && !unresolvedAdmission) updateGateGuestTotals(data.guest_totals);
+            status.textContent = 'Auto-refresh every 15s';
+        } catch (error) {
+            status.textContent = 'Could not refresh. Showing last available totals.';
+        } finally {
+            statisticsBusy = false;
         }
     }
 
@@ -1309,6 +1401,7 @@
             });
             if (!response.ok) throw new Error('Could not load attendee records.');
             const data = await response.json();
+            updateGateGuestTotals(data.guest_totals);
             rosterPage = data.current_page;
             rosterLastPage = data.last_page;
             document.getElementById('rosterCount').textContent = data.total + ' attendees · Page ' + rosterPage + ' / ' + rosterLastPage;
@@ -1559,11 +1652,18 @@
                 : 'Confirm Check-in';
         }
 
+        selectEl.value = String(remaining);
+        document.getElementById('stickyGuestSelect').hidden = gateLimit <= 2 || remaining === 1;
+        document.getElementById('doubleAdmissionActions').hidden = !(gateLimit === 2 && remaining === 2);
+        button.hidden = gateLimit === 2 && remaining === 2;
+        button.innerText = remaining === 1 ? 'Check In 1 Guest' : 'Check In ' + selectEl.value + ' Guests';
+        selectEl.onchange = () => { button.innerText = 'Check In ' + selectEl.value + (selectEl.value === '1' ? ' Guest' : ' Guests'); };
         bar.classList.toggle('active', remaining > 0);
     }
 
     function clearSelection() {
         cancelScannerRestart();
+        manualMatchesOpen = false;
         selectedInviteeId = null;
         selectedInvitee = null;
         remainingGuests = 0;
@@ -1571,8 +1671,39 @@
     }
 
     function hasCardField(invitee, key) {
+        if (['table_number','category'].includes(key) && ['', '-', 'N/A', 'null'].includes(String(invitee?.[key] ?? '').trim())) return false;
         const keys = invitee?.visible_card_fields || [];
         return keys.includes(key) || (key === 'allowed_guests' && keys.includes('guest_count'));
+    }
+
+    let gateAudio = null;
+    function unlockGateAudio() {
+        try {
+            const Audio = window.AudioContext || window.webkitAudioContext;
+            if (!Audio) return;
+            gateAudio ??= new Audio();
+            if (gateAudio.state === 'suspended') gateAudio.resume().catch(() => {});
+        } catch (_) {}
+    }
+    document.addEventListener('pointerdown', unlockGateAudio, {passive:true});
+    document.addEventListener('keydown', unlockGateAudio);
+    function gateFeedback(type) {
+        try { navigator.vibrate?.(type === 'success' ? 100 : [100,80,100]); } catch (_) {}
+        if (!gateAudio || gateAudio.state !== 'running') return;
+        try {
+            const tones = type === 'success' ? [880,1175] : type === 'warning' ? [440,440] : [330,220];
+            tones.forEach((frequency, index) => {
+                const oscillator = gateAudio.createOscillator();
+                const gain = gateAudio.createGain();
+                const start = gateAudio.currentTime + index * 0.14;
+                oscillator.frequency.value = frequency;
+                gain.gain.setValueAtTime(0.0001,start);
+                gain.gain.exponentialRampToValueAtTime(0.12,start+0.015);
+                gain.gain.exponentialRampToValueAtTime(0.0001,start+0.12);
+                oscillator.connect(gain); gain.connect(gateAudio.destination);
+                oscillator.start(start); oscillator.stop(start+0.13);
+            });
+        } catch (_) {}
     }
 
     function showResult(type, title, message, invitee = null) {
@@ -1587,6 +1718,7 @@
         }
 
         box.className = `result ${type || 'error'}`;
+        if (type === 'error') gateFeedback('error');
         titleEl.innerText = title || 'Result';
         messageEl.innerText = message || '';
         infoEl.innerHTML = '';
@@ -1605,8 +1737,8 @@
         infoEl.innerHTML = `
             <div class="info-row"><span>Name</span><span>${escapeHtml(invitee.name)}</span></div>
 
-            ${hasCardField(invitee, 'serial_number') ? `<div class="info-row"><span>Serial</span><span>${escapeHtml(invitee.serial_number)}</span></div>` : ''}
-            ${hasCardField(invitee, 'card_type') ? `<div class="info-row"><span>Card Type</span><span>${escapeHtml(invitee.card_type)}</span></div>` : ''}
+            
+            <div class="info-row"><span>Card Type</span><span>${escapeHtml(invitee.card_type)}</span></div>
 
             ${hasCardField(invitee, 'allowed_guests') ? `<div class="info-row"><span>Allowed Guests</span><span>${escapeHtml(invitee.allowed_guests)}</span></div>` : ''}
 
@@ -1618,8 +1750,85 @@
         `;
 
         if (type === 'success' && remainingGuests > 0) {
-            guestControl.style.display = 'block';
+            guestControl.style.display = 'none';
             showStickyCheckInBar(invitee);
+        }
+    }
+
+    let recentCorrection = null;
+    let correctionTimer = null;
+    let correctionOpen = false;
+    let correctionBusy = false;
+
+    function rememberGateCorrection(response) {
+        const count = Number(response.success_message?.guests_checked_in_now || 0);
+        if (!response.correction_token || count < 1) return;
+        recentCorrection = {token: response.correction_token, count, expires: Date.now() + 30000};
+        document.getElementById('gateCorrectionSummary').textContent = (response.invitee?.name || 'Invitee') + ' · ' + count + ' admitted';
+        document.getElementById('gateCorrectionStatus').textContent = '';
+        document.getElementById('gateCorrectionOptions').hidden = true;
+        document.getElementById('gateUndoButton').hidden = false;
+        document.getElementById('gateCorrection').hidden = false;
+        clearTimeout(correctionTimer);
+        correctionTimer = setTimeout(() => {
+            recentCorrection = null;
+            correctionOpen = false;
+            document.getElementById('gateCorrection').hidden = true;
+        }, 30000);
+    }
+
+    function openGateCorrection() {
+        if (!recentCorrection || checkInInProgress || verificationInProgress || selectedInviteeId && !document.getElementById('checkInPopup').classList.contains('active')) return;
+        if (document.getElementById('checkInPopup').classList.contains('active')) closeCheckInPopup();
+        correctionOpen = true;
+        const select = document.getElementById('gateCorrectedCount');
+        select.replaceChildren();
+        for (let n = 0; n < recentCorrection.count; n++) {
+            const option = document.createElement('option');
+            option.value = String(n);
+            option.textContent = n === 0 ? '0 — Reverse admission' : n + ' guest(s)';
+            select.appendChild(option);
+        }
+        select.value = String(recentCorrection.count - 1);
+        document.getElementById('gateCorrectionOptions').hidden = false;
+        document.getElementById('gateUndoButton').hidden = true;
+    }
+
+    function closeGateCorrection() {
+        if (correctionBusy) return;
+        correctionOpen = false;
+        document.getElementById('gateCorrectionOptions').hidden = true;
+        document.getElementById('gateUndoButton').hidden = false;
+    }
+
+    async function applyGateCorrection() {
+        if (!recentCorrection || correctionBusy || Date.now() >= recentCorrection.expires) return;
+        correctionBusy = true;
+        const button = document.getElementById('gateApplyCorrection');
+        const status = document.getElementById('gateCorrectionStatus');
+        button.disabled = true;
+        try {
+            const response = await fetch(correctionUrl, {
+                method: 'POST', credentials: 'same-origin',
+                headers: {'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':csrfToken},
+                body: JSON.stringify({correction_token: recentCorrection.token, guest_count: Number(document.getElementById('gateCorrectedCount').value)})
+            });
+            const data = await readJsonResponse(response);
+            if (!response.ok || data.status !== 'success') throw new Error(data.message || 'Correction unavailable.');
+            updateGateGuestTotals(data.guest_totals);
+            recentCorrection = null;
+            clearTimeout(correctionTimer);
+            document.getElementById('gateCorrectionOptions').hidden = true;
+            document.getElementById('gateUndoButton').hidden = true;
+            status.textContent = 'Check-in corrected.';
+            correctionTimer = setTimeout(() => document.getElementById('gateCorrection').hidden = true, 1800);
+            correctionOpen = false;
+            lastScannedAt = Date.now();
+        } catch (error) {
+            status.textContent = error.message || 'Verify the admission before retrying.';
+        } finally {
+            correctionBusy = false;
+            button.disabled = false;
         }
     }
 
@@ -1722,11 +1931,22 @@
         document.getElementById('popupTime').innerText =
             checkedInTime ? `Checked in at ${checkedInTime}` : '';
 
+        document.getElementById('popupPreviouslyCheckedIn').closest('.popup-info').hidden = true;
+        document.getElementById('popupSerialNumber').closest('.popup-info').hidden = true;
+        document.getElementById('popupGuestsNow').closest('.popup-info').hidden = !details.guests_checked_in_now;
         popup.classList.add('active');
         document.body.style.overflow = 'hidden';
+        gateFeedback(status);
+        if (status === 'success') {
+            rememberGateCorrection(response);
+            window.clearTimeout(popupAutoCloseTimer);
+            popupAutoCloseTimer = window.setTimeout(closeCheckInPopup, 1600);
+        }
     }
 
+    let popupAutoCloseTimer = null;
     function closeCheckInPopup() {
+        window.clearTimeout(popupAutoCloseTimer);
         const popup = document.getElementById('checkInPopup');
 
         if (popup) {
@@ -1738,9 +1958,8 @@
     }
 
     function resetForNextGuest() {
+        if (checkInInProgress || verificationInProgress || unresolvedAdmission || correctionBusy) return;
         clearSelection();
-        lastScannedValue = null;
-        lastScannedAt = 0;
 
         const input = document.getElementById('manualInput');
         const resultBox = document.getElementById('resultBox');
@@ -1810,7 +2029,89 @@
         };
     }
 
-    async function verifyValue(value, source = 'manual') {
+    // Retry the exact same serialized admission payload, never a new admission.
+    let unresolvedAdmission = null;
+    const recoveryKey = 'elive.gate.pending.v1.' + @json($event->getKey());
+    const recoverySession = @json(hash('sha256', csrf_token().'|'.(auth()->id() ?? 'shared').'|'.$scannerRoute.'|'.($gateOfficerLink->id ?? '')));
+    let recoveryBlocked = false;
+
+    function persistGateAdmission(kind, payload) {
+        // Write before sending, so a reload during an in-flight request is recoverable.
+        const record = {kind, payload, session: recoverySession};
+        sessionStorage.setItem(recoveryKey, JSON.stringify(record));
+    }
+
+    function clearGateAdmission() {
+        sessionStorage.removeItem(recoveryKey);
+        unresolvedAdmission = null;
+    }
+
+    function blockGateRecovery(message) {
+        recoveryBlocked = true;
+        unresolvedAdmission = {blocked:true};
+        showResult('warning', 'Attendance Verification Required', message);
+        stopScanner();
+    }
+
+    function restoreGateAdmission() {
+        try {
+            const raw = sessionStorage.getItem(recoveryKey);
+            if (!raw) return false;
+            const record = JSON.parse(raw);
+            if (record.session !== recoverySession || !['verify','confirm'].includes(record.kind)
+                || !record.payload?.request_id) {
+                blockGateRecovery('The previous admission belongs to a different session or is invalid. Ask the event manager to verify attendance before using a new scanner tab.');
+                return true;
+            }
+            const payload = record.payload;
+            unresolvedAdmission = payload;
+            showUnresolvedAdmission(() => record.kind === 'verify'
+                ? verifyValue(payload.scanned_value, 'scanner', null, payload)
+                : confirmCheckIn(null, payload));
+            return true;
+        } catch (_) {
+            blockGateRecovery('Browser recovery storage is unavailable. Verify attendance with the event manager before continuing.');
+            return true;
+        }
+    }
+
+    function newGateRequestId() {
+        return crypto.randomUUID();
+    }
+    async function sendGateAdmission(url, payload, signal = undefined) {
+        const body = JSON.stringify(payload);
+        const options = {
+            method: 'POST', credentials: 'same-origin', signal,
+            headers: {'Content-Type':'application/json','Accept':'application/json',
+                'X-CSRF-TOKEN':csrfToken,'X-Requested-With':'XMLHttpRequest'},
+            body
+        };
+        let response;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+                response = await fetch(url, options);
+                if (response.status >= 500 || [401,403,419,429].includes(response.status)) throw new Error('Server response uncertain');
+                if (!(response.headers.get('content-type') || '').includes('application/json')) throw new Error('Unexpected response');
+                const data = await response.json();
+                if (!['success','warning','error','multiple_matches'].includes(data.status)) throw new Error('Unexpected admission response');
+                return {response, data};
+            } catch (error) {
+                if (signal?.aborted || attempt === 1) throw error;
+            }
+        }
+    }
+    function showUnresolvedAdmission(retry) {
+        showResult('warning', 'Check-in Pending', 'The previous check-in may already be recorded. Try again to verify it safely before scanning another card.');
+        manualMatchesOpen = true;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'sticky-confirm-button';
+        button.textContent = 'Try Again';
+        button.onclick = retry;
+        document.getElementById('inviteeInfo').appendChild(button);
+    }
+
+    async function verifyValue(value, source = 'manual', matchId = null, retryPayload = null) {
         value = normalizeSearchValue(value);
 
         if (!value) {
@@ -1824,10 +2125,13 @@
             return;
         }
 
-        if (verificationInProgress || checkInInProgress) {
+        if (verificationInProgress || checkInInProgress || correctionOpen || correctionBusy) {
             return;
         }
 
+        if (recoveryBlocked || (unresolvedAdmission && !retryPayload)) return;
+        const payload = retryPayload || {scanned_value:value, search:value, source,
+            selected_invitee_id:matchId, request_id:source === 'scanner' ? newGateRequestId() : null};
         verificationInProgress = true;
         setManualSearchBusy(true);
 
@@ -1840,33 +2144,53 @@
         showResult('warning', 'Verifying invitation...', 'Please wait while we validate this QR code.');
 
         try {
-            const response = await fetch(verifyUrl, {
-                method: 'POST',
-                credentials: 'same-origin',
-                signal: verifyAbortController.signal,
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': csrfToken,
-                    'Accept': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-                body: JSON.stringify({
-                    scanned_value: value,
-                    search: value,
-                    source,
-                }),
-            });
-
-            const data = await readJsonResponse(response);
+            if (source === 'scanner') {
+                try { persistGateAdmission('verify', payload); }
+                catch (_) { blockGateRecovery('Browser recovery storage is unavailable. No new check-in was sent.'); return; }
+            }
+            const {response, data} = await sendGateAdmission(verifyUrl, payload, verifyAbortController.signal);
+            if (source === 'scanner') clearGateAdmission();
+            if (data.replayed === true && response.ok) {
+                updateGateGuestTotals(data.guest_totals);
+                clearSelection();
+                showCheckInPopup({...data, status:'warning'});
+                return;
+            }
             const invitee = data.invitee || null;
             const status = data.status || 'error';
+            selectedMethod = source === 'scanner' ? 'qr' : 'manual';
+            if (status === 'multiple_matches') {
+                showResult('warning', data.title, data.message);
+                manualMatchesOpen = true;
+                const list = document.getElementById('inviteeInfo');
+                for (const match of data.matches || []) {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'btn-light';
+                    button.style.cssText = 'width:100%;text-align:left;margin-top:8px;white-space:normal';
+                    button.textContent = `${match.name} · ${match.card_type || 'Card'} · ${match.serial_number || ''} · ${match.checked_in_count}/${match.allowed_guests}`;
+                    button.onclick = () => verifyValue(value, 'manual', match.id);
+                    list.appendChild(button);
+                }
+                const cancel = document.createElement('button');
+                cancel.type = 'button'; cancel.className = 'btn-light'; cancel.textContent = 'Cancel';
+                cancel.onclick = resetForNextGuest; list.appendChild(cancel);
+                return;
+            }
 
+            if (data.auto_checked_in === true && response.ok) {
+                hideStickyCheckInBar();
+                updateGateGuestTotals(data.guest_totals);
+                prependRecentCheckIn(data);
+                showCheckInPopup(data);
+                return;
+            }
             const inviteeCanEnter = canAdmitInvitee(invitee);
 
             if (
                 invitee &&
                 inviteeCanEnter &&
-                (status === 'success' || status === 'warning')
+                status === 'success' && response.ok
             ) {
                 showResult(
                     'success',
@@ -1896,15 +2220,14 @@
                 return;
             }
 
+            clearSelection();
             scheduleScannerRestart();
         } catch (error) {
-            if (error.name !== 'AbortError') {
-                showResult(
-                    'error',
-                    'Connection Error',
-                    'Could not verify this invitee. Check the connection and try again.'
-                );
-
+            if (source === 'scanner') {
+                unresolvedAdmission = payload;
+                showUnresolvedAdmission(() => verifyValue(value, source, matchId, payload));
+            } else if (error.name !== 'AbortError') {
+                showResult('error', 'Connection Error', 'Could not verify this invitee. Check the connection and try again.');
                 scheduleScannerRestart(1800);
             }
         } finally {
@@ -1920,11 +2243,12 @@
         const input = document.getElementById('manualInput');
         const value = input?.value || '';
 
-        stopScanner().finally(() => verifyValue(value, 'manual'));
+        verifyValue(value, 'manual');
     }
 
-    async function confirmCheckIn() {
-        if (!selectedInviteeId || checkInInProgress) {
+    async function confirmCheckIn(quantity = null, retryPayload = null) {
+        if (recoveryBlocked || (unresolvedAdmission && !retryPayload)) return;
+        if ((!selectedInviteeId && !retryPayload) || checkInInProgress) {
             if (!selectedInviteeId) {
                 showResult(
                     'error',
@@ -1937,12 +2261,12 @@
         }
 
         const guestCountInput = document.getElementById('stickyGuestCount');
-        const guestCount = Number.parseInt(guestCountInput?.value || '1', 10);
+        const guestCount = retryPayload?.guest_count ?? quantity ?? Number.parseInt(guestCountInput?.value || '1', 10);
 
         if (
             !Number.isInteger(guestCount) ||
             guestCount < 1 ||
-            guestCount > remainingGuests
+            (!retryPayload && guestCount > remainingGuests)
         ) {
             showResult(
                 'error',
@@ -1953,9 +2277,13 @@
             return;
         }
 
+        const payload = retryPayload || {invitee_id:selectedInviteeId, guest_count:guestCount,
+            expected_checked_in_count:Number(selectedInvitee?.checked_in_count ?? 0),
+            checkin_method:selectedMethod, request_id:newGateRequestId()};
         const confirmButton = document.getElementById('stickyConfirmButton');
 
         checkInInProgress = true;
+        document.querySelectorAll('#doubleAdmissionActions button').forEach(b => b.disabled = true);
 
         if (confirmButton) {
             confirmButton.disabled = true;
@@ -1963,25 +2291,20 @@
         }
 
         try {
-            const response = await fetch(confirmUrl, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': csrfToken,
-                    'Accept': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-                body: JSON.stringify({
-                    invitee_id: selectedInviteeId,
-                    guest_count: guestCount,
-                }),
-            });
-
-            const data = await readJsonResponse(response);
+            try { persistGateAdmission('confirm', payload); }
+            catch (_) { blockGateRecovery('Browser recovery storage is unavailable. No new check-in was sent.'); return; }
+            const {response, data} = await sendGateAdmission(confirmUrl, payload);
+            clearGateAdmission();
+            if (data.replayed === true && response.ok) {
+                updateGateGuestTotals(data.guest_totals);
+                clearSelection();
+                showCheckInPopup({...data, status:'warning'});
+                return;
+            }
 
             if (data.status === 'success') {
                 hideStickyCheckInBar();
+                updateGateGuestTotals(data.guest_totals);
                 prependRecentCheckIn(data);
                 showCheckInPopup(data);
                 return;
@@ -2005,18 +2328,15 @@
                 data.invitee || selectedInvitee
             );
         } catch (error) {
-            showResult(
-                'error',
-                'Check-in Failed',
-                'Could not complete check-in. Please try again.',
-                selectedInvitee
-            );
+            unresolvedAdmission = payload;
+            showUnresolvedAdmission(() => confirmCheckIn(null, payload));
         } finally {
             checkInInProgress = false;
+            document.querySelectorAll('#doubleAdmissionActions button').forEach(b => b.disabled = false);
 
             if (confirmButton && !document.getElementById('checkInPopup')?.classList.contains('active')) {
                 confirmButton.disabled = false;
-                confirmButton.innerText = 'Confirm Check-in';
+                confirmButton.innerText = 'Check In ' + (guestCountInput?.value || '1') + ' Guest(s)';
             }
         }
     }
@@ -2210,7 +2530,7 @@
     async function startScanner() {
         cancelScannerRestart();
 
-        if (scannerRunning || scannerStarting || scannerStopping) {
+        if (document.hidden || document.getElementById('gateTabScan').hidden || unresolvedAdmission || scannerRunning || scannerStarting || scannerStopping) {
             return;
         }
 
@@ -2291,6 +2611,12 @@
 
                     if (
                         scanLocked ||
+                        selectedInviteeId ||
+                        manualMatchesOpen ||
+                        unresolvedAdmission ||
+                        correctionOpen || correctionBusy ||
+                        document.getElementById('checkInPopup')?.classList.contains('active') ||
+                        document.getElementById('gateTabScan').hidden ||
                         verificationInProgress ||
                         checkInInProgress ||
                         (
@@ -2307,7 +2633,6 @@
 
                     setScannerStatus('warning', 'QR detected. Verifying invitation...');
 
-                    await stopScanner();
                     await verifyValue(decodedText, 'scanner');
                 },
                 () => {
@@ -2387,7 +2712,8 @@
             return;
         }
 
-        if (!selectedInviteeId && !checkInInProgress) {
+        if (!document.getElementById('gateTabStatistics').hidden) refreshGateStatistics();
+        if (!document.getElementById('gateTabScan').hidden && !selectedInviteeId && !checkInInProgress) {
             scheduleScannerRestart(500);
         }
     });
@@ -2403,11 +2729,18 @@
 
     document.addEventListener('DOMContentLoaded', function () {
         updateScannerButtons();
+        window.setInterval(() => {
+            if (!document.getElementById('gateTabStatistics').hidden) refreshGateStatistics();
+        }, 15000);
+        window.addEventListener('online', () => {
+            if (!document.getElementById('gateTabStatistics').hidden) refreshGateStatistics();
+        });
 
         if (window.matchMedia('(min-width: 769px)').matches) {
             document.getElementById('manualInput')?.focus();
         }
 
+        if (restoreGateAdmission()) return;
         window.setTimeout(() => {
             startScanner();
         }, 350);

@@ -19,22 +19,11 @@ class GateCheckInController extends Controller
     public function show(Event $event)
     {
         $this->authorizeGateAccess($event);
-        $recentCheckIns = Invitee::query()
-            ->with('cardType')
-            ->where('event_id', $event->id)
-            ->where(function ($query): void {
-                $query
-                    ->whereNotNull('checked_in_at')
-                    ->orWhere('checked_in_count', '>', 0);
-            })
-            ->latest('checked_in_at')
-            ->limit(10)
-            ->get();
-
         return view('gate.check-in', [
             'event' => $event,
-            'recentCheckIns' => $recentCheckIns,
+            'guestTotals' => $this->guestTotals($event),
             'usingSharedLink' => request()->routeIs('gate.share.*'),
+            'gateOfficerLink' => request()->attributes->get('gate_officer_link'),
         ]);
     }
 
@@ -52,13 +41,14 @@ class GateCheckInController extends Controller
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        $query = Invitee::query()->with('cardType')->where('event_id', $event->id);
+        $query = Invitee::query()->with('cardType')->where('invitees.event_id', $event->id);
         $search = trim($validated['search'] ?? '');
         if ($search !== '') {
-            $query->where(function ($q) use ($search): void {
-                $q->where('name', 'like', '%'.$search.'%')
-                    ->orWhere('phone', 'like', '%'.$search.'%')
-                    ->orWhere('serial_number', 'like', '%'.$search.'%');
+            $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
+            $query->where(function ($q) use ($pattern): void {
+                $q->whereRaw("LOWER(COALESCE(invitees.name, '')) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(COALESCE(invitees.phone, '')) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(invitees.serial_number) LIKE ? ESCAPE '!'", [$pattern]);
             });
         }
 
@@ -67,15 +57,15 @@ class GateCheckInController extends Controller
             $query->where(function ($q): void {
                 $q->whereNull('checked_in_count')->orWhere('checked_in_count', 0);
             });
-        } elseif ($status === 'partial') {
-            $query->where('checked_in_count', '>', 0)
-                ->whereColumn('checked_in_count', '<', 'allowed_guests');
-        } elseif ($status === 'checked_in') {
-            $query->where('checked_in_count', '>', 0)
-                ->whereColumn('checked_in_count', '>=', 'allowed_guests');
+        } elseif (in_array($status, ['partial', 'checked_in'], true)) {
+            $allowed = 'CASE WHEN invitees.allowed_guests > 0 THEN invitees.allowed_guests WHEN card_types.allowed_people > 0 THEN card_types.allowed_people ELSE 1 END';
+            $operator = $status === 'checked_in' ? '>=' : '<';
+            $query->leftJoin('card_types', 'card_types.id', '=', 'invitees.card_type_id')
+                ->select('invitees.*')->where('invitees.checked_in_count', '>', 0)
+                ->whereRaw("invitees.checked_in_count $operator ($allowed)");
         }
 
-        $page = $query->orderBy('name')->orderBy('id')->paginate(25);
+        $page = $query->orderBy('invitees.name')->orderBy('invitees.id')->paginate(25);
         $items = $page->getCollection()->map(function (Invitee $invitee): array {
             $allowed = $this->allowedGuests($invitee);
             $checked = max(0, (int) $invitee->checked_in_count);
@@ -89,7 +79,7 @@ class GateCheckInController extends Controller
                 'checked_in_count' => $checked,
                 'status' => $checked <= 0 ? 'Not Checked In'
                     : ($checked >= $allowed ? 'Checked In' : 'Partially Checked In'),
-                'checked_in_at' => $invitee->checked_in_at?->format('d M Y, H:i'),
+                'checked_in_at' => $invitee->checked_in_at?->copy()->setTimezone('Africa/Dar_es_Salaam')->format('d M Y, H:i'),
             ];
         });
 
@@ -98,13 +88,15 @@ class GateCheckInController extends Controller
             ->where('event_id', $event->id)
             ->when(! $request->routeIs('gate.share.*'), fn ($query) =>
                 $query->where('checked_in_by', $request->user()->id))
+            ->when($request->attributes->get('gate_officer_link'), fn ($query, $officer) =>
+                $query->where('gate_officer_link_id', $officer->id))
             ->where('status', CheckIn::STATUS_SUCCESS)
             ->latest('id')->limit(10)->get()
             ->map(fn (CheckIn $record): array => [
                 'name' => $record->invitee?->name ?? 'Invitee',
                 'card_type' => $record->invitee?->cardType?->name ?? 'N/A',
                 'guests' => $record->guests_checked_in,
-                'time' => $record->checked_in_at?->format('d M Y, H:i'),
+                'time' => $record->checked_in_at?->copy()->setTimezone('Africa/Dar_es_Salaam')->format('d M Y, H:i'),
             ]);
 
         return response()->json([
@@ -113,6 +105,7 @@ class GateCheckInController extends Controller
             'last_page' => $page->lastPage(),
             'total' => $page->total(),
             'recent' => $recent->values(),
+            'guest_totals' => $this->guestTotals($event),
         ]);
     }
 
@@ -130,11 +123,14 @@ class GateCheckInController extends Controller
             ->with('invitee.cardType')
             ->where('event_id', $event->id)
             ->where('status', CheckIn::STATUS_SUCCESS);
+        if ($officer = $request->attributes->get('gate_officer_link')) {
+            $query->where('gate_officer_link_id', $officer->id);
+        }
 
         if ($search !== '') {
             $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
             $query->whereHas('invitee', fn ($invitees) => $invitees
-                ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])
+                ->whereRaw("LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'", [$pattern])
                 ->orWhereRaw("LOWER(serial_number) LIKE ? ESCAPE '!'", [$pattern]));
         }
 
@@ -146,7 +142,7 @@ class GateCheckInController extends Controller
                 'serial_number' => $scan->invitee?->serial_number,
                 'card_type' => $scan->invitee?->cardType?->name,
                 'guests' => $scan->guests_checked_in,
-                'time' => $scan->checked_in_at?->format('d M Y, H:i'),
+                'time' => $scan->checked_in_at?->copy()->setTimezone('Africa/Dar_es_Salaam')->format('d M Y, H:i'),
             ]),
             'current_page' => $page->currentPage(),
             'last_page' => $page->lastPage(),
@@ -188,11 +184,14 @@ class GateCheckInController extends Controller
      * - full /gate/verify/{token} URL
      * - full /i/{shortCode} URL
      */
-    public function verify(Request $request, Event $event): JsonResponse
+    public function verify(Request $request, Event $event, CheckInService $checkInService): JsonResponse
     {
         $this->authorizeGateAccess($event);
         $validated = $request->validate([
             'scanned_value' => ['nullable', 'string', 'max:255'],
+            'source' => ['nullable', 'in:scanner,manual'],
+            'request_id' => ['nullable', 'uuid'],
+            'selected_invitee_id' => ['nullable', 'integer'],
             'search' => ['nullable', 'string', 'max:255'],
         ]);
 
@@ -208,17 +207,40 @@ class GateCheckInController extends Controller
 
         $searchValue = $this->extractSearchValue($rawValue);
 
-        $invitee = $this->findInvitee($event, $searchValue);
+        $isScan = ($validated['source'] ?? null) === 'scanner';
+        if ($isScan) {
+            $invitee = Invitee::query()->with('cardType')->where('event_id', $event->id)
+                ->where('qr_token_hash', hash('sha256', $searchValue))->first();
+        } else {
+            $matches = $this->findInvitees($event, $searchValue);
+            if (isset($validated['selected_invitee_id'])) {
+                $invitee = $matches->firstWhere('id', (int) $validated['selected_invitee_id']);
+            } elseif ($matches->count() > 1) {
+                return response()->json([
+                    'status' => 'multiple_matches',
+                    'title' => 'Select Invitee',
+                    'message' => $matches->count() > 25 ? 'Too many matches. Refine your search.' : 'Select the correct invitation.',
+                    'matches' => $matches->take(25)->map(fn (Invitee $item) => [
+                        'id' => $item->id, 'name' => $item->name,
+                        'serial_number' => $item->serial_number, 'card_type' => $item->cardType?->name,
+                        'checked_in_count' => (int) $item->checked_in_count,
+                        'allowed_guests' => $this->allowedGuests($item),
+                    ])->values(),
+                ]);
+            } else {
+                $invitee = $matches->first();
+            }
+        }
 
         if (! $invitee) {
-            $otherEventInvitee = $request->routeIs('gate.share.*')
+            $otherEventInvitee = $request->routeIs('gate.share.*') || isset($validated['selected_invitee_id'])
                 ? null
                 : $this->findInviteeInAnotherEvent(
                     currentEvent: $event,
                     searchValue: $searchValue,
                 );
 
-            if ($otherEventInvitee) {
+            if ($otherEventInvitee && $request->user() && $otherEventInvitee->event?->canBeCheckedInBy($request->user())) {
                 return response()->json([
                     'status' => 'error',
                     'title' => 'Wrong Event',
@@ -245,6 +267,11 @@ class GateCheckInController extends Controller
                 'title' => 'Invitee Not Found',
                 'message' => 'No matching invitation was found for this event.',
             ], 404);
+        }
+
+        $requestKey = $isScan ? $this->admissionRequestKey($request, $event, $invitee, $validated['request_id'] ?? null) : null;
+        if ($requestKey && ($replay = $this->admissionReplay($event, $invitee, $requestKey, 1))) {
+            return $replay;
         }
 
         $validationMessage = $this->validateInviteeForGate($invitee);
@@ -285,6 +312,37 @@ class GateCheckInController extends Controller
                     remainingGuests: $remainingGuests
                 ),
             ]);
+        }
+
+        // Only exact QR matches with a single total entry can auto-admit.
+        if ($isScan && $gateLimit === 1 && $checkedInCount === 0
+            && ! in_array($invitee->rsvp_status, ['not_attending', 'declined'], true)) {
+            $result = $checkInService->checkIn(
+                invitee: $invitee, guestsCount: 1, user: $request->user(),
+                method: CheckIn::METHOD_QR, expectedEventId: (int) $event->id,
+                expectedCheckedInCount: 0, expectedQrHash: hash('sha256', $searchValue), singleOnly: true,
+                requestKey: $requestKey,
+                gateOfficerLinkId: $request->attributes->get('gate_officer_link')?->id,
+            );
+            if ($requestKey && (! empty($result['replayed']) || ! ($result['success'] ?? false))
+                && ($replay = $this->admissionReplay($event, $invitee, $requestKey, 1))) {
+                return $replay;
+            }
+            $invitee->refresh()->load('cardType');
+            $currentLimit = $this->gateGuestLimit($invitee);
+            $currentCount = (int) $invitee->checked_in_count;
+            return response()->json([
+                'status' => $result['success'] ? 'success' : 'warning',
+                'auto_checked_in' => $result['success'],
+                'guest_totals' => $this->guestTotals($event),
+                'title' => $result['title'],
+                'message' => $result['message'],
+                'check_in_id' => $result['check_in_id'] ?? null,
+                'correction_token' => $result['success'] ? $this->correctionToken($request, $event, (int) $result['check_in_id']) : null,
+                'success_message' => ['guests_checked_in_now' => 1, 'total_checked_in' => $currentCount, 'allowed_guests' => $currentLimit],
+                'invitee' => $this->inviteePayload($invitee, $this->allowedGuests($invitee),
+                    $this->confirmedGuests($invitee), $currentLimit, $currentCount, max(0, $currentLimit - $currentCount)),
+            ], $result['success'] ? 200 : 409);
         }
 
         $verificationMessage = match ($invitee->rsvp_status ?? 'pending') {
@@ -330,6 +388,8 @@ class GateCheckInController extends Controller
         $validated = $request->validate([
             'invitee_id' => ['required', 'integer'],
             'guest_count' => ['required', 'integer', 'min:1'],
+            'expected_checked_in_count' => ['nullable', 'integer', 'min:0'],
+            'request_id' => ['nullable', 'uuid'],
             'checkin_method' => [
                 'nullable',
                 'string',
@@ -349,6 +409,11 @@ class GateCheckInController extends Controller
                 'title' => 'Invitee Not Found',
                 'message' => 'This invitee does not belong to the selected event.',
             ], 404);
+        }
+
+        $requestKey = $this->admissionRequestKey($request, $event, $invitee, $validated['request_id'] ?? null);
+        if ($requestKey && ($replay = $this->admissionReplay($event, $invitee, $requestKey, (int) $validated['guest_count']))) {
+            return $replay;
         }
 
         $validationMessage = $this->validateInviteeForGate($invitee);
@@ -416,8 +481,15 @@ class GateCheckInController extends Controller
             user: $request->user(),
             method: $method,
             expectedEventId: (int) $event->id,
+            expectedCheckedInCount: $validated['expected_checked_in_count'] ?? null,
+            requestKey: $requestKey,
+                gateOfficerLinkId: $request->attributes->get('gate_officer_link')?->id,
         );
 
+        if ($requestKey && (! empty($result['replayed']) || ! ($result['success'] ?? false))
+            && ($replay = $this->admissionReplay($event, $invitee, $requestKey, $guestCount))) {
+            return $replay;
+        }
         $invitee->refresh()->loadMissing('cardType');
 
         $newCheckedInCount = (int) ($invitee->checked_in_count ?? 0);
@@ -446,6 +518,8 @@ class GateCheckInController extends Controller
             'title' => $result['title'] ?? 'Check-in Successful',
             'message' => "{$invitee->name} has been checked in successfully.",
             'check_in_id' => $result['check_in_id'] ?? null,
+            'correction_token' => $this->correctionToken($request, $event, (int) $result['check_in_id']),
+            'guest_totals' => $this->guestTotals($event),
             'success_message' => [
                 'heading' => 'Check-in Successful',
                 'body' => "{$guestCount} guest(s) checked in successfully.",
@@ -464,11 +538,85 @@ class GateCheckInController extends Controller
                 'category' => $invitee->category ?? 'N/A',
                 'serial_number' => $invitee->serial_number ?? 'N/A',
                 'checked_in_time' => optional(
-                    $invitee->checked_in_at,
-                )->format('d M Y, h:i A') ?? now()->format('d M Y, h:i A'),
+                    $invitee->checked_in_at?->copy()->setTimezone('Africa/Dar_es_Salaam'),
+                )->format('d M Y, h:i A') ?? now('Africa/Dar_es_Salaam')->format('d M Y, h:i A'),
             ],
             'invitee' => $inviteePayload,
         ]);
+    }
+
+    private function admissionRequestKey(Request $request, Event $event, Invitee $invitee, ?string $requestId): ?string
+    {
+        if ($requestId === null) {
+            return null; // Existing clients remain compatible.
+        }
+        return hash('sha256', implode('|', [
+            $event->id, $invitee->id, $request->attributes->get('gate_officer_link') ? 'officer:'.$request->attributes->get('gate_officer_link')->id : ($request->user()?->id ?? 'shared'),
+            hash('sha256', $request->session()->token()), strtolower($requestId),
+        ]));
+    }
+
+    private function admissionReplay(Event $event, Invitee $invitee, string $key, int $count): ?JsonResponse
+    {
+        $record = CheckIn::query()->where('event_id', $event->id)
+            ->where('invitee_id', $invitee->id)->where('gate_request_key', $key)->first();
+        if (! $record) {
+            return null;
+        }
+        if ($record->status !== CheckIn::STATUS_SUCCESS || (int) $record->guests_checked_in !== $count) {
+            return response()->json([
+                'status' => 'error', 'title' => 'Request Already Used',
+                'message' => 'This admission was corrected or does not match the original request. Verify attendance before continuing.',
+            ], 409);
+        }
+        $invitee->refresh()->load('cardType');
+        $limit = $this->gateGuestLimit($invitee);
+        $admitted = (int) $invitee->checked_in_count;
+        return response()->json([
+            'status' => 'success', 'replayed' => true,
+            'title' => 'Already Recorded',
+            'message' => 'This admission was already recorded. No additional guests admitted.',
+            'check_in_id' => $record->id,
+            'guest_totals' => $this->guestTotals($event),
+            'invitee' => $this->inviteePayload($invitee, $this->allowedGuests($invitee),
+                $this->confirmedGuests($invitee), $limit, $admitted, max(0, $limit - $admitted)),
+        ]);
+    }
+
+    private function correctionToken(Request $request, Event $event, int $recordId): string
+    {
+        return \Illuminate\Support\Facades\Crypt::encryptString(json_encode([
+            'event' => $event->id, 'record' => $recordId,
+            'session' => hash('sha256', $request->session()->token()),
+            'user' => $request->user()?->id,
+            'officer' => $request->attributes->get('gate_officer_link')?->id,
+            'expires' => now()->addSeconds(30)->timestamp,
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    public function correct(Request $request, Event $event, CheckInService $service): JsonResponse
+    {
+        $this->authorizeGateAccess($event);
+        $validated = $request->validate([
+            'correction_token' => ['required', 'string', 'max:4096'],
+            'guest_count' => ['required', 'integer', 'min:0'],
+        ]);
+        try {
+            $token = json_decode(\Illuminate\Support\Facades\Crypt::decryptString($validated['correction_token']), true, 512, JSON_THROW_ON_ERROR);
+        } catch (\Throwable) {
+            abort(403);
+        }
+        abort_unless((int) ($token['event'] ?? 0) === (int) $event->id
+            && ($token['user'] ?? null) === $request->user()?->id
+            && ($token['officer'] ?? null) === $request->attributes->get('gate_officer_link')?->id
+            && hash_equals(hash('sha256', $request->session()->token()), (string) ($token['session'] ?? ''))
+            && (int) ($token['expires'] ?? 0) >= now()->timestamp, 403);
+        $result = $service->correctLatestAdmission((int) $event->id, (int) $token['record'], (int) $validated['guest_count'], $request->user(), $request->attributes->get('gate_officer_link')?->id);
+        return response()->json([
+            'status' => $result['success'] ? 'success' : 'error',
+            'message' => $result['message'],
+            'guest_totals' => $this->guestTotals($event),
+        ], $result['success'] ? 200 : 409);
     }
 
     private function responseStatusForServiceResult(array $result): string
@@ -484,7 +632,8 @@ class GateCheckInController extends Controller
 
     private function responseCodeForServiceResult(array $result): int
     {
-        return $this->responseStatusForServiceResult($result) === 'warning'
+        return ($result['title'] ?? null) === 'Invitation Changed'
+            || $this->responseStatusForServiceResult($result) === 'warning'
             ? 409
             : 422;
     }
@@ -492,106 +641,26 @@ class GateCheckInController extends Controller
     /**
      * Find invitee by QR token, QR hash, serial, phone, name, or short code.
      */
-    private function findInvitee(Event $event, string $searchValue): ?Invitee
+    private function findInvitees(Event $event, string $value): \Illuminate\Support\Collection
     {
-        $searchValue = trim($searchValue);
-        $lowerSearchValue = mb_strtolower($searchValue);
-        $tokenHash = hash('sha256', $searchValue);
-        $normalizedPhone = preg_replace('/\D+/', '', $searchValue);
-
-        $serialLike = '%' . $lowerSearchValue . '%';
-        $nameLike = '%' . $lowerSearchValue . '%';
-        $phoneLike = $normalizedPhone !== ''
-            ? '%' . $normalizedPhone . '%'
-            : '__NO_PHONE_MATCH__';
-
-        return Invitee::query()
-            ->with('cardType')
-            ->where('event_id', $event->id)
-            ->where(function ($query) use (
-                $searchValue,
-                $tokenHash,
-                $normalizedPhone,
-                $serialLike,
-                $nameLike,
-                $phoneLike
-            ) {
-                $query
-                    /*
-                     |--------------------------------------------------------------------------
-                     | Exact matches
-                     |--------------------------------------------------------------------------
-                     | Best and safest matches. These should always win.
-                     */
-                    ->where('serial_number', $searchValue)
-                    ->orWhere('short_code', $searchValue)
-                    ->orWhere('qr_token', $searchValue)
-                    ->orWhere('qr_token_hash', $tokenHash)
-                    ->orWhere('phone', $searchValue)
-
-                    /*
-                     |--------------------------------------------------------------------------
-                     | Partial serial search
-                     |--------------------------------------------------------------------------
-                     | Allows gate users to type only the last serial code.
-                     | Example:
-                     | GL2WFB finds ELV-2026-GL2WFB
-                     */
-                    ->orWhereRaw('LOWER(serial_number) LIKE ?', [$serialLike])
-
-                    /*
-                     |--------------------------------------------------------------------------
-                     | Short code fallback
-                     |--------------------------------------------------------------------------
-                     | Allows partial short-code search when the invitee gives only part
-                     | of the private invitee code.
-                     */
-                    ->orWhereRaw('LOWER(short_code) LIKE ?', [$serialLike])
-
-                    /*
-                     |--------------------------------------------------------------------------
-                     | Name fallback
-                     |--------------------------------------------------------------------------
-                     | Name search should be last because names can be duplicated.
-                     */
-                    ->orWhereRaw('LOWER(name) LIKE ?', [$nameLike]);
-
-                if ($normalizedPhone !== '' && $normalizedPhone !== $searchValue) {
-                    $query->orWhere('phone', $normalizedPhone);
-                }
-
-                if ($normalizedPhone !== '') {
-                    $query->orWhere('phone', 'like', $phoneLike);
-                }
-            })
-            ->orderByRaw(
-                "
-                CASE
-                    WHEN serial_number = ? THEN 1
-                    WHEN short_code = ? THEN 2
-                    WHEN qr_token = ? THEN 3
-                    WHEN qr_token_hash = ? THEN 4
-                    WHEN phone = ? THEN 5
-                    WHEN LOWER(serial_number) LIKE ? THEN 6
-                    WHEN LOWER(short_code) LIKE ? THEN 7
-                    WHEN phone LIKE ? THEN 8
-                    WHEN LOWER(name) LIKE ? THEN 9
-                    ELSE 99
-                END
-                ",
-                [
-                    $searchValue,
-                    $searchValue,
-                    $searchValue,
-                    $tokenHash,
-                    $searchValue,
-                    $serialLike,
-                    $serialLike,
-                    $phoneLike,
-                    $nameLike,
-                ]
-            )
-            ->first();
+        $base = Invitee::query()->with('cardType')->where('event_id', $event->id);
+        $exact = (clone $base)->where(function ($q) use ($value): void {
+            $q->where('serial_number', $value)->orWhere('short_code', $value)
+                ->orWhere('qr_token_hash', hash('sha256', $value));
+        })->orderBy('id')->limit(26)->get();
+        if ($exact->isNotEmpty()) {
+            return $exact;
+        }
+        $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($value)).'%';
+        $phone = preg_match('/^[+0-9 ()-]+$/', $value) ? preg_replace('/\D+/', '', $value) : '';
+        return $base->where(function ($q) use ($pattern, $phone): void {
+            $q->whereRaw("LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'", [$pattern])
+                ->orWhereRaw("LOWER(serial_number) LIKE ? ESCAPE '!'", [$pattern])
+                ->orWhereRaw("LOWER(short_code) LIKE ? ESCAPE '!'", [$pattern]);
+            if (strlen($phone) >= 4) {
+                $q->orWhereRaw("LOWER(COALESCE(phone, '')) LIKE ?", ['%'.$phone.'%']);
+            }
+        })->orderBy('name')->orderBy('id')->limit(26)->get();
     }
 
     /**
@@ -700,6 +769,30 @@ class GateCheckInController extends Controller
         return 1;
     }
 
+    public function statistics(Event $event): JsonResponse
+    {
+        $this->authorizeGateAccess($event);
+        return response()->json(['guest_totals' => $this->guestTotals($event)])
+            ->header('Cache-Control', 'no-store');
+    }
+
+    /** Event-wide guest counts, independent of roster filters and pagination. */
+    private function guestTotals(Event $event): array
+    {
+        // Use the same allowance precedence as Invitee and CheckInService.
+        // Card types use allowed_people in the current database schema.
+        $allowed = 'CASE WHEN invitees.allowed_guests > 0 THEN invitees.allowed_guests WHEN card_types.allowed_people > 0 THEN card_types.allowed_people ELSE 1 END';
+        $admitted = 'CASE WHEN invitees.checked_in_count > 0 THEN invitees.checked_in_count ELSE 0 END';
+        $remaining = "CASE WHEN COALESCE(invitees.card_status, 'active') IN ('active', 'generated', 'sent') AND ($allowed) > ($admitted) THEN ($allowed) - ($admitted) ELSE 0 END";
+        $totals = Invitee::query()->where('invitees.event_id', $event->id)
+            ->leftJoin('card_types', 'card_types.id', '=', 'invitees.card_type_id')
+            ->selectRaw("COALESCE(SUM($admitted), 0) AS admitted_total, COALESCE(SUM($remaining), 0) AS remaining_total")
+            ->toBase()->first();
+        $checkedIn = (int) $totals->admitted_total;
+        $remainingCount = (int) $totals->remaining_total;
+        return ['expected' => $checkedIn + $remainingCount, 'checked_in' => $checkedIn, 'remaining' => $remainingCount];
+    }
+
     private function confirmedGuests(Invitee $invitee): int
     {
         return max(0, (int) ($invitee->confirmed_guests ?? 0));
@@ -747,7 +840,7 @@ class GateCheckInController extends Controller
             'table_number' => $invitee->table_number ?? 'N/A',
             'category' => $invitee->category ?? 'N/A',
             'checked_in_at' => $invitee->checked_in_at
-                ? $invitee->checked_in_at->format('d M Y, h:i A')
+                ? $invitee->checked_in_at->copy()->setTimezone('Africa/Dar_es_Salaam')->format('d M Y, h:i A')
                 : null,
             'check_in_status' => $this->hasColumn('check_in_status')
                 ? ($invitee->check_in_status ?? null)
@@ -780,7 +873,8 @@ class GateCheckInController extends Controller
      */
     private function hasColumn(string $column): bool
     {
-        return Schema::hasColumn('invitees', $column);
+        static $columns = [];
+        return $columns[$column] ??= Schema::hasColumn('invitees', $column);
     }
     private function authorizeGateAccess(Event $event): void
     {

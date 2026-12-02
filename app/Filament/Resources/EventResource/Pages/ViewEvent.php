@@ -307,6 +307,34 @@ class ViewEvent extends ViewRecord
         return EventResource::getUrl('invitee-responses', ['record' => $this->record]);
     }
 
+    public string $gateOfficerName = '';
+    public string $gateOfficerEntrance = '';
+
+    public function createGateOfficerLink(): void
+    {
+        abort_unless(auth()->user()?->canManageEvent($this->record), 403);
+        $data = $this->validate([
+            'gateOfficerName' => ['required', 'string', 'max:100'],
+            'gateOfficerEntrance' => ['nullable', 'string', 'max:100'],
+        ]);
+        $token = bin2hex(random_bytes(32));
+        \App\Models\GateOfficerLink::create([
+            'event_id' => $this->record->getKey(),
+            'name' => trim($data['gateOfficerName']),
+            'gate_name' => trim($data['gateOfficerEntrance'] ?? '') ?: null,
+            'token' => $token,
+            'token_hash' => hash('sha256', $token),
+        ]);
+        $this->reset('gateOfficerName', 'gateOfficerEntrance');
+    }
+
+    public function revokeGateOfficerLink(int $id): void
+    {
+        abort_unless(auth()->user()?->canManageEvent($this->record), 403);
+        \App\Models\GateOfficerLink::query()->where('event_id', $this->record->getKey())
+            ->whereKey($id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
+    }
+
     public function enableGateShare(): void
     {
         abort_unless(auth()->user()?->canManageEvent($this->record), 403);

@@ -641,6 +641,25 @@ class Event extends Model
             : true;
     }
 
+    public function resolveRouteBinding($value, $field = null)
+    {
+        if ($field === 'gate_officer_token') {
+            $link = GateOfficerLink::query()
+                ->where('token_hash', hash('sha256', (string) $value))
+                ->whereNull('revoked_at')->first();
+
+            if (! $link) {
+                return null;
+            }
+
+            request()->attributes->set('gate_officer_link', $link);
+
+            return $link->event;
+        }
+
+        return parent::resolveRouteBinding($value, $field);
+    }
+
     public function gateShareUrl(): ?string
     {
         return $this->gate_share_token

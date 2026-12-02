@@ -68,8 +68,13 @@ class GateScannerSharingAccessTest extends TestCase
         $this->assertMatchesRegularExpression('~/g/[a-f0-9]{24}$~', $url);
         $this->assertNull($otherEvent->gateShareUrl());
 
-        $this->get($url)->assertOk();
-        $this->get($url.'/attendees')->assertOk()->assertJsonPath('total', 1);
+        $this->get($url)->assertOk()->assertSee('Expected')->assertSee('Checked in')->assertSee('Remaining')->assertSee('gateAttendanceProgress');
+        $this->getJson($url.'/statistics')->assertOk()
+            ->assertExactJson(['guest_totals' => ['expected' => 4, 'checked_in' => 0, 'remaining' => 4]]);
+        $this->get($url.'/attendees')->assertOk()->assertJsonPath('total', 1)
+            ->assertJsonPath('guest_totals.expected', 4)
+            ->assertJsonPath('guest_totals.checked_in', 0)
+            ->assertJsonPath('guest_totals.remaining', 4);
         $this->postJson($url.'/verify', ['search' => 'Other Guest'])->assertNotFound();
         $this->postJson($url.'/verify', ['search' => 'Group Guest'])
             ->assertOk()
@@ -81,6 +86,9 @@ class GateScannerSharingAccessTest extends TestCase
         $this->postJson($url.'/confirm', ['invitee_id' => $invitee->id, 'guest_count' => 3])
             ->assertOk()
             ->assertJsonPath('invitee.remaining_guests', 1)
+            ->assertJsonPath('guest_totals.expected', 4)
+            ->assertJsonPath('guest_totals.checked_in', 3)
+            ->assertJsonPath('guest_totals.remaining', 1)
             ->assertJsonMissingPath('invitee.short_code')
             ->assertJsonMissingPath('invitee.phone');
         $this->postJson($url.'/confirm', ['invitee_id' => $invitee->id, 'guest_count' => 2])
@@ -150,14 +158,25 @@ class GateScannerSharingAccessTest extends TestCase
 
         $this->actingAs($owner);
         $workspace = Livewire::test(ViewEvent::class, ['record' => $event->getRouteKey()])
-            ->assertSee('Create Staff Scanner Link')
+            ->assertSee('Gate Scanner Links')
+            ->assertSee('Create General Scanner Link')
             ->call('enableGateShare')
             ->assertSee('Copy Scanner Link');
 
         $this->assertNotNull($event->fresh()->gateShareUrl());
 
-        $workspace->call('disableGateShare')->assertSee('Create Staff Scanner Link');
+        $workspace->call('disableGateShare')->assertSee('Create General Scanner Link');
         $this->assertNull($event->fresh()->gateShareUrl());
+
+        $workspace->set('gateOfficerName', 'Entrance Officer')
+            ->set('gateOfficerEntrance', 'Main Entrance')
+            ->call('createGateOfficerLink')->assertHasNoErrors()->assertSee('Entrance Officer');
+        $link = \App\Models\GateOfficerLink::query()->where('event_id', $event->id)->sole();
+        $this->assertSame('Main Entrance', $link->gate_name);
+        $this->assertSame(hash('sha256', $link->token), $link->token_hash);
+        $this->assertNotSame($link->token, $link->getRawOriginal('token'));
+        $workspace->call('revokeGateOfficerLink', $link->id)->assertSee('Revoked');
+        $this->assertNotNull($link->fresh()->revoked_at);
     }
 
     public function test_authenticated_scanner_links_require_login_and_event_assignment(): void
@@ -213,4 +232,136 @@ class GateScannerSharingAccessTest extends TestCase
         $this->actingAs($officer)->get($scanner)->assertForbidden();
         $this->actingAs($officer)->get($namedScanner)->assertForbidden();
     }
+    public function test_camera_requires_exact_qr_and_single_card_is_admitted_once(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
+        $event = Event::query()->create(['user_id' => $owner->id, 'title' => 'Single gate',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE]);
+        $type = CardType::query()->create(['event_id' => $event->id, 'name' => 'Single',
+            'allowed_people' => 1, 'is_active' => true]);
+        $invitee = Invitee::query()->create(['event_id' => $event->id, 'card_type_id' => $type->id,
+            'name' => 'Single Guest', 'phone' => '255700000003', 'allowed_guests' => 1,
+            'card_status' => Invitee::CARD_STATUS_ACTIVE]);
+        $event->enableGateShare();
+        $url = $event->gateShareUrl();
+        $this->postJson($url.'/verify', ['source' => 'scanner', 'scanned_value' => 'Single Guest'])->assertNotFound();
+        $this->postJson($url.'/verify', ['source' => 'manual', 'search' => 'Single Guest'])->assertOk();
+        $this->assertSame(0, (int) $invitee->fresh()->checked_in_count);
+        $this->postJson($url.'/verify', ['source' => 'scanner', 'scanned_value' => $invitee->qr_token])
+            ->assertOk()->assertJsonPath('auto_checked_in', true)
+            ->assertJsonPath('guest_totals.checked_in', 1)
+            ->assertJsonPath('guest_totals.remaining', 0);
+        $this->getJson($url.'/statistics')->assertOk()->assertJsonPath('guest_totals.checked_in', 1);
+        $this->assertSame(1, (int) $invitee->fresh()->checked_in_count);
+        $this->postJson($url.'/verify', ['source' => 'scanner', 'scanned_value' => $invitee->qr_token])
+            ->assertOk()->assertJsonPath('status', 'warning');
+        $this->assertSame(1, (int) $invitee->fresh()->checked_in_count);
+    }
+    public function test_gate_correction_reduces_admission_and_preserves_original_record(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
+        $event = Event::query()->create(['user_id' => $owner->id, 'title' => 'Correction gate',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE]);
+        $type = CardType::query()->create(['event_id' => $event->id, 'name' => 'Family',
+            'allowed_people' => 5, 'is_active' => true]);
+        $invitee = Invitee::query()->create(['event_id' => $event->id, 'card_type_id' => $type->id,
+            'name' => 'Family Guest', 'phone' => '255700000004', 'allowed_guests' => 5,
+            'card_status' => Invitee::CARD_STATUS_ACTIVE]);
+        $event->enableGateShare();
+        $url = $event->gateShareUrl();
+        $this->withSession(['_token' => 'gate-correction-test-session']);
+        $admission = $this->postJson($url.'/confirm', [
+            'invitee_id' => $invitee->id, 'guest_count' => 5, 'expected_checked_in_count' => 0,
+        ])->assertOk();
+        $token = $admission->json('correction_token');
+        $original = $admission->json('check_in_id');
+        $this->assertNotEmpty($token);
+        $this->postJson($url.'/correct', ['correction_token' => 'invalid', 'guest_count' => 3])->assertForbidden();
+        $this->postJson($url.'/correct', ['correction_token' => $token, 'guest_count' => 3])
+            ->assertOk()->assertJsonPath('guest_totals.checked_in', 3)->assertJsonPath('guest_totals.remaining', 2);
+        $this->assertSame(3, (int) $invitee->fresh()->checked_in_count);
+        $this->assertDatabaseHas('check_ins', ['id' => $original, 'status' => CheckIn::STATUS_CANCELLED, 'guests_checked_in' => 5]);
+        $this->assertDatabaseHas('check_ins', ['invitee_id' => $invitee->id, 'status' => CheckIn::STATUS_SUCCESS, 'guests_checked_in' => 3]);
+        $this->postJson($url.'/correct', ['correction_token' => $token, 'guest_count' => 2])->assertConflict();
+        $next = $this->postJson($url.'/confirm', ['invitee_id' => $invitee->id, 'guest_count' => 1, 'expected_checked_in_count' => 3])->assertOk();
+        $this->travel(31)->seconds();
+        $this->postJson($url.'/correct', ['correction_token' => $next->json('correction_token'), 'guest_count' => 0])->assertForbidden();
+        $this->assertSame(4, (int) $invitee->fresh()->checked_in_count);
+    }
+    public function test_admission_request_replay_does_not_admit_again_and_correction_prevents_reuse(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
+        $event = Event::query()->create(['user_id' => $owner->id, 'title' => 'Retry gate',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE]);
+        $type = CardType::query()->create(['event_id' => $event->id, 'name' => 'Family',
+            'allowed_people' => 5, 'is_active' => true]);
+        $invitee = Invitee::query()->create(['event_id' => $event->id, 'card_type_id' => $type->id,
+            'name' => 'Retry Guest', 'phone' => '255700000005', 'allowed_guests' => 5,
+            'card_status' => Invitee::CARD_STATUS_ACTIVE]);
+        $event->enableGateShare();
+        $url = $event->gateShareUrl();
+        $this->withSession(['_token' => 'gate-retry-test-session']);
+        $payload = ['invitee_id' => $invitee->id, 'guest_count' => 2,
+            'expected_checked_in_count' => 0, 'request_id' => (string) \Illuminate\Support\Str::uuid()];
+        $first = $this->postJson($url.'/confirm', $payload)->assertOk();
+        $this->postJson($url.'/confirm', $payload)->assertOk()
+            ->assertJsonPath('replayed', true)->assertJsonPath('check_in_id', $first->json('check_in_id'))
+            ->assertJsonPath('guest_totals.checked_in', 2);
+        $this->assertSame(2, (int) $invitee->fresh()->checked_in_count);
+        $this->postJson($url.'/confirm', array_replace($payload, ['guest_count' => 3]))->assertConflict();
+        $this->postJson($url.'/correct', ['correction_token' => $first->json('correction_token'), 'guest_count' => 1])->assertOk();
+        $this->postJson($url.'/confirm', $payload)->assertConflict();
+        $this->assertSame(1, (int) $invitee->fresh()->checked_in_count);
+        $this->postJson($url.'/confirm', array_replace($payload, [
+            'request_id' => (string) \Illuminate\Support\Str::uuid(), 'expected_checked_in_count' => 1,
+        ]))->assertOk();
+        $this->assertSame(3, (int) $invitee->fresh()->checked_in_count);
+    }
+
+    public function test_individual_gate_links_are_revocable_and_have_separate_scan_history(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
+        $event = Event::query()->create(['user_id' => $owner->id, 'title' => 'Officer gate',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE]);
+        $type = CardType::query()->create(['event_id' => $event->id, 'name' => 'Double',
+            'allowed_people' => 2, 'is_active' => true]);
+        $invitee = Invitee::query()->create(['event_id' => $event->id, 'card_type_id' => $type->id,
+            'name' => 'Officer Guest', 'phone' => '255700000006', 'allowed_guests' => 2,
+            'card_status' => Invitee::CARD_STATUS_ACTIVE]);
+        $links = collect(['Officer One', 'Officer Two'])->map(function ($name) use ($event) {
+            $token = bin2hex(random_bytes(32));
+            return \App\Models\GateOfficerLink::create(['event_id' => $event->id, 'name' => $name,
+                'gate_name' => 'Main Entrance', 'token' => $token, 'token_hash' => hash('sha256', $token)]);
+        });
+        [$first, $second] = $links->all();
+        $url = $first->scannerUrl();
+        $this->get($url)->assertOk()->assertSee('Officer One')->assertSee('Main Entrance');
+        $this->getJson($url.'/statistics')->assertOk()->assertJsonPath('guest_totals.expected', 2);
+        $this->withSession(['_token' => 'officer-link-test']);
+        $admission = $this->postJson($url.'/confirm', ['invitee_id' => $invitee->id,
+            'guest_count' => 1, 'expected_checked_in_count' => 0,
+            'request_id' => (string) \Illuminate\Support\Str::uuid()])->assertOk();
+        $this->assertDatabaseHas('check_ins', ['id' => $admission->json('check_in_id'), 'gate_officer_link_id' => $first->id]);
+        $this->getJson($url.'/scans')->assertOk()->assertJsonPath('total', 1);
+        $this->getJson($second->scannerUrl().'/scans')->assertOk()->assertJsonPath('total', 0);
+        $this->postJson($second->scannerUrl().'/correct', ['correction_token' => $admission->json('correction_token'),
+            'guest_count' => 0])->assertForbidden();
+        // A second officer who verified the old count cannot accidentally admit
+        // another guest with that stale selection. A fresh selection is allowed.
+        $this->postJson($second->scannerUrl().'/confirm', [
+            'invitee_id' => $invitee->id, 'guest_count' => 1, 'expected_checked_in_count' => 0,
+            'request_id' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertStatus(409);
+        $this->assertSame(1, (int) $invitee->fresh()->checked_in_count);
+        $this->postJson($second->scannerUrl().'/confirm', [
+            'invitee_id' => $invitee->id, 'guest_count' => 1, 'expected_checked_in_count' => 1,
+            'request_id' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertOk()->assertJsonPath('guest_totals.remaining', 0);
+        $this->getJson($second->scannerUrl().'/scans')->assertOk()->assertJsonPath('total', 1);
+        $first->update(['revoked_at' => now()]);
+        $this->get($url)->assertNotFound();
+        $this->postJson($url.'/confirm', ['invitee_id' => $invitee->id, 'guest_count' => 1])->assertNotFound();
+        $this->get($second->scannerUrl())->assertOk();
+    }
+
 }
