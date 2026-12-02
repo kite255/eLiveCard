@@ -34,6 +34,7 @@ class GateCheckInController extends Controller
         return view('gate.check-in', [
             'event' => $event,
             'recentCheckIns' => $recentCheckIns,
+            'guestTotals' => $this->guestTotals($event),
             'usingSharedLink' => request()->routeIs('gate.share.*'),
         ]);
     }
@@ -113,6 +114,7 @@ class GateCheckInController extends Controller
             'last_page' => $page->lastPage(),
             'total' => $page->total(),
             'recent' => $recent->values(),
+            'guest_totals' => $this->guestTotals($event),
         ]);
     }
 
@@ -446,6 +448,7 @@ class GateCheckInController extends Controller
             'title' => $result['title'] ?? 'Check-in Successful',
             'message' => "{$invitee->name} has been checked in successfully.",
             'check_in_id' => $result['check_in_id'] ?? null,
+            'guest_totals' => $this->guestTotals($event),
             'success_message' => [
                 'heading' => 'Check-in Successful',
                 'body' => "{$guestCount} guest(s) checked in successfully.",
@@ -698,6 +701,32 @@ class GateCheckInController extends Controller
         }
 
         return 1;
+    }
+
+    /** Event-wide guest counts, independent of roster filters and pagination. */
+    private function guestTotals(Event $event): array
+    {
+        $expected = 0;
+        $checkedIn = 0;
+        $remaining = 0;
+
+        Invitee::query()->where('event_id', $event->id)->with('cardType')
+            ->chunkById(500, function ($invitees) use (&$expected, &$checkedIn, &$remaining): void {
+                foreach ($invitees as $invitee) {
+                    $admitted = max(0, (int) $invitee->checked_in_count);
+                    $checkedIn += $admitted;
+                    if (in_array($invitee->card_status ?? 'active', ['active', 'generated', 'sent'], true)) {
+                        $allowed = $this->gateGuestLimit($invitee);
+                        $expected += $allowed;
+                        $remaining += max(0, $allowed - $admitted);
+                    } else {
+                        // Preserve already admitted guests even if their card is later blocked.
+                        $expected += $admitted;
+                    }
+                }
+            });
+
+        return ['expected' => $expected, 'checked_in' => $checkedIn, 'remaining' => $remaining];
     }
 
     private function confirmedGuests(Invitee $invitee): int
