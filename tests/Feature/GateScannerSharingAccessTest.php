@@ -68,7 +68,9 @@ class GateScannerSharingAccessTest extends TestCase
         $this->assertMatchesRegularExpression('~/g/[a-f0-9]{24}$~', $url);
         $this->assertNull($otherEvent->gateShareUrl());
 
-        $this->get($url)->assertOk()->assertSee('Expected')->assertSee('Checked in')->assertSee('Remaining');
+        $this->get($url)->assertOk()->assertSee('Expected')->assertSee('Checked in')->assertSee('Remaining')->assertSee('gateAttendanceProgress');
+        $this->getJson($url.'/statistics')->assertOk()
+            ->assertExactJson(['guest_totals' => ['expected' => 4, 'checked_in' => 0, 'remaining' => 4]]);
         $this->get($url.'/attendees')->assertOk()->assertJsonPath('total', 1)
             ->assertJsonPath('guest_totals.expected', 4)
             ->assertJsonPath('guest_totals.checked_in', 0)
@@ -235,7 +237,10 @@ class GateScannerSharingAccessTest extends TestCase
         $this->postJson($url.'/verify', ['source' => 'manual', 'search' => 'Single Guest'])->assertOk();
         $this->assertSame(0, (int) $invitee->fresh()->checked_in_count);
         $this->postJson($url.'/verify', ['source' => 'scanner', 'scanned_value' => $invitee->qr_token])
-            ->assertOk()->assertJsonPath('auto_checked_in', true);
+            ->assertOk()->assertJsonPath('auto_checked_in', true)
+            ->assertJsonPath('guest_totals.checked_in', 1)
+            ->assertJsonPath('guest_totals.remaining', 0);
+        $this->getJson($url.'/statistics')->assertOk()->assertJsonPath('guest_totals.checked_in', 1);
         $this->assertSame(1, (int) $invitee->fresh()->checked_in_count);
         $this->postJson($url.'/verify', ['source' => 'scanner', 'scanned_value' => $invitee->qr_token])
             ->assertOk()->assertJsonPath('status', 'warning');
@@ -289,7 +294,8 @@ class GateScannerSharingAccessTest extends TestCase
             'expected_checked_in_count' => 0, 'request_id' => (string) \Illuminate\Support\Str::uuid()];
         $first = $this->postJson($url.'/confirm', $payload)->assertOk();
         $this->postJson($url.'/confirm', $payload)->assertOk()
-            ->assertJsonPath('replayed', true)->assertJsonPath('check_in_id', $first->json('check_in_id'));
+            ->assertJsonPath('replayed', true)->assertJsonPath('check_in_id', $first->json('check_in_id'))
+            ->assertJsonPath('guest_totals.checked_in', 2);
         $this->assertSame(2, (int) $invitee->fresh()->checked_in_count);
         $this->postJson($url.'/confirm', array_replace($payload, ['guest_count' => 3]))->assertConflict();
         $this->postJson($url.'/correct', ['correction_token' => $first->json('correction_token'), 'guest_count' => 1])->assertOk();
