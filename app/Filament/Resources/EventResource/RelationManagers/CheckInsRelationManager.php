@@ -91,9 +91,12 @@ class CheckInsRelationManager extends RelationManager
                             ->label('Serial Number')
                             ->disabled(),
 
-                        Forms\Components\TextInput::make('checkedInBy.name')
-                            ->label('Gate User')
-                            ->disabled(),
+                        Forms\Components\Placeholder::make('scanner_attribution')
+                            ->label('Scanned by')
+                            ->content(fn (?CheckIn $record): string => $record?->scannerAttribution() ?? '-'),
+                        Forms\Components\Placeholder::make('scanner_entrance')
+                            ->label('Entrance')
+                            ->content(fn (?CheckIn $record): string => $record?->gateOfficerLink?->gate_name ?? '-'),
                     ])
                     ->columns(2),
 
@@ -146,6 +149,7 @@ class CheckInsRelationManager extends RelationManager
                     ->with([
                         'invitee',
                         'checkedInBy',
+                        'gateOfficerLink',
                     ])
             )
             ->defaultSort('checked_in_at', 'desc')
@@ -246,11 +250,14 @@ class CheckInsRelationManager extends RelationManager
                     })
                     ->sortable(),
 
-                Tables\Columns\TextColumn::make('checkedInBy.name')
-                    ->label('Gate User')
-                    ->searchable()
-                    ->sortable()
-                    ->placeholder('System')
+                Tables\Columns\TextColumn::make('scanner_attribution')
+                    ->label('Scanned by')
+                    ->state(fn (CheckIn $record): string => $record->scannerAttribution())
+                    ->description(fn (CheckIn $record): ?string => $record->gateOfficerLink?->gate_name)
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->where(function (Builder $query) use ($search): void {
+                        $query->whereHas('gateOfficerLink', fn (Builder $q) => $q->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($search).'%']))
+                            ->orWhereHas('checkedInBy', fn (Builder $q) => $q->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($search).'%']));
+                    }))
                     ->toggleable(),
 
                 Tables\Columns\TextColumn::make('checked_in_at')
@@ -300,8 +307,15 @@ class CheckInsRelationManager extends RelationManager
                         'gate_scanner' => 'Gate Scanner',
                     ]),
 
+                Tables\Filters\SelectFilter::make('gate_officer_link_id')
+                    ->label('Scanner officer')
+                    ->options(fn (): array => \App\Models\GateOfficerLink::query()
+                        ->where('event_id', $this->getOwnerRecord()->getKey())->orderBy('name')->get()
+                        ->mapWithKeys(fn ($link) => [$link->id => $link->name.($link->gate_name ? ' · '.$link->gate_name : '')])->all())
+                    ->searchable(),
+
                 Tables\Filters\SelectFilter::make('checked_in_by')
-                    ->label('Gate User')
+                    ->label('Logged-in user')
                     ->relationship(
                         name: 'checkedInBy',
                         titleAttribute: 'name'
