@@ -487,7 +487,13 @@ class EventResource extends Resource
                     ->description('Choose the single WhatsApp template used by Send WhatsApp in Invitees.')
                     ->icon('heroicon-o-chat-bubble-left-right')
                     ->schema([
+                        Forms\Components\Placeholder::make('automatic_whatsapp_template')
+                            ->label('Automatic WhatsApp Template')
+                            ->content(fn () => config('whatsapp_templates.invitation.name').' ('.config('whatsapp_templates.invitation.language').')')
+                            ->visible(fn () => \App\Services\WhatsAppPurposeRouter::enabled()),
                         Forms\Components\Select::make('default_whatsapp_template_id')
+                            ->visible(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
+                            ->dehydrated(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
                             ->label('Default WhatsApp Template')
                             ->default(fn (): ?int => \App\Models\MessageTemplate::query()
                                 ->whereNull('event_id')
