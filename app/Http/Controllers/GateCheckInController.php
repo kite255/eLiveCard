@@ -196,6 +196,7 @@ class GateCheckInController extends Controller
         $validated = $request->validate([
             'scanned_value' => ['nullable', 'string', 'max:255'],
             'source' => ['nullable', 'in:scanner,manual'],
+            'request_id' => ['nullable', 'uuid'],
             'selected_invitee_id' => ['nullable', 'integer'],
             'search' => ['nullable', 'string', 'max:255'],
         ]);
@@ -274,6 +275,11 @@ class GateCheckInController extends Controller
             ], 404);
         }
 
+        $requestKey = $isScan ? $this->admissionRequestKey($request, $event, $invitee, $validated['request_id'] ?? null) : null;
+        if ($requestKey && ($replay = $this->admissionReplay($event, $invitee, $requestKey, 1))) {
+            return $replay;
+        }
+
         $validationMessage = $this->validateInviteeForGate($invitee);
 
         $allowedGuests = $this->allowedGuests($invitee);
@@ -321,7 +327,12 @@ class GateCheckInController extends Controller
                 invitee: $invitee, guestsCount: 1, user: $request->user(),
                 method: CheckIn::METHOD_QR, expectedEventId: (int) $event->id,
                 expectedCheckedInCount: 0, expectedQrHash: hash('sha256', $searchValue), singleOnly: true,
+                requestKey: $requestKey,
             );
+            if ($requestKey && (! empty($result['replayed']) || ! ($result['success'] ?? false))
+                && ($replay = $this->admissionReplay($event, $invitee, $requestKey, 1))) {
+                return $replay;
+            }
             $invitee->refresh()->load('cardType');
             $currentLimit = $this->gateGuestLimit($invitee);
             $currentCount = (int) $invitee->checked_in_count;
@@ -382,6 +393,7 @@ class GateCheckInController extends Controller
             'invitee_id' => ['required', 'integer'],
             'guest_count' => ['required', 'integer', 'min:1'],
             'expected_checked_in_count' => ['nullable', 'integer', 'min:0'],
+            'request_id' => ['nullable', 'uuid'],
             'checkin_method' => [
                 'nullable',
                 'string',
@@ -401,6 +413,11 @@ class GateCheckInController extends Controller
                 'title' => 'Invitee Not Found',
                 'message' => 'This invitee does not belong to the selected event.',
             ], 404);
+        }
+
+        $requestKey = $this->admissionRequestKey($request, $event, $invitee, $validated['request_id'] ?? null);
+        if ($requestKey && ($replay = $this->admissionReplay($event, $invitee, $requestKey, (int) $validated['guest_count']))) {
+            return $replay;
         }
 
         $validationMessage = $this->validateInviteeForGate($invitee);
@@ -469,8 +486,13 @@ class GateCheckInController extends Controller
             method: $method,
             expectedEventId: (int) $event->id,
             expectedCheckedInCount: $validated['expected_checked_in_count'] ?? null,
+            requestKey: $requestKey,
         );
 
+        if ($requestKey && (! empty($result['replayed']) || ! ($result['success'] ?? false))
+            && ($replay = $this->admissionReplay($event, $invitee, $requestKey, $guestCount))) {
+            return $replay;
+        }
         $invitee->refresh()->loadMissing('cardType');
 
         $newCheckedInCount = (int) ($invitee->checked_in_count ?? 0);
@@ -523,6 +545,43 @@ class GateCheckInController extends Controller
                 )->format('d M Y, h:i A') ?? now()->format('d M Y, h:i A'),
             ],
             'invitee' => $inviteePayload,
+        ]);
+    }
+
+    private function admissionRequestKey(Request $request, Event $event, Invitee $invitee, ?string $requestId): ?string
+    {
+        if ($requestId === null) {
+            return null; // Existing clients remain compatible.
+        }
+        return hash('sha256', implode('|', [
+            $event->id, $invitee->id, $request->user()?->id ?? 'shared',
+            hash('sha256', $request->session()->token()), strtolower($requestId),
+        ]));
+    }
+
+    private function admissionReplay(Event $event, Invitee $invitee, string $key, int $count): ?JsonResponse
+    {
+        $record = CheckIn::query()->where('event_id', $event->id)
+            ->where('invitee_id', $invitee->id)->where('gate_request_key', $key)->first();
+        if (! $record) {
+            return null;
+        }
+        if ($record->status !== CheckIn::STATUS_SUCCESS || (int) $record->guests_checked_in !== $count) {
+            return response()->json([
+                'status' => 'error', 'title' => 'Request Already Used',
+                'message' => 'This admission was corrected or does not match the original request. Verify attendance before continuing.',
+            ], 409);
+        }
+        $invitee->refresh()->load('cardType');
+        $limit = $this->gateGuestLimit($invitee);
+        $admitted = (int) $invitee->checked_in_count;
+        return response()->json([
+            'status' => 'success', 'replayed' => true,
+            'title' => 'Already Recorded',
+            'message' => 'This admission was already recorded. No additional guests admitted.',
+            'check_in_id' => $record->id,
+            'invitee' => $this->inviteePayload($invitee, $this->allowedGuests($invitee),
+                $this->confirmedGuests($invitee), $limit, $admitted, max(0, $limit - $admitted)),
         ]);
     }
 
