@@ -288,6 +288,50 @@ class GateScannerSharingAccessTest extends TestCase
         $this->postJson($url.'/correct', ['correction_token' => $next->json('correction_token'), 'guest_count' => 0])->assertForbidden();
         $this->assertSame(4, (int) $invitee->fresh()->checked_in_count);
     }
+    public function test_admin_can_uncheck_after_expiry_without_deleting_scan_history(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN, 'is_active' => true]);
+        $stranger = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN, 'is_active' => true]);
+        $officer = User::factory()->create(['role' => User::ROLE_CHECK_IN_OFFICER, 'is_active' => true]);
+        $event = Event::query()->create(['user_id' => $owner->id, 'title' => 'Admin reversal',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE]);
+        $type = CardType::query()->create(['event_id' => $event->id, 'name' => 'Family',
+            'allowed_people' => 5, 'is_active' => true]);
+        $invitee = Invitee::query()->create(['event_id' => $event->id, 'card_type_id' => $type->id,
+            'name' => 'Reset Guest', 'phone' => '255700000009', 'allowed_guests' => 5,
+            'rsvp_status' => 'attending', 'card_status' => Invitee::CARD_STATUS_ACTIVE]);
+        $event->enableGateShare();
+        $url = $event->gateShareUrl();
+        $payload = ['invitee_id' => $invitee->id, 'guest_count' => 2, 'expected_checked_in_count' => 0,
+            'request_id' => (string) \Illuminate\Support\Str::uuid()];
+        $first = $this->postJson($url.'/confirm', $payload)->assertOk();
+        $second = $this->postJson($url.'/confirm', ['invitee_id' => $invitee->id, 'guest_count' => 3,
+            'expected_checked_in_count' => 2])->assertOk();
+        $this->travel(31)->seconds();
+        $service = app(\App\Services\CheckInService::class);
+        $latest = (int) $second->json('check_in_id');
+        foreach ([$stranger, $officer] as $unauthorized) {
+            try {
+                $service->uncheckInvitee($event->id, $invitee->id, $unauthorized, 5, $latest, 'Test');
+                $this->fail('Unauthorized reversal succeeded.');
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $exception) {
+                $this->assertSame(403, $exception->getStatusCode());
+            }
+        }
+        $this->assertFalse($service->uncheckInvitee($event->id, $invitee->id, $owner, 2, (int) $first->json('check_in_id'), 'Stale')['success']);
+        $result = $service->uncheckInvitee($event->id, $invitee->id, $owner, 5, $latest, 'Accidental admission');
+        $this->assertTrue($result['success']);
+        $this->assertDatabaseHas('invitees', ['id' => $invitee->id, 'checked_in_count' => 0,
+            'check_in_status' => 'not_checked_in', 'checked_in_at' => null, 'rsvp_status' => 'attending']);
+        $this->assertDatabaseHas('check_ins', ['id' => $first->json('check_in_id'), 'status' => CheckIn::STATUS_CANCELLED, 'guests_checked_in' => 2]);
+        $this->assertDatabaseHas('check_ins', ['id' => $latest, 'status' => CheckIn::STATUS_CANCELLED, 'guests_checked_in' => 3]);
+        $this->assertFalse($service->uncheckInvitee($event->id, $invitee->id, $owner, 5, $latest, 'Repeat')['success']);
+        $this->getJson($url.'/statistics')->assertOk()->assertJsonPath('guest_totals.checked_in', 0);
+        $this->postJson($url.'/confirm', $payload)->assertConflict();
+        $this->postJson($url.'/confirm', array_replace($payload, ['request_id' => (string) \Illuminate\Support\Str::uuid()]))->assertOk();
+        $this->assertSame(2, (int) $invitee->fresh()->checked_in_count);
+    }
+
     public function test_admission_request_replay_does_not_admit_again_and_correction_prevents_reuse(): void
     {
         $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);

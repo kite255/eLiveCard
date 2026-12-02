@@ -994,6 +994,91 @@
             }
         }
         [hidden] { display: none !important; }
+
+        [hidden] { display: none !important; }
+        .gate-settings-trigger { background: transparent; color: white; border: 1px solid #ffffff66; border-radius: 8px; padding: 8px; font-size: 18px; cursor: pointer; }
+        .gate-dialog { border: 0; border-radius: 16px; padding: 18px; width: min(92vw, 390px); max-height: 90dvh; overflow: auto; color: #111827; background: white; box-shadow: 0 12px 48px #0004; }
+        .gate-dialog::backdrop { background: #11182799; }
+        .gate-dialog h2 { font-size: 18px; margin: 0 0 12px; }
+        .gate-dialog p { margin: 6px 0; font-size: 13px; }
+        .gate-pref { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-bottom:1px solid #e2e8f0; }
+        .gate-pref input { width:22px; height:22px; accent-color:#213B73; }
+        .gate-dialog select { padding:10px; border:1px solid #cbd5e1; border-radius:8px; background:white; color:#111827; font:inherit; min-width:0; }
+        .gate-dialog-actions { display:grid; gap:8px; margin-top:12px; }
+        .gate-dialog-actions button { min-height:44px; }
+        #gateCorrection { margin:8px 0; padding:8px 12px; border:1px solid #cbd5e1; border-radius:10px; background:white; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:13px; }
+        #gateCorrection button, #popupUndoButton { min-height:44px; }
+        .gate-quantity { display:flex; gap:5px; margin:12px 0; }
+        .gate-quantity button { flex:1; min-width:0; min-height:44px; border:1px solid #cbd5e1; border-radius:8px; background:#f1f5f9; color:#111827; font-weight:700; }
+        .gate-quantity button[aria-pressed="true"] { background:#213B73; color:white; }
+        .gate-quantity select { flex:1; }
+        .gate-correct-preview { background:#f8fafc; border-radius:8px; padding:10px; }
+        .gate-correct-preview p { display:flex; justify-content:space-between; gap:8px; }
+        .popup-overlay.gate-success .popup-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+        .popup-overlay.gate-success .popup-info { padding:8px; border-radius:10px; text-align:center; }
+        .popup-overlay.gate-success .popup-info span { font-size:11px; }
+        .popup-overlay.gate-success .popup-info strong { font-size:17px; }
+        .popup-overlay.gate-success .popup-header { padding:14px 12px; }
+        .popup-overlay.gate-success .popup-icon { width:40px; height:40px; font-size:24px; margin-bottom:5px; }
+        .popup-overlay.gate-success .popup-title { font-size:21px; }
+        .popup-overlay.gate-success .popup-name-box { padding:8px; margin-bottom:8px; }
+        .popup-overlay.gate-success .popup-actions { position:static; padding:4px 0 8px; margin-top:8px; gap:6px; }
+        .popup-overlay.gate-success .popup-actions button { min-height:44px; border-radius:10px; }
+        .popup-overlay.gate-success .popup-time { margin-top:8px; }
+        @media(max-width:600px) {
+            .gate-dialog { margin:auto auto 0; width:100%; max-width:100%; border-radius:16px 16px 0 0; padding-bottom:calc(18px + env(safe-area-inset-bottom)); }
+            .popup-overlay.gate-success { align-items:center; padding:12px; }
+            .popup-overlay.gate-success .popup-card { height:auto; max-height:calc(100dvh - 24px); border-radius:16px; }
+            .popup-overlay.gate-success .popup-body { padding:12px; }
+        }
+        .camera-preview { position:relative; }
+        .camera-recovery { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:16px; text-align:center; color:white; background:#18212d; border-radius:12px; }
+        .camera-recovery button { min-height:44px; }
+        .camera-choice { display:flex; align-items:center; gap:8px; margin:0 0 10px; font-size:13px; }
+        .camera-choice select { flex:1; min-width:0; padding:8px; border:1px solid #cbd5e1; border-radius:8px; background:white; color:#111827; }
+        @media(max-width:600px) {
+            .gate-tabs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); overflow:visible; gap:5px; margin:10px 0; }
+            .gate-tab { padding:8px 3px; font-size:11px; white-space:normal; line-height:1.25; min-width:0; min-height:44px; }
+            .event-card { padding:12px; margin-bottom:10px; }
+            .event-title { font-size:18px; }
+            .event-meta { font-size:12px; }
+        }
+        .gate-tab { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; flex:1; }
+        .gate-tab svg,.gate-settings-trigger svg,.gate-camera-toggle svg { width:19px; height:19px; flex:none; }
+        .gate-settings-trigger,.gate-camera-toggle { display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:7px; }
+        .gate-panel-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+        .gate-panel-heading .panel-title { margin:0; }
+        .gate-camera-toggle { color:var(--blue); background:transparent; }
+        .camera-recovery > svg { width:36px; height:36px; color:#cbd5e1; }
+        .camera-recovery span { font-size:13px; color:#cbd5e1; }
+        .camera-recovery button { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:8px 14px; }
+        .camera-recovery button svg { width:16px; height:16px; }
+        .gate-search-field { display:flex; align-items:center; position:relative; min-width:0; flex:1; }
+        .gate-search-field svg { position:absolute; left:11px; width:17px; height:17px; color:#64748b; pointer-events:none; }
+        #manualInput { width:100%; padding-left:34px; }
+        .gate-manual-panel .search-box { display:flex; flex-direction:column; gap:8px; }
+        .gate-manual-panel .search-box button { width:100%; }
+        @media(max-width:600px) {
+            :root { --topbar-height:58px; }
+            .topbar { padding:6px 12px; }
+            .brand-wrap { gap:8px; }
+            .brand-logo { width:82px; }
+            .header-strip { display:none; }
+            .brand { font-size:16px; }
+            .container { margin:10px auto; padding-left:10px; padding-right:10px; }
+            .event-card { padding:10px; border-radius:10px; margin-bottom:8px; }
+            .event-title { font-size:16px; margin-bottom:3px; }
+            .gate-tabs { margin:8px 0; gap:4px; }
+            .gate-tab { min-height:52px; padding:6px 2px; border-radius:9px; }
+            .gate-scan-layout { display:block; background:white; border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+            .gate-scan-layout > .panel { border:0; box-shadow:none; border-radius:0; padding:12px; }
+            .gate-manual-panel { border-top:1px solid var(--border) !important; }
+            .gate-manual-panel .panel-title { font-size:14px; margin-bottom:8px; }
+            .gate-camera-panel #reader { min-height:220px; }
+            .gate-camera-panel .camera-help.active { padding:6px 0; background:transparent; border:0; font-size:12px; }
+            .gate-camera-panel .camera-help p { margin:4px 0; color:var(--muted); }
+            .gate-camera-panel .scanner-status { font-size:12px; }
+        }
     </style>
 </head>
 <body>
@@ -1013,18 +1098,18 @@
             <div class="brand">Gate Check-in</div>
         </div>
 
-        <div class="badge">{{ isset($gateOfficerLink) ? 'Officer Scanner' : 'Scanner' }}</div>
+        <button type="button" class="gate-settings-trigger" onclick="openGateSettings()" aria-label="Scanner settings" title="Scanner settings"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="m9 3-.6 2.4-2 .9L4 5.5 2 9l1.8 1.7v2.6L2 15l2 3.5 2.4-.8 2 .9L9 21h6l.6-2.4 2-.9 2.4.8 2-3.5-1.8-1.7v-2.6L22 9l-2-3.5-2.4.8-2-.9L15 3z"/></svg></button>
     </div>
 </header>
 
 <div class="container">
     <div class="event-card">
         <h1 class="event-title">{{ $event->title ?? $event->name ?? 'Event' }}</h1>
-        @if(isset($gateOfficerLink))
-            <div class="event-meta">{{ $gateOfficerLink->name }} @if($gateOfficerLink->gate_name) · {{ $gateOfficerLink->gate_name }} @endif</div>
-        @endif
-
         <div class="event-meta">
+            @if(isset($gateOfficerLink))
+                {{ $gateOfficerLink->name }} @if($gateOfficerLink->gate_name) · {{ $gateOfficerLink->gate_name }} @endif
+                @if(!empty($event->event_date)) · @endif
+            @endif
             @if(! empty($event->event_date))
                 {{ \Illuminate\Support\Carbon::parse($event->event_date)->format('d M Y') }}
             @endif
@@ -1036,17 +1121,26 @@
     </div>
 
     <nav class="gate-tabs" aria-label="Gate scanner sections">
-        <button type="button" class="gate-tab active" data-tab="scan" onclick="switchGateTab('scan')">Scan</button>
-        <button type="button" class="gate-tab" data-tab="attendees" onclick="switchGateTab('attendees')">All Attendees</button>
-        <button type="button" class="gate-tab" data-tab="statistics" onclick="switchGateTab('statistics')">Statistics</button>
-        <button type="button" class="gate-tab" data-tab="recent" onclick="switchGateTab('recent')">{{ ($usingSharedLink ?? false) && !isset($gateOfficerLink) ? 'All Scans' : 'My Recent Scans' }}</button>
+        <button type="button" class="gate-tab active" data-tab="scan" onclick="switchGateTab('scan')"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4h4m8 0h4v4M4 16v4h4m8 0h4v-4M8 12h8M12 8v8"/></svg><span>Scan</span></button>
+        <button type="button" class="gate-tab" data-tab="attendees" onclick="switchGateTab('attendees')"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2"/></svg><span>Attendees</span></button>
+        <button type="button" class="gate-tab" data-tab="statistics" onclick="switchGateTab('statistics')"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V12h4v8m2 0V4h4v16m2 0v-11h4v11"/></svg><span>Statistics</span></button>
+        <button type="button" class="gate-tab" data-tab="recent" onclick="switchGateTab('recent')" aria-label="{{ ($usingSharedLink ?? false) && !isset($gateOfficerLink) ? 'All Scans' : 'My Recent Scans' }}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 1 2 6M3 4v8h8m1-5v5l4 2"/></svg><span>History</span></button>
     </nav>
     <section id="gateTabScan">
-    <div class="grid">
-        <div class="panel">
-            <h2 class="panel-title">QR Scanner</h2>
-
-            <div id="reader"></div>
+        <div id="gateCorrection" hidden><span id="gateRecentLabel"></span><button type="button" id="gateUndoButton" class="btn-light" onclick="openGateCorrection()">Undo / Correct</button></div>
+    <div class="grid gate-scan-layout">
+        <div class="panel gate-camera-panel">
+            <div class="gate-panel-heading"><h2 class="panel-title">QR Scanner</h2><button type="button" class="gate-camera-toggle" aria-label="Choose camera" title="Choose camera" aria-expanded="false" onclick="toggleGateCameraChoice(this)"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M8 6l2-3h4l2 3"/><circle cx="12" cy="13" r="3"/><path d="M15 12l2 2-2 2"/></svg></button></div>
+            <label class="camera-choice" id="gateCameraChoiceRow" hidden>Camera <select id="gateCameraChoice" aria-label="Scanner camera"><option value="auto">Automatic (rear preferred)</option><option value="rear">Rear camera</option><option value="front">Front camera</option></select></label>
+            <div class="camera-preview">
+                <div id="reader"></div>
+                <div id="cameraRecovery" class="camera-recovery" hidden>
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M4 8v10h14M8 6l2-3h4l2 3h4v12M10 10a3 3 0 0 0 4 4"/></svg>
+                    <strong>Camera unavailable</strong>
+                    <span>Check camera access and try again.</span>
+                    <button type="button" class="btn-orange" onclick="startScanner()"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 14-2l1 6M4 12l1 6a8 8 0 0 0 14-2"/></svg> Retry Camera</button>
+                </div>
+            </div>
 
             <div id="scannerStatus" class="scanner-status" aria-live="polite">
                 <span class="scanner-status-dot"></span>
@@ -1060,12 +1154,7 @@
                     Allow camera access in the browser, close other camera applications, and try again.
                 </div>
 
-                <ul class="camera-help-list">
-                    <li>Use HTTPS on the live website.</li>
-                    <li>Allow camera permission for this page.</li>
-                    <li>Close Camera, Zoom, Teams, OBS, or WhatsApp Desktop if they are using the camera.</li>
-                    <li>Use manual search when a camera is unavailable.</li>
-                </ul>
+                <p>Manual search remains available.</p>
             </div>
 
             <div class="actions">
@@ -1090,18 +1179,20 @@
             </div>
         </div>
 
-        <div class="panel">
-            <h2 class="panel-title">Manual Search</h2>
+        <div class="panel gate-manual-panel">
+            <h2 class="panel-title">Manual search</h2>
 
             <form id="manualSearchForm" class="search-box">
+                <div class="gate-search-field"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>
                 <input
                     type="text"
                     id="manualInput"
                     name="search"
-                    placeholder="Serial, last 6 code, phone, name, or short code..."
+                    placeholder="Name, phone or serial number"
+                    aria-label="Search by name, phone, serial number or short code"
                     autocomplete="off"
-                >
-                <button type="submit" class="btn-orange">Search</button>
+                ></div>
+                <button type="submit" class="btn-primary">Search Invitee</button>
             </form>
 
             <div id="resultBox" class="result">
@@ -1218,18 +1309,29 @@
     </div>
 </div>
 
-{{-- Recent admission correction remains available while scanning. --}}
-<div id="gateCorrection" hidden role="status" style="position:fixed;top:12px;left:50%;transform:translateX(-50%);width:min(92%,440px);z-index:10000;background:#fff;color:#111827;border:1px solid #cbd5e1;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0002">
+<dialog id="gateSettings" class="gate-dialog" aria-labelledby="gateSettingsTitle">
+    <h2 id="gateSettingsTitle">Scanner Settings</h2>
+    <label class="gate-pref">Sound <input id="gateSound" type="checkbox"></label>
+    <label class="gate-pref">Vibration <input id="gateVibration" type="checkbox"></label>
+    <label class="gate-pref">Auto Scan Next <input id="gateAutoNext" type="checkbox"></label>
+    <label class="gate-pref" id="gateDelayRow">Auto scan delay <select id="gateDelay"><option value="1">1 second</option><option value="2">2 seconds</option><option value="3">3 seconds</option><option value="5">5 seconds</option></select></label>
+    <p>Preferences are saved on this browser. Sound and vibration depend on device support.</p>
+    <div class="gate-dialog-actions"><button class="btn-orange" type="button" onclick="document.getElementById('gateSettings').close()">Done</button><button class="btn-light" type="button" onclick="resetGatePreferences()">Reset to defaults</button></div>
+</dialog>
+<dialog id="gateCorrectionDialog" class="gate-dialog" aria-labelledby="gateCorrectionTitle">
+    <h2 id="gateCorrectionTitle">Correct Check-in</h2>
     <strong id="gateCorrectionSummary"></strong>
-    <button type="button" id="gateUndoButton" class="btn-light" onclick="openGateCorrection()">Undo / Correct</button>
-    <div id="gateCorrectionOptions" hidden>
-        <label for="gateCorrectedCount">Actual guests admitted</label>
-        <select id="gateCorrectedCount"></select>
-        <button type="button" id="gateApplyCorrection" class="btn-orange" onclick="applyGateCorrection()">Apply correction</button>
-        <button type="button" class="btn-light" onclick="closeGateCorrection()">Cancel</button>
+    <p id="gateCorrectionPrevious"></p>
+    <div id="gateCorrectionOptions">
+        <label for="gateCorrectedCount">Actual guests admitted in the last scan</label>
+        <div class="gate-quantity" id="gateQuantityButtons"></div>
+        <div class="gate-quantity" id="gateQuantitySelect"><button type="button" aria-label="Decrease quantity" onclick="stepGateQuantity(-1)">−</button><select id="gateCorrectedCount"></select><button type="button" aria-label="Increase quantity" onclick="stepGateQuantity(1)">+</button></div>
+        <div class="gate-correct-preview"><p>New total admitted <strong id="gateCorrectTotal"></strong></p><p>Remaining guests <strong id="gateCorrectRemaining"></strong></p></div>
+        <p id="gateReverseWarning" hidden>Reverses all guests from the last admission.</p>
+        <div class="gate-dialog-actions"><button type="button" id="gateApplyCorrection" class="btn-orange" onclick="applyGateCorrection()">Apply correction</button><button type="button" class="btn-light" onclick="closeGateCorrection()">Cancel</button></div>
     </div>
     <p id="gateCorrectionStatus" aria-live="polite"></p>
-</div>
+</dialog>
 
 {{-- Check-in Success Popup --}}
 <div id="checkInPopup" class="popup-overlay" role="dialog" aria-modal="true" aria-labelledby="popupTitle">
@@ -1294,6 +1396,7 @@
                 <button type="button" class="btn-orange" onclick="closeCheckInPopup()">
                     Scan Next Card
                 </button>
+                <button type="button" id="popupUndoButton" class="btn-light" hidden onclick="openGateCorrection()">Undo / Correct</button>
             </div>
         </div>
     </div>
@@ -1576,6 +1679,7 @@
     function updateScannerButtons() {
         const startButton = document.getElementById('startScannerButton');
         const stopButton = document.getElementById('stopScannerButton');
+        document.getElementById('gateCameraChoice').disabled = scannerStarting || scannerStopping;
 
         if (startButton) {
             startButton.disabled = scannerRunning || scannerStarting || scannerStopping;
@@ -1598,7 +1702,7 @@
 
         if (button) {
             button.disabled = busy;
-            button.innerText = busy ? 'Searching...' : 'Search';
+            button.innerText = busy ? 'Searching...' : 'Search Invitee';
         }
     }
 
@@ -1676,6 +1780,57 @@
         return keys.includes(key) || (key === 'allowed_guests' && keys.includes('guest_count'));
     }
 
+    const defaultGatePreferences = {sound:true, vibration:true, autoNext:true, delay:2, camera:"auto"};
+    let gatePreferences = {...defaultGatePreferences};
+    try {
+        const saved = JSON.parse(localStorage.getItem('elive.gate.preferences.v1') || '{}');
+        for (const key of ['sound','vibration','autoNext']) if (typeof saved?.[key] === 'boolean') gatePreferences[key] = saved[key];
+        if ([1,2,3,5].includes(saved?.delay)) gatePreferences.delay = saved.delay;
+        if (["auto","rear","front"].includes(saved?.camera)) gatePreferences.camera = saved.camera;
+    } catch (_) {}
+    const gatePreferenceInputs = {sound:'gateSound', vibration:'gateVibration', autoNext:'gateAutoNext', delay:'gateDelay'};
+    function renderGatePreferences() {
+        for (const [key,id] of Object.entries(gatePreferenceInputs)) {
+            const input = document.getElementById(id);
+            if (key === 'delay') input.value = String(gatePreferences.delay);
+            else input.checked = gatePreferences[key];
+        }
+        document.getElementById('gateDelayRow').hidden = !gatePreferences.autoNext;
+        document.getElementById('gateCameraChoice').value = gatePreferences.camera;
+    }
+    function saveGatePreferences() {
+        try { localStorage.setItem('elive.gate.preferences.v1', JSON.stringify(gatePreferences)); } catch (_) {}
+        renderGatePreferences();
+    }
+    function resetGatePreferences() { gatePreferences = {...defaultGatePreferences}; saveGatePreferences(); }
+    function openGateSettings() {
+        if (checkInInProgress || verificationInProgress || correctionOpen || correctionBusy || unresolvedAdmission) return;
+        renderGatePreferences();
+        document.getElementById('gateSettings').showModal();
+    }
+    for (const [key,id] of Object.entries(gatePreferenceInputs)) {
+        document.getElementById(id).addEventListener('change', event => {
+            gatePreferences[key] = key === 'delay' ? Number(event.target.value) : event.target.checked;
+            saveGatePreferences();
+        });
+    }
+    function toggleGateCameraChoice(button) {
+        const row = document.getElementById('gateCameraChoiceRow');
+        row.hidden = !row.hidden;
+        button.setAttribute('aria-expanded', String(!row.hidden));
+        if (!row.hidden) document.getElementById('gateCameraChoice').focus();
+    }
+    document.getElementById('gateCameraChoice').value = gatePreferences.camera;
+    document.getElementById('gateCameraChoice').addEventListener('change', async event => {
+        if (scannerStarting || scannerStopping || checkInInProgress || verificationInProgress || correctionOpen || correctionBusy || unresolvedAdmission) {
+            event.target.value = gatePreferences.camera;
+            return;
+        }
+        gatePreferences.camera = event.target.value;
+        saveGatePreferences();
+        await stopScanner();
+        await startScanner();
+    });
     let gateAudio = null;
     function unlockGateAudio() {
         try {
@@ -1688,8 +1843,8 @@
     document.addEventListener('pointerdown', unlockGateAudio, {passive:true});
     document.addEventListener('keydown', unlockGateAudio);
     function gateFeedback(type) {
-        try { navigator.vibrate?.(type === 'success' ? 100 : [100,80,100]); } catch (_) {}
-        if (!gateAudio || gateAudio.state !== 'running') return;
+        try { if (gatePreferences.vibration) navigator.vibrate?.(type === 'success' ? 100 : [100,80,100]); } catch (_) {}
+        if (!gatePreferences.sound || !gateAudio || gateAudio.state !== 'running') return;
         try {
             const tones = type === 'success' ? [880,1175] : type === 'warning' ? [440,440] : [330,220];
             tones.forEach((frequency, index) => {
@@ -1757,52 +1912,98 @@
 
     let recentCorrection = null;
     let correctionTimer = null;
+    let correctionCountdown = null;
     let correctionOpen = false;
     let correctionBusy = false;
 
-    function rememberGateCorrection(response) {
-        const count = Number(response.success_message?.guests_checked_in_now || 0);
-        if (!response.correction_token || count < 1) return;
-        recentCorrection = {token: response.correction_token, count, expires: Date.now() + 30000};
-        document.getElementById('gateCorrectionSummary').textContent = (response.invitee?.name || 'Invitee') + ' · ' + count + ' admitted';
-        document.getElementById('gateCorrectionStatus').textContent = '';
-        document.getElementById('gateCorrectionOptions').hidden = true;
-        document.getElementById('gateUndoButton').hidden = false;
-        document.getElementById('gateCorrection').hidden = false;
+    function clearGateCorrection() {
+        recentCorrection = null;
         clearTimeout(correctionTimer);
-        correctionTimer = setTimeout(() => {
-            recentCorrection = null;
-            correctionOpen = false;
-            document.getElementById('gateCorrection').hidden = true;
-        }, 30000);
+        clearInterval(correctionCountdown);
+        document.getElementById('gateCorrection').hidden = true;
+        document.getElementById('popupUndoButton').hidden = true;
+        if (!correctionBusy) closeGateCorrection();
     }
 
+    function rememberGateCorrection(response) {
+        clearGateCorrection();
+        const details = response.success_message || {};
+        const count = Number(details.guests_checked_in_now || 0);
+        if (!response.correction_token || count < 1) return;
+        const total = Number(details.total_checked_in ?? response.invitee?.checked_in_count ?? count);
+        const allowed = Number(details.allowed_guests ?? response.invitee?.gate_limit ?? response.invitee?.allowed_guests ?? total);
+        const name = details.invitee_name || response.invitee?.name || 'Invitee';
+        recentCorrection = {token:response.correction_token,count,previous:Math.max(0,total-count),allowed,name,expires:Date.now()+30000};
+        document.getElementById('gateRecentLabel').textContent = name + ' · ' + count + ' admitted';
+        document.getElementById('gateCorrection').hidden = false;
+        document.getElementById('popupUndoButton').hidden = false;
+        const updateCountdown = () => {
+            if (!recentCorrection) return;
+            const seconds = Math.max(0, Math.ceil((recentCorrection.expires-Date.now())/1000));
+            const label = count === 1 ? 'Undo admission' : 'Undo / Correct';
+            for (const id of ['popupUndoButton','gateUndoButton']) document.getElementById(id).textContent = label + ' (' + seconds + 's)';
+        };
+        updateCountdown();
+        correctionCountdown = setInterval(updateCountdown, 1000);
+        correctionTimer = setTimeout(clearGateCorrection, 30000);
+    }
+    function renderGateQuantity() {
+        if (!recentCorrection) return;
+        const n = Number(document.getElementById('gateCorrectedCount').value);
+        for (const button of document.querySelectorAll('#gateQuantityButtons button')) button.setAttribute('aria-pressed', String(Number(button.dataset.count) === n));
+        document.getElementById('gateCorrectTotal').textContent = (recentCorrection.previous+n) + ' of ' + recentCorrection.allowed;
+        document.getElementById('gateCorrectRemaining').textContent = Math.max(0,recentCorrection.allowed-recentCorrection.previous-n);
+        document.getElementById('gateReverseWarning').hidden = n !== 0;
+        document.getElementById('gateApplyCorrection').disabled = correctionBusy || n === recentCorrection.count;
+    }
+    function stepGateQuantity(delta) {
+        if (!recentCorrection || correctionBusy) return;
+        const select = document.getElementById('gateCorrectedCount');
+        select.value = String(Math.min(recentCorrection.count,Math.max(0,Number(select.value)+delta)));
+        renderGateQuantity();
+    }
+    document.getElementById('gateCorrectedCount').addEventListener('change', renderGateQuantity);
     function openGateCorrection() {
-        if (!recentCorrection || checkInInProgress || verificationInProgress || selectedInviteeId && !document.getElementById('checkInPopup').classList.contains('active')) return;
-        if (document.getElementById('checkInPopup').classList.contains('active')) closeCheckInPopup();
+        if (!recentCorrection || Date.now() >= recentCorrection.expires || checkInInProgress || verificationInProgress || correctionBusy || unresolvedAdmission || selectedInviteeId && !document.getElementById('checkInPopup').classList.contains('active')) return;
+        window.clearTimeout(popupAutoCloseTimer);
         correctionOpen = true;
         const select = document.getElementById('gateCorrectedCount');
-        select.replaceChildren();
-        for (let n = 0; n < recentCorrection.count; n++) {
-            const option = document.createElement('option');
-            option.value = String(n);
-            option.textContent = n === 0 ? '0 — Reverse admission' : n + ' guest(s)';
-            select.appendChild(option);
+        const buttons = document.getElementById('gateQuantityButtons');
+        select.replaceChildren(); buttons.replaceChildren();
+        for (let n=0;n<=recentCorrection.count;n++) {
+            const option = document.createElement('option'); option.value=String(n); option.textContent=n+' guest(s)'; select.appendChild(option);
+            if (recentCorrection.count<=5) {
+                const button=document.createElement('button'); button.type='button'; button.dataset.count=String(n); button.textContent=String(n);
+                button.onclick=()=>{if(!correctionBusy){select.value=String(n);renderGateQuantity();}}; buttons.appendChild(button);
+            }
         }
-        select.value = String(recentCorrection.count - 1);
-        document.getElementById('gateCorrectionOptions').hidden = false;
-        document.getElementById('gateUndoButton').hidden = true;
+        select.value=String(recentCorrection.count);
+        buttons.hidden=recentCorrection.count>5;
+        document.getElementById('gateQuantitySelect').hidden=recentCorrection.count<=5;
+        document.getElementById('gateCorrectionSummary').textContent=recentCorrection.name;
+        document.getElementById('gateCorrectionPrevious').textContent='Previously admitted: '+recentCorrection.previous+' · Last admission: '+recentCorrection.count;
+        document.getElementById('gateCorrectionStatus').textContent='';
+        document.getElementById('gateCorrectionOptions').hidden=false;
+        renderGateQuantity();
+        document.getElementById('gateCorrectionDialog').showModal();
     }
-
     function closeGateCorrection() {
         if (correctionBusy) return;
-        correctionOpen = false;
-        document.getElementById('gateCorrectionOptions').hidden = true;
-        document.getElementById('gateUndoButton').hidden = false;
+        const wasOpen = correctionOpen;
+        correctionOpen=false;
+        const dialog=document.getElementById('gateCorrectionDialog');
+        if(dialog.open) dialog.close();
+        if (wasOpen && gatePreferences.autoNext && document.getElementById('checkInPopup').classList.contains('active')) {
+            clearTimeout(popupAutoCloseTimer);
+            popupAutoCloseTimer=setTimeout(closeCheckInPopup,gatePreferences.delay*1000);
+        }
     }
+    document.getElementById('gateCorrectionDialog').addEventListener('cancel',event=>{event.preventDefault();closeGateCorrection();});
 
     async function applyGateCorrection() {
         if (!recentCorrection || correctionBusy || Date.now() >= recentCorrection.expires) return;
+        const quantity = Number(document.getElementById('gateCorrectedCount').value);
+        if (!Number.isInteger(quantity) || quantity < 0 || quantity >= recentCorrection.count) return;
         correctionBusy = true;
         const button = document.getElementById('gateApplyCorrection');
         const status = document.getElementById('gateCorrectionStatus');
@@ -1811,24 +2012,23 @@
             const response = await fetch(correctionUrl, {
                 method: 'POST', credentials: 'same-origin',
                 headers: {'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':csrfToken},
-                body: JSON.stringify({correction_token: recentCorrection.token, guest_count: Number(document.getElementById('gateCorrectedCount').value)})
+                body: JSON.stringify({correction_token: recentCorrection.token, guest_count: quantity})
             });
             const data = await readJsonResponse(response);
             if (!response.ok || data.status !== 'success') throw new Error(data.message || 'Correction unavailable.');
             updateGateGuestTotals(data.guest_totals);
-            recentCorrection = null;
-            clearTimeout(correctionTimer);
-            document.getElementById('gateCorrectionOptions').hidden = true;
-            document.getElementById('gateUndoButton').hidden = true;
-            status.textContent = 'Check-in corrected.';
-            correctionTimer = setTimeout(() => document.getElementById('gateCorrection').hidden = true, 1800);
-            correctionOpen = false;
+            clearGateCorrection();
+            correctionBusy = false;
+            closeGateCorrection();
+            closeCheckInPopup();
             lastScannedAt = Date.now();
+            showResult('success', 'Check-in corrected', data.message || 'Admission corrected.');
         } catch (error) {
             status.textContent = error.message || 'Verify the admission before retrying.';
         } finally {
             correctionBusy = false;
-            button.disabled = false;
+            if (!recentCorrection) closeGateCorrection();
+            else renderGateQuantity();
         }
     }
 
@@ -1846,6 +2046,9 @@
         const status = response.status || 'success';
 
         header.className = 'popup-header';
+        popup.classList.toggle('gate-success', status === 'success');
+        document.getElementById('popupUndoButton').hidden = true;
+        clearTimeout(popupAutoCloseTimer);
 
         if (status === 'warning') {
             header.classList.add('warning');
@@ -1860,8 +2063,9 @@
         document.getElementById('popupTitle').innerText =
             details.heading || response.title || 'Check-in Result';
 
-        document.getElementById('popupMessage').innerText =
-            response.message || details.body || 'Operation completed.';
+        document.getElementById('popupMessage').innerText = status === 'success' && details.guests_checked_in_now
+            ? `${details.guests_checked_in_now} guest(s) admitted`
+            : response.message || details.body || 'Operation completed.';
 
         document.getElementById('popupInviteeName').innerText =
             details.invitee_name || invitee.name || '-';
@@ -1940,7 +2144,7 @@
         if (status === 'success') {
             rememberGateCorrection(response);
             window.clearTimeout(popupAutoCloseTimer);
-            popupAutoCloseTimer = window.setTimeout(closeCheckInPopup, 1600);
+            if (gatePreferences.autoNext) popupAutoCloseTimer = window.setTimeout(closeCheckInPopup, gatePreferences.delay * 1000);
         }
     }
 
@@ -2125,7 +2329,7 @@
             return;
         }
 
-        if (verificationInProgress || checkInInProgress || correctionOpen || correctionBusy) {
+        if (verificationInProgress || checkInInProgress || correctionOpen || correctionBusy || document.getElementById('gateSettings').open) {
             return;
         }
 
@@ -2247,7 +2451,7 @@
     }
 
     async function confirmCheckIn(quantity = null, retryPayload = null) {
-        if (recoveryBlocked || (unresolvedAdmission && !retryPayload)) return;
+        if (correctionOpen || correctionBusy || document.getElementById('gateSettings').open || recoveryBlocked || (unresolvedAdmission && !retryPayload)) return;
         if ((!selectedInviteeId && !retryPayload) || checkInInProgress) {
             if (!selectedInviteeId) {
                 showResult(
@@ -2377,6 +2581,7 @@
         const box = document.getElementById('cameraHelp');
 
         box?.classList.remove('active');
+        document.getElementById('cameraRecovery').hidden = true;
     }
 
     function showCameraHelp(title, message) {
@@ -2393,6 +2598,7 @@
         }
 
         box?.classList.add('active');
+        document.getElementById('cameraRecovery').hidden = false;
     }
 
     function getCameraErrorDetails(error) {
@@ -2428,20 +2634,21 @@
         if (
             name === 'NotReadableError' ||
             name === 'TrackStartError' ||
+            rawMessage.includes('notreadableerror') || rawMessage.includes('trackstarterror') ||
             rawMessage.includes('could not start video source') ||
             rawMessage.includes('not readable') ||
             rawMessage.includes('trackstart')
         ) {
             return {
                 title: 'Camera Is Busy',
-                status: 'The camera is being used by another application.',
-                message: 'Close Camera, Zoom, Teams, OBS, or other camera applications, then try again.',
+                status: 'The camera could not be opened.',
+                message: 'Close other apps or tabs using the camera, then retry.',
             };
         }
 
         if (
             name === 'OverconstrainedError' ||
-            name === 'ConstraintNotSatisfiedError'
+            name === 'ConstraintNotSatisfiedError' || rawMessage.includes('overconstrained') || rawMessage.includes('constraintnotsatisfied')
         ) {
             return {
                 title: 'Camera Settings Unsupported',
@@ -2476,39 +2683,19 @@
         };
     }
 
-    async function getPreferredCameraConfig() {
-        if (!navigator.mediaDevices?.getUserMedia) {
-            throw new DOMException(
-                'This browser does not support camera access.',
-                'NotSupportedError'
-            );
-        }
+    function cameraStartupCandidates() {
+        // Do not enumerate cameras before the first permission request.
+        // Soft facing-mode constraints work even when device labels are hidden.
+        const facing = gatePreferences.camera === 'front' ? 'user' : 'environment';
+        return [
+            {camera:{facingMode:{ideal:facing}}, config:{fps:12, disableFlip:false}},
+            {camera:{facingMode:{ideal:facing}}, config:{fps:8, disableFlip:false}},
+        ];
+    }
 
-        try {
-            const devices = await Html5Qrcode.getCameras();
-
-            if (Array.isArray(devices) && devices.length > 0) {
-                const rearCamera = devices.find((device) => {
-                    const label = String(device.label || '').toLowerCase();
-
-                    return (
-                        label.includes('back') ||
-                        label.includes('rear') ||
-                        label.includes('environment')
-                    );
-                });
-
-                return rearCamera?.id || devices[0].id;
-            }
-        } catch (error) {
-            console.warn('Camera enumeration warning:', error);
-        }
-
-        return {
-            facingMode: {
-                ideal: 'environment',
-            },
-        };
+    function canRetryCamera(error) {
+        const details = getCameraErrorDetails(error);
+        return !['Camera Permission Required','Secure Connection Required','No Camera Found'].includes(details.title);
     }
 
     async function clearScannerReader() {
@@ -2527,10 +2714,11 @@
         }
     }
 
+    let cameraStopRequested = false;
     async function startScanner() {
         cancelScannerRestart();
 
-        if (document.hidden || document.getElementById('gateTabScan').hidden || unresolvedAdmission || scannerRunning || scannerStarting || scannerStopping) {
+        if (document.hidden || document.getElementById('gateTabScan').hidden || unresolvedAdmission || correctionOpen || correctionBusy || scannerRunning || scannerStarting || scannerStopping) {
             return;
         }
 
@@ -2570,51 +2758,31 @@
             }
         }
 
+        cameraStopRequested = false;
         scannerStarting = true;
         updateScannerButtons();
         setScannerStatus('warning', 'Starting camera...');
 
         try {
-            if (!html5QrCode) {
-                html5QrCode = new Html5Qrcode('reader', {
-                    verbose: false,
-                });
-            }
-
-            const viewportWidth = Math.max(
-                document.documentElement.clientWidth || 0,
-                window.innerWidth || 0
-            );
-
-            const qrSize = viewportWidth <= 390
-                ? 200
-                : viewportWidth <= 600
-                    ? 225
-                    : 250;
-
-            const cameraConfig = await getPreferredCameraConfig();
-
-            await html5QrCode.start(
-                cameraConfig,
-                {
-                    fps: 12,
-                    qrbox: {
-                        width: qrSize,
-                        height: qrSize,
-                    },
-                    aspectRatio: 1,
-                    disableFlip: false,
-                    rememberLastUsedCamera: true,
-                },
-                async (decodedText) => {
+            const candidates = cameraStartupCandidates();
+            const width = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
+            const qrSize = width <= 390 ? 200 : width <= 600 ? 225 : 250;
+            let started = false;
+            for (const [index, candidate] of candidates.entries()) {
+                if (document.hidden || document.getElementById('gateTabScan').hidden || cameraStopRequested) break;
+                html5QrCode = new Html5Qrcode('reader', {verbose:false});
+                try {
+                    await html5QrCode.start(candidate.camera,
+                        index === 0 ? {...candidate.config, qrbox:{width:qrSize,height:qrSize}} : candidate.config,
+                        async (decodedText) => {
                     const now = Date.now();
 
                     if (
-                        scanLocked ||
+                        !scannerRunning || cameraStopRequested || document.hidden || scanLocked ||
                         selectedInviteeId ||
                         manualMatchesOpen ||
                         unresolvedAdmission ||
-                        correctionOpen || correctionBusy ||
+                        correctionOpen || correctionBusy || document.getElementById('gateSettings').open ||
                         document.getElementById('checkInPopup')?.classList.contains('active') ||
                         document.getElementById('gateTabScan').hidden ||
                         verificationInProgress ||
@@ -2637,8 +2805,21 @@
                 },
                 () => {
                     // Frame-level decode failures are normal while scanning.
+                });
+                    started = true;
+                    break;
+                } catch (error) {
+                    console.warn('Camera attempt '+(index+1)+' failed:',error);
+                    await clearScannerReader();
+                    if (index === candidates.length-1 || !canRetryCamera(error)) throw error;
+                    setScannerStatus('warning','Retrying camera with compatible settings...');
                 }
-            );
+            }
+            if (!started) return;
+            if (cameraStopRequested || document.hidden || document.getElementById('gateTabScan').hidden) {
+                try { await html5QrCode.stop(); } finally { await clearScannerReader(); }
+                return;
+            }
 
             scannerRunning = true;
             scanLocked = false;
@@ -2663,6 +2844,7 @@
     }
 
     async function stopScanner() {
+        if (scannerStarting) { cameraStopRequested = true; return; }
         if (!html5QrCode || scannerStopping) {
             return;
         }
@@ -2678,6 +2860,7 @@
             if (scannerRunning) {
                 await html5QrCode.stop();
             }
+            await clearScannerReader();
         } catch (error) {
             console.warn('Scanner stop warning:', error);
         } finally {
@@ -2700,7 +2883,7 @@
     });
 
     document.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape' && popup?.classList.contains('active')) {
+        if (event.key === 'Escape' && !correctionOpen && !correctionBusy && !document.getElementById('gateCorrectionDialog').open && popup?.classList.contains('active')) {
             closeCheckInPopup();
         }
     });

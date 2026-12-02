@@ -233,6 +233,7 @@ class EventCheckInsExport implements FromCollection, WithHeadings, WithMapping, 
             ->count();
 
         $totalGuestsCheckedIn = $records
+            ->filter(fn ($record): bool => in_array((string) $record->status, $successfulStatuses, true))
             ->sum(
                 fn ($record): int => (int) (
                     $record->guests_checked_in

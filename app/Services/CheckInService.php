@@ -347,6 +347,48 @@ class CheckInService
         });
     }
 
+    /**
+     * Administrative reversal of all admissions for one invitee.
+     * Keep original records and request keys for audit and replay protection.
+     */
+    public function uncheckInvitee(int $eventId, int $inviteeId, User $actor, int $expectedCount, int $expectedLatestId, string $reason = 'Administrative reversal'): array
+    {
+        $event = \App\Models\Event::query()->findOrFail($eventId);
+        abort_unless($actor->is_active && $actor->canManageEvent($event), 403);
+        $reason = trim($reason);
+        if ($reason === '' || mb_strlen($reason) > 500) {
+            return ['success' => false, 'message' => 'Enter a reason of up to 500 characters.'];
+        }
+
+        return DB::transaction(function () use ($eventId, $inviteeId, $actor, $expectedCount, $expectedLatestId, $reason): array {
+            $invitee = Invitee::query()->where('event_id', $eventId)->whereKey($inviteeId)->lockForUpdate()->firstOrFail();
+            $records = CheckIn::query()->where('event_id', $eventId)->where('invitee_id', $inviteeId)
+                ->whereIn('status', [CheckIn::STATUS_SUCCESS, 'checked_in', 'valid', 'partial'])
+                ->orderBy('id')->lockForUpdate()->get();
+            $count = (int) $invitee->checked_in_count;
+            if ($count <= 0 || $count !== $expectedCount || (int) $records->max('id') !== $expectedLatestId) {
+                return ['success' => false, 'message' => 'Attendance changed. Refresh and review the invitee before trying again.'];
+            }
+            if ((int) $records->sum('guests_checked_in') !== $count) {
+                return ['success' => false, 'message' => 'Attendance records do not match the guest total. Contact the system administrator.'];
+            }
+
+            $old = $invitee->only(['checked_in_count', 'check_in_status', 'checked_in_at']);
+            foreach ($records as $record) {
+                $record->update(['status' => CheckIn::STATUS_CANCELLED]);
+            }
+            $invitee->update(['checked_in_count' => 0, 'check_in_status' => 'not_checked_in', 'checked_in_at' => null]);
+            AuditLogService::updated(
+                subject: $invitee, eventId: $eventId, description: 'Administrator reversed all invitee admissions.',
+                oldValues: $old, newValues: $invitee->only(['checked_in_count', 'check_in_status', 'checked_in_at']),
+                metadata: ['reason' => $reason, 'reversed_guests' => $count, 'check_in_ids' => $records->modelKeys()],
+                userId: $actor->id,
+            );
+
+            return ['success' => true, 'message' => $count.' guest(s) unchecked.'];
+        });
+    }
+
     private function allowedGuests(Invitee $invitee): int
     {
         return max(1, (int) (

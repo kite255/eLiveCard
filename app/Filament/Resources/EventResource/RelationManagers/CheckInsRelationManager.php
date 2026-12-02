@@ -240,6 +240,7 @@ class CheckInsRelationManager extends RelationManager
                     ->color(fn (?string $state): string => match ($state) {
                         'success', 'checked_in', 'valid' => 'success',
                         'failed', 'invalid', 'rejected' => 'danger',
+                        'cancelled' => 'gray',
                         'warning', 'partial' => 'warning',
                         default => 'gray',
                     })
@@ -285,6 +286,7 @@ class CheckInsRelationManager extends RelationManager
                         'failed' => 'Failed',
                         'invalid' => 'Invalid',
                         'rejected' => 'Rejected',
+                        'cancelled' => 'Cancelled',
                     ]),
 
                 Tables\Filters\SelectFilter::make('checkin_method')
@@ -453,6 +455,7 @@ class CheckInsRelationManager extends RelationManager
 
         $totalGuests = CheckIn::query()
             ->where('event_id', $event->getKey())
+            ->whereIn('status', ['success', 'checked_in', 'valid', 'partial'])
             ->sum('guests_checked_in');
 
         AuditLogService::exported(
