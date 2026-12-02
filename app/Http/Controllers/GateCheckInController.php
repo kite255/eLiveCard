@@ -340,6 +340,7 @@ class GateCheckInController extends Controller
             return response()->json([
                 'status' => $result['success'] ? 'success' : 'warning',
                 'auto_checked_in' => $result['success'],
+                'guest_totals' => $this->guestTotals($event),
                 'title' => $result['title'],
                 'message' => $result['message'],
                 'check_in_id' => $result['check_in_id'] ?? null,
@@ -581,6 +582,7 @@ class GateCheckInController extends Controller
             'title' => 'Already Recorded',
             'message' => 'This admission was already recorded. No additional guests admitted.',
             'check_in_id' => $record->id,
+            'guest_totals' => $this->guestTotals($event),
             'invitee' => $this->inviteePayload($invitee, $this->allowedGuests($invitee),
                 $this->confirmedGuests($invitee), $limit, $admitted, max(0, $limit - $admitted)),
         ]);
