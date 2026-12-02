@@ -272,4 +272,32 @@ class GateScannerSharingAccessTest extends TestCase
         $this->postJson($url.'/correct', ['correction_token' => $next->json('correction_token'), 'guest_count' => 0])->assertForbidden();
         $this->assertSame(4, (int) $invitee->fresh()->checked_in_count);
     }
+    public function test_admission_request_replay_does_not_admit_again_and_correction_prevents_reuse(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
+        $event = Event::query()->create(['user_id' => $owner->id, 'title' => 'Retry gate',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE]);
+        $type = CardType::query()->create(['event_id' => $event->id, 'name' => 'Family',
+            'allowed_people' => 5, 'is_active' => true]);
+        $invitee = Invitee::query()->create(['event_id' => $event->id, 'card_type_id' => $type->id,
+            'name' => 'Retry Guest', 'phone' => '255700000005', 'allowed_guests' => 5,
+            'card_status' => Invitee::CARD_STATUS_ACTIVE]);
+        $event->enableGateShare();
+        $url = $event->gateShareUrl();
+        $this->withSession(['_token' => 'gate-retry-test-session']);
+        $payload = ['invitee_id' => $invitee->id, 'guest_count' => 2,
+            'expected_checked_in_count' => 0, 'request_id' => (string) \Illuminate\Support\Str::uuid()];
+        $first = $this->postJson($url.'/confirm', $payload)->assertOk();
+        $this->postJson($url.'/confirm', $payload)->assertOk()
+            ->assertJsonPath('replayed', true)->assertJsonPath('check_in_id', $first->json('check_in_id'));
+        $this->assertSame(2, (int) $invitee->fresh()->checked_in_count);
+        $this->postJson($url.'/confirm', array_replace($payload, ['guest_count' => 3]))->assertConflict();
+        $this->postJson($url.'/correct', ['correction_token' => $first->json('correction_token'), 'guest_count' => 1])->assertOk();
+        $this->postJson($url.'/confirm', $payload)->assertConflict();
+        $this->assertSame(1, (int) $invitee->fresh()->checked_in_count);
+        $this->postJson($url.'/confirm', array_replace($payload, [
+            'request_id' => (string) \Illuminate\Support\Str::uuid(), 'expected_checked_in_count' => 1,
+        ]))->assertOk();
+        $this->assertSame(3, (int) $invitee->fresh()->checked_in_count);
+    }
 }
