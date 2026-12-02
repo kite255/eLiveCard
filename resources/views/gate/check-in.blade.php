@@ -1839,12 +1839,14 @@
 
     let recentCorrection = null;
     let correctionTimer = null;
+    let correctionCountdown = null;
     let correctionOpen = false;
     let correctionBusy = false;
 
     function clearGateCorrection() {
         recentCorrection = null;
         clearTimeout(correctionTimer);
+        clearInterval(correctionCountdown);
         document.getElementById('gateCorrection').hidden = true;
         document.getElementById('popupUndoButton').hidden = true;
         if (!correctionBusy) closeGateCorrection();
@@ -1862,6 +1864,14 @@
         document.getElementById('gateRecentLabel').textContent = name + ' · ' + count + ' admitted';
         document.getElementById('gateCorrection').hidden = false;
         document.getElementById('popupUndoButton').hidden = false;
+        const updateCountdown = () => {
+            if (!recentCorrection) return;
+            const seconds = Math.max(0, Math.ceil((recentCorrection.expires-Date.now())/1000));
+            const label = count === 1 ? 'Undo admission' : 'Undo / Correct';
+            for (const id of ['popupUndoButton','gateUndoButton']) document.getElementById(id).textContent = label + ' (' + seconds + 's)';
+        };
+        updateCountdown();
+        correctionCountdown = setInterval(updateCountdown, 1000);
         correctionTimer = setTimeout(clearGateCorrection, 30000);
     }
     function renderGateQuantity() {
@@ -1906,10 +1916,11 @@
     }
     function closeGateCorrection() {
         if (correctionBusy) return;
+        const wasOpen = correctionOpen;
         correctionOpen=false;
         const dialog=document.getElementById('gateCorrectionDialog');
         if(dialog.open) dialog.close();
-        if (gatePreferences.autoNext && document.getElementById('checkInPopup').classList.contains('active')) {
+        if (wasOpen && gatePreferences.autoNext && document.getElementById('checkInPopup').classList.contains('active')) {
             clearTimeout(popupAutoCloseTimer);
             popupAutoCloseTimer=setTimeout(closeCheckInPopup,gatePreferences.delay*1000);
         }
@@ -1979,8 +1990,9 @@
         document.getElementById('popupTitle').innerText =
             details.heading || response.title || 'Check-in Result';
 
-        document.getElementById('popupMessage').innerText =
-            response.message || details.body || 'Operation completed.';
+        document.getElementById('popupMessage').innerText = status === 'success' && details.guests_checked_in_now
+            ? `${details.guests_checked_in_now} guest(s) admitted`
+            : response.message || details.body || 'Operation completed.';
 
         document.getElementById('popupInviteeName').innerText =
             details.invitee_name || invitee.name || '-';
@@ -2366,7 +2378,7 @@
     }
 
     async function confirmCheckIn(quantity = null, retryPayload = null) {
-        if (recoveryBlocked || (unresolvedAdmission && !retryPayload)) return;
+        if (correctionOpen || correctionBusy || document.getElementById('gateSettings').open || recoveryBlocked || (unresolvedAdmission && !retryPayload)) return;
         if ((!selectedInviteeId && !retryPayload) || checkInInProgress) {
             if (!selectedInviteeId) {
                 showResult(
@@ -2819,7 +2831,7 @@
     });
 
     document.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape' && popup?.classList.contains('active')) {
+        if (event.key === 'Escape' && !correctionOpen && !correctionBusy && !document.getElementById('gateCorrectionDialog').open && popup?.classList.contains('active')) {
             closeCheckInPopup();
         }
     });
