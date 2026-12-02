@@ -16,6 +16,11 @@
         .gate-guest-totals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0 0; padding:12px 6px; border:1px solid var(--border); border-radius:12px; background:var(--white); text-align:center; }
         .gate-guest-totals strong { display:block; font-size:clamp(18px,5vw,24px); font-weight:700; font-variant-numeric:tabular-nums; color:var(--dark); }
         .gate-guest-totals span { display:block; font-size:12px; color:var(--muted); margin-top:4px; }
+        #gateExpected { color:var(--blue); }
+        #gateCheckedIn { color:#15803D; }
+        #gateRemaining { color:#92400E; }
+        .gate-attendance-progress { width:100%; height:8px; margin-top:14px; accent-color:var(--blue); display:block; }
+        .gate-attendance-rate { font-size:12px; color:var(--muted); margin-top:6px; }
         .gate-tabs { display:flex; gap:8px; overflow-x:auto; margin:16px 0; }
         .gate-tab { border:1px solid #CBD5E1; border-radius:10px; background:#FFF; padding:12px 14px; cursor:pointer; white-space:nowrap; font-weight:600; color:#213B73; }
         .gate-tab.active { background:#213B73; color:#FFF; }
@@ -1137,12 +1142,18 @@
         </div>
     </section>
     <section id="gateTabStatistics" hidden>
+    <div class="panel">
+    <h2 class="panel-title">Event Attendance</h2>
     <div class="gate-guest-totals" aria-label="Event guest totals" aria-live="polite">
         <div><strong id="gateExpected">{{ number_format($guestTotals['expected']) }}</strong><span>Expected</span></div>
         <div><strong id="gateCheckedIn">{{ number_format($guestTotals['checked_in']) }}</strong><span>Checked in</span></div>
         <div><strong id="gateRemaining">{{ number_format($guestTotals['remaining']) }}</strong><span>Remaining</span></div>
     </div>
-        <div class="gate-roster-footer"><span id="gateStatisticsStatus" role="status"></span><button type="button" class="btn-light" onclick="refreshGateStatistics()">Refresh</button></div>
+        @php($attendanceRate = $guestTotals['expected'] > 0 ? min(100, $guestTotals['checked_in'] / $guestTotals['expected'] * 100) : 0)
+        <progress id="gateAttendanceProgress" class="gate-attendance-progress" max="100" value="{{ $attendanceRate }}" aria-label="Attendance percentage"></progress>
+        <div class="gate-attendance-rate" id="gateAttendanceRate">{{ number_format($attendanceRate, 1) }}% attendance</div>
+        <div class="gate-roster-footer"><span id="gateStatisticsStatus" class="gate-attendance-rate" role="status">Auto-refresh every 15s</span><button type="button" class="btn-light" onclick="refreshGateStatistics()">Refresh</button></div>
+    </div>
     </section>
     <section id="gateTabRecent" hidden>
     <div class="panel footer-panel">
@@ -1310,6 +1321,9 @@
     const correctionUrl = @json(route($scannerRoute.'correct', ['event' => $scannerEvent]));
     const confirmUrl = @json(route($scannerRoute.'confirm', ['event' => $scannerEvent]));
     const attendeesUrl = @json(route($scannerRoute.'attendees', ['event' => $scannerEvent]));
+    const statisticsUrl = @json(route($scannerRoute.'statistics', ['event' => $scannerEvent]));
+    let statisticsBusy = false;
+    let totalsVersion = 0;
     let rosterPage = 1;
     let rosterLastPage = 1;
     const scanHistoryUrl = @json($scanHistoryUrl);
@@ -1334,27 +1348,38 @@
 
     function updateGateGuestTotals(totals) {
         if (!totals) return;
+        totalsVersion++;
         for (const [id, key] of [['gateExpected', 'expected'], ['gateCheckedIn', 'checked_in'], ['gateRemaining', 'remaining']]) {
             const value = Number(totals[key]);
             const element = document.getElementById(id);
-            if (element && Number.isFinite(value)) element.textContent = value.toLocaleString();
+            if (element && Number.isFinite(value) && element.textContent !== value.toLocaleString()) element.textContent = value.toLocaleString();
         }
+        const expected = Number(totals.expected);
+        const checked = Number(totals.checked_in);
+        const rate = expected > 0 ? Math.min(100, Math.max(0, checked / expected * 100)) : 0;
+        document.getElementById('gateAttendanceProgress').value = rate;
+        document.getElementById('gateAttendanceRate').textContent = rate.toFixed(1) + '% attendance';
     }
 
     async function refreshGateStatistics() {
         const status = document.getElementById('gateStatisticsStatus');
+        if (statisticsBusy || document.hidden || checkInInProgress || verificationInProgress || correctionBusy || unresolvedAdmission) return;
+        statisticsBusy = true;
+        const version = totalsVersion;
         status.textContent = 'Refreshing…';
         try {
-            const response = await fetch(attendeesUrl, {
+            const response = await fetch(statisticsUrl, {
                 credentials: 'same-origin', headers: {Accept: 'application/json'}, cache: 'no-store'
             });
             if (!response.ok) throw new Error('Statistics unavailable');
             const data = await response.json();
             if (!data.guest_totals) throw new Error('Statistics unavailable');
-            updateGateGuestTotals(data.guest_totals);
-            status.textContent = '';
+            if (version === totalsVersion && !checkInInProgress && !verificationInProgress && !correctionBusy && !unresolvedAdmission) updateGateGuestTotals(data.guest_totals);
+            status.textContent = 'Auto-refresh every 15s';
         } catch (error) {
             status.textContent = 'Could not refresh. Showing last available totals.';
+        } finally {
+            statisticsBusy = false;
         }
     }
 
@@ -2072,6 +2097,7 @@
             const {response, data} = await sendGateAdmission(verifyUrl, payload, verifyAbortController.signal);
             unresolvedAdmission = null;
             if (data.replayed === true && response.ok) {
+                updateGateGuestTotals(data.guest_totals);
                 showResult('warning', 'Already Recorded', data.message, data.invitee);
                 clearSelection();
                 return;
@@ -2216,6 +2242,7 @@
             const {response, data} = await sendGateAdmission(confirmUrl, payload);
             unresolvedAdmission = null;
             if (data.replayed === true && response.ok) {
+                updateGateGuestTotals(data.guest_totals);
                 showResult('warning', 'Already Recorded', data.message, data.invitee);
                 clearSelection();
                 return;
@@ -2449,7 +2476,7 @@
     async function startScanner() {
         cancelScannerRestart();
 
-        if (scannerRunning || scannerStarting || scannerStopping) {
+        if (document.hidden || document.getElementById('gateTabScan').hidden || unresolvedAdmission || scannerRunning || scannerStarting || scannerStopping) {
             return;
         }
 
@@ -2631,7 +2658,8 @@
             return;
         }
 
-        if (!selectedInviteeId && !checkInInProgress) {
+        if (!document.getElementById('gateTabStatistics').hidden) refreshGateStatistics();
+        if (!document.getElementById('gateTabScan').hidden && !selectedInviteeId && !checkInInProgress) {
             scheduleScannerRestart(500);
         }
     });
@@ -2647,6 +2675,12 @@
 
     document.addEventListener('DOMContentLoaded', function () {
         updateScannerButtons();
+        window.setInterval(() => {
+            if (!document.getElementById('gateTabStatistics').hidden) refreshGateStatistics();
+        }, 15000);
+        window.addEventListener('online', () => {
+            if (!document.getElementById('gateTabStatistics').hidden) refreshGateStatistics();
+        });
 
         if (window.matchMedia('(min-width: 769px)').matches) {
             document.getElementById('manualInput')?.focus();
