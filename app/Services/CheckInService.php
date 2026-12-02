@@ -18,7 +18,10 @@ class CheckInService
         int $guestsCount,
         ?User $user = null,
         string $method = CheckIn::METHOD_QR,
-        ?int $expectedEventId = null
+        ?int $expectedEventId = null,
+        ?int $expectedCheckedInCount = null,
+        ?string $expectedQrHash = null,
+        bool $singleOnly = false
     ): array {
         if ($guestsCount < 1) {
             return [
@@ -34,7 +37,10 @@ class CheckInService
                 $guestsCount,
                 $user,
                 $method,
-                $expectedEventId
+                $expectedEventId,
+                $expectedCheckedInCount,
+                $expectedQrHash,
+                $singleOnly
             ): array {
                 $lockedInvitee = Invitee::query()
                     ->whereKey($invitee->id)
@@ -67,6 +73,12 @@ class CheckInService
                     0,
                     (int) ($lockedInvitee->checked_in_count ?? 0)
                 );
+
+                if (($expectedCheckedInCount !== null && $expectedCheckedInCount !== $previousCheckedInCount)
+                    || ($expectedQrHash !== null && ! hash_equals((string) $lockedInvitee->qr_token_hash, $expectedQrHash))
+                    || ($singleOnly && ($gateLimit !== 1 || in_array($lockedInvitee->rsvp_status, ['not_attending', 'declined'], true)))) {
+                    return ['success' => false, 'title' => 'Invitation Changed', 'message' => 'Scan or search again before admitting guests.'];
+                }
 
                 $remainingBeforeCheckIn = max(
                     0,
