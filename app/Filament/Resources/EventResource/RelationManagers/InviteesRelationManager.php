@@ -2818,6 +2818,38 @@ class InviteesRelationManager extends RelationManager
                         ->deselectRecordsAfterCompletion()
                         ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'whatsapp')),
 
+                    Tables\Actions\BulkAction::make('resend_selected_whatsapp_invitations')
+                        ->label('Resend Selected WhatsApp')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->modalHeading('Resend WhatsApp Invitations?')
+                        ->modalWidth('md')
+                        ->modalDescription(fn (): string => $this->getSelectedTableRecords()->count().' selected invitees. Only active cards with verified previous submissions and no pending sends are eligible. Another invitation and additional charges may result.')
+                        ->modalSubmitActionLabel('Resend Selected')
+                        ->modalCancelActionLabel('Cancel')
+                        ->requiresConfirmation()
+                        ->deselectRecordsAfterCompletion()
+                        ->action(function (Collection $records): void {
+                            abort_unless($this->canSendMessagesForOwner(), 403);
+                            $event = $this->getOwnerRecord();
+                            $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
+                            $service = app(\App\Services\WhatsAppSelectedResendService::class);
+                            foreach ($records as $record) {
+                                if (! $record instanceof Invitee || (int) $record->event_id !== (int) $event->id
+                                    || ! $this->generatedCardFileExists($record)) {
+                                    $counts['skipped']++;
+                                    continue;
+                                }
+                                $result = $service->queue($event, $record, 'Selected WhatsApp resend confirmed by administrator.');
+                                $counts[$result]++;
+                            }
+                            $this->brandedNotification()->title('WhatsApp resend requests processed')
+                                ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Queue acceptance does not confirm delivery.")
+                                ->color($counts['failed'] > 0 ? 'warning' : 'success')->persistent()->send();
+                            $this->dispatch('$refresh');
+                        }),
+
                     Tables\Actions\BulkAction::make('send_selected_sms_invitations')
                         ->label('Send SMS Invitations to Selected')
                         ->icon('heroicon-o-envelope')
