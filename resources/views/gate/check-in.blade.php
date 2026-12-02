@@ -988,6 +988,7 @@
                 font-size: 16px;
             }
         }
+        [hidden] { display: none !important; }
     </style>
 </head>
 <body>
@@ -1200,6 +1201,19 @@
     </div>
 </div>
 
+{{-- Recent admission correction remains available while scanning. --}}
+<div id="gateCorrection" hidden role="status" style="position:fixed;top:12px;left:50%;transform:translateX(-50%);width:min(92%,440px);z-index:10000;background:#fff;color:#111827;border:1px solid #cbd5e1;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0002">
+    <strong id="gateCorrectionSummary"></strong>
+    <button type="button" id="gateUndoButton" class="btn-light" onclick="openGateCorrection()">Undo / Correct</button>
+    <div id="gateCorrectionOptions" hidden>
+        <label for="gateCorrectedCount">Actual guests admitted</label>
+        <select id="gateCorrectedCount"></select>
+        <button type="button" id="gateApplyCorrection" class="btn-orange" onclick="applyGateCorrection()">Apply correction</button>
+        <button type="button" class="btn-light" onclick="closeGateCorrection()">Cancel</button>
+    </div>
+    <p id="gateCorrectionStatus" aria-live="polite"></p>
+</div>
+
 {{-- Check-in Success Popup --}}
 <div id="checkInPopup" class="popup-overlay" role="dialog" aria-modal="true" aria-labelledby="popupTitle">
     <div class="popup-card">
@@ -1292,6 +1306,7 @@
         $scanHistoryUrl = ($usingSharedLink ?? false) ? route('gate.share.scans', ['event' => $scannerEvent]) : null;
     @endphp
     const verifyUrl = @json(route($scannerRoute.'verify', ['event' => $scannerEvent]));
+    const correctionUrl = @json(route($scannerRoute.'correct', ['event' => $scannerEvent]));
     const confirmUrl = @json(route($scannerRoute.'confirm', ['event' => $scannerEvent]));
     const attendeesUrl = @json(route($scannerRoute.'attendees', ['event' => $scannerEvent]));
     let rosterPage = 1;
@@ -1301,7 +1316,7 @@
     let scanRequest = null;
 
     function switchGateTab(tab) {
-        if (checkInInProgress || verificationInProgress) return;
+        if (checkInInProgress || verificationInProgress || correctionOpen || correctionBusy) return;
         ['scan', 'attendees', 'statistics', 'recent'].forEach(key => {
             document.getElementById('gateTab' + key.charAt(0).toUpperCase() + key.slice(1)).hidden = key !== tab;
             document.querySelector('[data-tab="' + key + '"]').classList.toggle('active', key === tab);
@@ -1678,6 +1693,83 @@
         }
     }
 
+    let recentCorrection = null;
+    let correctionTimer = null;
+    let correctionOpen = false;
+    let correctionBusy = false;
+
+    function rememberGateCorrection(response) {
+        const count = Number(response.success_message?.guests_checked_in_now || 0);
+        if (!response.correction_token || count < 1) return;
+        recentCorrection = {token: response.correction_token, count, expires: Date.now() + 30000};
+        document.getElementById('gateCorrectionSummary').textContent = (response.invitee?.name || 'Invitee') + ' · ' + count + ' admitted';
+        document.getElementById('gateCorrectionStatus').textContent = '';
+        document.getElementById('gateCorrectionOptions').hidden = true;
+        document.getElementById('gateUndoButton').hidden = false;
+        document.getElementById('gateCorrection').hidden = false;
+        clearTimeout(correctionTimer);
+        correctionTimer = setTimeout(() => {
+            recentCorrection = null;
+            correctionOpen = false;
+            document.getElementById('gateCorrection').hidden = true;
+        }, 30000);
+    }
+
+    function openGateCorrection() {
+        if (!recentCorrection || checkInInProgress || verificationInProgress || selectedInviteeId && !document.getElementById('checkInPopup').classList.contains('active')) return;
+        if (document.getElementById('checkInPopup').classList.contains('active')) closeCheckInPopup();
+        correctionOpen = true;
+        const select = document.getElementById('gateCorrectedCount');
+        select.replaceChildren();
+        for (let n = 0; n < recentCorrection.count; n++) {
+            const option = document.createElement('option');
+            option.value = String(n);
+            option.textContent = n === 0 ? '0 — Reverse admission' : n + ' guest(s)';
+            select.appendChild(option);
+        }
+        select.value = String(recentCorrection.count - 1);
+        document.getElementById('gateCorrectionOptions').hidden = false;
+        document.getElementById('gateUndoButton').hidden = true;
+    }
+
+    function closeGateCorrection() {
+        if (correctionBusy) return;
+        correctionOpen = false;
+        document.getElementById('gateCorrectionOptions').hidden = true;
+        document.getElementById('gateUndoButton').hidden = false;
+    }
+
+    async function applyGateCorrection() {
+        if (!recentCorrection || correctionBusy || Date.now() >= recentCorrection.expires) return;
+        correctionBusy = true;
+        const button = document.getElementById('gateApplyCorrection');
+        const status = document.getElementById('gateCorrectionStatus');
+        button.disabled = true;
+        try {
+            const response = await fetch(correctionUrl, {
+                method: 'POST', credentials: 'same-origin',
+                headers: {'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':csrfToken},
+                body: JSON.stringify({correction_token: recentCorrection.token, guest_count: Number(document.getElementById('gateCorrectedCount').value)})
+            });
+            const data = await readJsonResponse(response);
+            if (!response.ok || data.status !== 'success') throw new Error(data.message || 'Correction unavailable.');
+            updateGateGuestTotals(data.guest_totals);
+            recentCorrection = null;
+            clearTimeout(correctionTimer);
+            document.getElementById('gateCorrectionOptions').hidden = true;
+            document.getElementById('gateUndoButton').hidden = true;
+            status.textContent = 'Check-in corrected.';
+            correctionTimer = setTimeout(() => document.getElementById('gateCorrection').hidden = true, 1800);
+            correctionOpen = false;
+            lastScannedAt = Date.now();
+        } catch (error) {
+            status.textContent = error.message || 'Verify the admission before retrying.';
+        } finally {
+            correctionBusy = false;
+            button.disabled = false;
+        }
+    }
+
     function showCheckInPopup(response) {
         const popup = document.getElementById('checkInPopup');
         const header = document.getElementById('popupHeader');
@@ -1783,6 +1875,7 @@
         popup.classList.add('active');
         document.body.style.overflow = 'hidden';
         if (status === 'success') {
+            rememberGateCorrection(response);
             try { navigator.vibrate?.(100); } catch (_) {}
             window.clearTimeout(popupAutoCloseTimer);
             popupAutoCloseTimer = window.setTimeout(closeCheckInPopup, 1600);
@@ -1887,7 +1980,7 @@
             return;
         }
 
-        if (verificationInProgress || checkInInProgress) {
+        if (verificationInProgress || checkInInProgress || correctionOpen || correctionBusy) {
             return;
         }
 
@@ -1946,6 +2039,8 @@
 
             if (data.auto_checked_in === true && response.ok) {
                 hideStickyCheckInBar();
+                updateGateGuestTotals(data.guest_totals);
+                prependRecentCheckIn(data);
                 showCheckInPopup(data);
                 return;
             }
@@ -2387,6 +2482,7 @@
                         scanLocked ||
                         selectedInviteeId ||
                         manualMatchesOpen ||
+                        correctionOpen || correctionBusy ||
                         document.getElementById('checkInPopup')?.classList.contains('active') ||
                         document.getElementById('gateTabScan').hidden ||
                         verificationInProgress ||
