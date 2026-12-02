@@ -59,8 +59,8 @@ class GateCheckInController extends Controller
         if ($search !== '') {
             $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
             $query->where(function ($q) use ($pattern): void {
-                $q->whereRaw("LOWER(invitees.name) LIKE ? ESCAPE '!'", [$pattern])
-                    ->orWhereRaw("LOWER(invitees.phone) LIKE ? ESCAPE '!'", [$pattern])
+                $q->whereRaw("LOWER(COALESCE(invitees.name, '')) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(COALESCE(invitees.phone, '')) LIKE ? ESCAPE '!'", [$pattern])
                     ->orWhereRaw("LOWER(invitees.serial_number) LIKE ? ESCAPE '!'", [$pattern]);
             });
         }
@@ -101,6 +101,8 @@ class GateCheckInController extends Controller
             ->where('event_id', $event->id)
             ->when(! $request->routeIs('gate.share.*'), fn ($query) =>
                 $query->where('checked_in_by', $request->user()->id))
+            ->when($request->attributes->get('gate_officer_link'), fn ($query, $officer) =>
+                $query->where('gate_officer_link_id', $officer->id))
             ->where('status', CheckIn::STATUS_SUCCESS)
             ->latest('id')->limit(10)->get()
             ->map(fn (CheckIn $record): array => [
@@ -141,7 +143,7 @@ class GateCheckInController extends Controller
         if ($search !== '') {
             $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
             $query->whereHas('invitee', fn ($invitees) => $invitees
-                ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])
+                ->whereRaw("LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'", [$pattern])
                 ->orWhereRaw("LOWER(serial_number) LIKE ? ESCAPE '!'", [$pattern]));
         }
 
@@ -664,11 +666,11 @@ class GateCheckInController extends Controller
         $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($value)).'%';
         $phone = preg_match('/^[+0-9 ()-]+$/', $value) ? preg_replace('/\D+/', '', $value) : '';
         return $base->where(function ($q) use ($pattern, $phone): void {
-            $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])
+            $q->whereRaw("LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'", [$pattern])
                 ->orWhereRaw("LOWER(serial_number) LIKE ? ESCAPE '!'", [$pattern])
                 ->orWhereRaw("LOWER(short_code) LIKE ? ESCAPE '!'", [$pattern]);
             if (strlen($phone) >= 4) {
-                $q->orWhere('phone', 'like', '%'.$phone.'%');
+                $q->orWhereRaw("LOWER(COALESCE(phone, '')) LIKE ?", ['%'.$phone.'%']);
             }
         })->orderBy('name')->orderBy('id')->limit(26)->get();
     }
