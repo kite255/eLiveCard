@@ -1270,7 +1270,10 @@ class InviteesRelationManager extends RelationManager
                         ->color('success')
                         ->modalHeading('Send WhatsApp Invitations')
                         ->modalSubmitActionLabel('Confirm & Send')
-                        ->modalDescription(fn (): string => 'Send invitations to '.$this->whatsappUnsentCount($this->toolbarTargetIds('filtered')).' unsent invitees?')
+                        ->modalWidth('md')
+                        ->modalContent(fn () => view('filament.components.whatsapp-bulk-summary', $this->whatsappBulkSummary($this->toolbarTargetIds('filtered'), 'Filtered invitees')))
+                        ->modalSubmitActionLabel('Send Unsent Invitations')
+                        ->modalCancelActionLabel('Cancel')
                         ->requiresConfirmation()
                         ->action(function (array $data): void {
                             $templateId = (int) (app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp')?->id ?? 0);
@@ -2807,7 +2810,10 @@ class InviteesRelationManager extends RelationManager
                         ->visible(fn (): bool => $this->canSendMessagesForOwner())
                         ->modalHeading('Send WhatsApp invitations to selected invitees')
                         ->modalSubmitActionLabel('Confirm & Send')
-                        ->modalDescription(fn (): string => 'Send invitations to '.$this->whatsappUnsentCount($this->getSelectedTableRecords()->modelKeys()).' unsent invitees?')
+                        ->modalWidth('md')
+                        ->modalContent(fn () => view('filament.components.whatsapp-bulk-summary', $this->whatsappBulkSummary($this->getSelectedTableRecords()->modelKeys(), 'Selected invitees')))
+                        ->modalSubmitActionLabel('Send Unsent Invitations')
+                        ->modalCancelActionLabel('Cancel')
                         ->requiresConfirmation()
                         ->deselectRecordsAfterCompletion()
                         ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'whatsapp')),
@@ -3155,6 +3161,27 @@ class InviteesRelationManager extends RelationManager
 
         return $this->whatsappUnsentQuery($templateId, $ids)->with('latestGeneratedCard')->get()
             ->filter(fn (Invitee $invitee): bool => filled(WhatsAppPhone::normalize((string) $invitee->phone)) && $this->generatedCardFileExists($invitee))->count();
+    }
+
+    protected function whatsappBulkSummary(?array $ids, string $scope): array
+    {
+        $query = Invitee::query()->where('event_id', $this->getOwnerRecord()->getKey())
+            ->when($ids !== null, fn (Builder $query) => $query->whereKey($ids));
+        $total = (clone $query)->count();
+        $service = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+        $alreadySent = (clone $query)->where(function (Builder $query) use ($service): void {
+            $query->whereRaw($service->submittedExpression())
+                ->orWhereRaw('('.$service->expression().") IN ('submitted', 'sent', 'delivered', 'read')");
+        })->count();
+        $eligible = $this->whatsappUnsentCount($ids);
+
+        return [
+            'scope' => $scope,
+            'total' => $total,
+            'eligible' => $eligible,
+            'alreadySent' => $alreadySent,
+            'excluded' => max(0, $total - $eligible - $alreadySent),
+        ];
     }
 
     protected function toolbarTargetFields(): array
