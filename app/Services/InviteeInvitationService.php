@@ -21,6 +21,10 @@ class InviteeInvitationService
     public function template(Event $event, string $channel): ?MessageTemplate
     {
         if ($channel === MessageTemplate::CHANNEL_WHATSAPP) {
+            if (WhatsAppPurposeRouter::enabled()) {
+                return WhatsAppPurposeRouter::template('invitation');
+            }
+
             $templateId = (int) ($event->fresh()?->default_whatsapp_template_id ?? 0);
 
             return $templateId > 0
@@ -52,7 +56,7 @@ class InviteeInvitationService
 
         if (! $template) {
             return $channel === 'whatsapp'
-                ? 'No active default WhatsApp invitation template is configured in Event Settings.'
+                ? 'No active WhatsApp invitation template is configured.'
                 : 'No active SMS invitation template was found in Message Templates.';
         }
 
@@ -82,7 +86,7 @@ class InviteeInvitationService
         $template = $this->template($event, $channel);
         if (! $template) {
             return $this->result('failed', $channel === 'whatsapp'
-                ? 'Select an active invitation WhatsApp template in Event Settings.'
+                ? 'An active WhatsApp invitation template is required.'
                 : 'Create or activate the SMS Invitation template in Message Templates.');
         }
 
