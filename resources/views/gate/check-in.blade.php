@@ -1316,7 +1316,7 @@
     let scanRequest = null;
 
     function switchGateTab(tab) {
-        if (checkInInProgress || verificationInProgress || correctionOpen || correctionBusy) return;
+        if (checkInInProgress || verificationInProgress || correctionOpen || correctionBusy || unresolvedAdmission) return;
         ['scan', 'attendees', 'statistics', 'recent'].forEach(key => {
             document.getElementById('gateTab' + key.charAt(0).toUpperCase() + key.slice(1)).hidden = key !== tab;
             document.querySelector('[data-tab="' + key + '"]').classList.toggle('active', key === tab);
@@ -1966,7 +1966,44 @@
         };
     }
 
-    async function verifyValue(value, source = 'manual', matchId = null) {
+    // Retry the exact same serialized admission payload, never a new admission.
+    let unresolvedAdmission = null;
+    function newGateRequestId() {
+        return crypto.randomUUID();
+    }
+    async function sendGateAdmission(url, payload, signal = undefined) {
+        const body = JSON.stringify(payload);
+        const options = {
+            method: 'POST', credentials: 'same-origin', signal,
+            headers: {'Content-Type':'application/json','Accept':'application/json',
+                'X-CSRF-TOKEN':csrfToken,'X-Requested-With':'XMLHttpRequest'},
+            body
+        };
+        let response;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+                response = await fetch(url, options);
+                if (response.status >= 500) throw new Error('Server response uncertain');
+                if (!(response.headers.get('content-type') || '').includes('application/json')) throw new Error('Unexpected response');
+                const data = await response.json();
+                return {response, data};
+            } catch (error) {
+                if (signal?.aborted || attempt === 1) throw error;
+            }
+        }
+    }
+    function showUnresolvedAdmission(retry) {
+        showResult('warning', 'Admission status uncertain', 'Retry the original request before admitting any further guests.');
+        manualMatchesOpen = true;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'sticky-confirm-button';
+        button.textContent = 'Retry Original Request';
+        button.onclick = retry;
+        document.getElementById('inviteeInfo').appendChild(button);
+    }
+
+    async function verifyValue(value, source = 'manual', matchId = null, retryPayload = null) {
         value = normalizeSearchValue(value);
 
         if (!value) {
@@ -1984,6 +2021,9 @@
             return;
         }
 
+        if (unresolvedAdmission && !retryPayload) return;
+        const payload = retryPayload || {scanned_value:value, search:value, source,
+            selected_invitee_id:matchId, request_id:source === 'scanner' ? newGateRequestId() : null};
         verificationInProgress = true;
         setManualSearchBusy(true);
 
@@ -1996,25 +2036,13 @@
         showResult('warning', 'Verifying invitation...', 'Please wait while we validate this QR code.');
 
         try {
-            const response = await fetch(verifyUrl, {
-                method: 'POST',
-                credentials: 'same-origin',
-                signal: verifyAbortController.signal,
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': csrfToken,
-                    'Accept': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-                body: JSON.stringify({
-                    scanned_value: value,
-                    search: value,
-                    source,
-                    selected_invitee_id: matchId,
-                }),
-            });
-
-            const data = await readJsonResponse(response);
+            const {response, data} = await sendGateAdmission(verifyUrl, payload, verifyAbortController.signal);
+            unresolvedAdmission = null;
+            if (data.replayed === true && response.ok) {
+                showResult('warning', 'Already Recorded', data.message, data.invitee);
+                clearSelection();
+                return;
+            }
             const invitee = data.invitee || null;
             const status = data.status || 'error';
             selectedMethod = source === 'scanner' ? 'qr' : 'manual';
@@ -2083,13 +2111,13 @@
             scheduleScannerRestart();
         } catch (error) {
             if (error.name !== 'AbortError') {
-                showResult(
-                    'error',
-                    'Connection Error',
-                    'Could not verify this invitee. Check the connection and try again.'
-                );
-
-                scheduleScannerRestart(1800);
+                if (source === 'scanner') {
+                    unresolvedAdmission = payload;
+                    showUnresolvedAdmission(() => verifyValue(value, source, matchId, payload));
+                } else {
+                    showResult('error', 'Connection Error', 'Could not verify this invitee. Check the connection and try again.');
+                    scheduleScannerRestart(1800);
+                }
             }
         } finally {
             verificationInProgress = false;
@@ -2107,8 +2135,9 @@
         verifyValue(value, 'manual');
     }
 
-    async function confirmCheckIn(quantity = null) {
-        if (!selectedInviteeId || checkInInProgress) {
+    async function confirmCheckIn(quantity = null, retryPayload = null) {
+        if (unresolvedAdmission && !retryPayload) return;
+        if ((!selectedInviteeId && !retryPayload) || checkInInProgress) {
             if (!selectedInviteeId) {
                 showResult(
                     'error',
@@ -2121,12 +2150,12 @@
         }
 
         const guestCountInput = document.getElementById('stickyGuestCount');
-        const guestCount = quantity ?? Number.parseInt(guestCountInput?.value || '1', 10);
+        const guestCount = retryPayload?.guest_count ?? quantity ?? Number.parseInt(guestCountInput?.value || '1', 10);
 
         if (
             !Number.isInteger(guestCount) ||
             guestCount < 1 ||
-            guestCount > remainingGuests
+            (!retryPayload && guestCount > remainingGuests)
         ) {
             showResult(
                 'error',
@@ -2137,6 +2166,9 @@
             return;
         }
 
+        const payload = retryPayload || {invitee_id:selectedInviteeId, guest_count:guestCount,
+            expected_checked_in_count:Number(selectedInvitee?.checked_in_count ?? 0),
+            checkin_method:selectedMethod, request_id:newGateRequestId()};
         const confirmButton = document.getElementById('stickyConfirmButton');
 
         checkInInProgress = true;
@@ -2148,24 +2180,13 @@
         }
 
         try {
-            const response = await fetch(confirmUrl, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': csrfToken,
-                    'Accept': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-                body: JSON.stringify({
-                    invitee_id: selectedInviteeId,
-                    guest_count: guestCount,
-                    expected_checked_in_count: Number(selectedInvitee?.checked_in_count ?? 0),
-                    checkin_method: selectedMethod,
-                }),
-            });
-
-            const data = await readJsonResponse(response);
+            const {response, data} = await sendGateAdmission(confirmUrl, payload);
+            unresolvedAdmission = null;
+            if (data.replayed === true && response.ok) {
+                showResult('warning', 'Already Recorded', data.message, data.invitee);
+                clearSelection();
+                return;
+            }
 
             if (data.status === 'success') {
                 hideStickyCheckInBar();
@@ -2193,12 +2214,8 @@
                 data.invitee || selectedInvitee
             );
         } catch (error) {
-            showResult(
-                'error',
-                'Check-in Failed',
-                'Could not complete check-in. Please try again.',
-                selectedInvitee
-            );
+            unresolvedAdmission = payload;
+            showUnresolvedAdmission(() => confirmCheckIn(null, payload));
         } finally {
             checkInInProgress = false;
             document.querySelectorAll('#doubleAdmissionActions button').forEach(b => b.disabled = false);
@@ -2482,6 +2499,7 @@
                         scanLocked ||
                         selectedInviteeId ||
                         manualMatchesOpen ||
+                        unresolvedAdmission ||
                         correctionOpen || correctionBusy ||
                         document.getElementById('checkInPopup')?.classList.contains('active') ||
                         document.getElementById('gateTabScan').hidden ||
