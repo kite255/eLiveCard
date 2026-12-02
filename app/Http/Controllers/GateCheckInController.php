@@ -19,21 +19,8 @@ class GateCheckInController extends Controller
     public function show(Event $event)
     {
         $this->authorizeGateAccess($event);
-        $recentCheckIns = Invitee::query()
-            ->with('cardType')
-            ->where('event_id', $event->id)
-            ->where(function ($query): void {
-                $query
-                    ->whereNotNull('checked_in_at')
-                    ->orWhere('checked_in_count', '>', 0);
-            })
-            ->latest('checked_in_at')
-            ->limit(10)
-            ->get();
-
         return view('gate.check-in', [
             'event' => $event,
-            'recentCheckIns' => $recentCheckIns,
             'guestTotals' => $this->guestTotals($event),
             'usingSharedLink' => request()->routeIs('gate.share.*'),
             'gateOfficerLink' => request()->attributes->get('gate_officer_link'),
