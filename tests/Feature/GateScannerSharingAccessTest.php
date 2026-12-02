@@ -158,13 +158,14 @@ class GateScannerSharingAccessTest extends TestCase
 
         $this->actingAs($owner);
         $workspace = Livewire::test(ViewEvent::class, ['record' => $event->getRouteKey()])
-            ->assertSee('Create Staff Scanner Link')
+            ->assertSee('Gate Scanner Links')
+            ->assertSee('Create General Scanner Link')
             ->call('enableGateShare')
             ->assertSee('Copy Scanner Link');
 
         $this->assertNotNull($event->fresh()->gateShareUrl());
 
-        $workspace->call('disableGateShare')->assertSee('Create Staff Scanner Link');
+        $workspace->call('disableGateShare')->assertSee('Create General Scanner Link');
         $this->assertNull($event->fresh()->gateShareUrl());
     }
 
