@@ -61,9 +61,19 @@ class ContributionCampaign extends Model
     public static function whatsappTemplateOptions(): array
     {
         return [
+            config('whatsapp_templates.contribution.name') => 'Contribution Card (Meta EN) – personalized member name',
             'contribution_card_sw' => 'Contribution Card (Swahili) – personalized member name',
             'contribution_plain' => 'Contribution Plain (English) – image and fixed text',
         ];
+    }
+
+    public static function whatsappTemplateLanguage(?string $name): string
+    {
+        return match ($name) {
+            config('whatsapp_templates.contribution.name') => config('whatsapp_templates.contribution.language'),
+            'contribution_plain' => 'en',
+            default => 'sw',
+        };
     }
 
     public static function types(): array
