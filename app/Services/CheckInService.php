@@ -22,7 +22,8 @@ class CheckInService
         ?int $expectedCheckedInCount = null,
         ?string $expectedQrHash = null,
         bool $singleOnly = false,
-        ?string $requestKey = null
+        ?string $requestKey = null,
+        ?int $gateOfficerLinkId = null
     ): array {
         if ($guestsCount < 1) {
             return [
@@ -42,7 +43,8 @@ class CheckInService
                 $expectedCheckedInCount,
                 $expectedQrHash,
                 $singleOnly,
-                $requestKey
+                $requestKey,
+                $gateOfficerLinkId
             ): array {
                 $lockedInvitee = Invitee::query()
                     ->whereKey($invitee->id)
@@ -213,6 +215,10 @@ class CheckInService
                     ),
                 );
 
+                if ($gateOfficerLinkId !== null) {
+                    $checkIn->forceFill(['gate_officer_link_id' => $gateOfficerLinkId])->save();
+                }
+
                 if ($requestKey !== null) {
                     $checkIn->forceFill(['gate_request_key' => $requestKey])->save();
                 }
@@ -293,9 +299,9 @@ class CheckInService
         }
     }
 
-    public function correctLatestAdmission(int $eventId, int $checkInId, int $correctedCount, ?User $user): array
+    public function correctLatestAdmission(int $eventId, int $checkInId, int $correctedCount, ?User $user, ?int $gateOfficerLinkId = null): array
     {
-        return DB::transaction(function () use ($eventId, $checkInId, $correctedCount, $user): array {
+        return DB::transaction(function () use ($eventId, $checkInId, $correctedCount, $user, $gateOfficerLinkId): array {
             $record = CheckIn::query()->where('event_id', $eventId)->findOrFail($checkInId);
             $invitee = Invitee::query()->where('event_id', $eventId)->whereKey($record->invitee_id)
                 ->with('cardType')->lockForUpdate()->firstOrFail();
@@ -303,7 +309,8 @@ class CheckInService
             $original = (int) $record->guests_checked_in;
             $previous = (int) $record->previous_checked_in_count;
             $latest = CheckIn::query()->where('invitee_id', $invitee->id)->where('status', CheckIn::STATUS_SUCCESS)->max('id');
-            if ($record->status !== CheckIn::STATUS_SUCCESS || ! $record->checked_in_at
+            if (($record->gate_officer_link_id === null ? null : (int) $record->gate_officer_link_id) !== $gateOfficerLinkId
+                || $record->status !== CheckIn::STATUS_SUCCESS || ! $record->checked_in_at
                 || $record->checked_in_at->lt(now()->subSeconds(30))
                 || (int) $latest !== $checkInId || $correctedCount < 0 || $correctedCount >= $original
                 || (int) $invitee->checked_in_count !== $previous + $original) {
@@ -314,12 +321,15 @@ class CheckInService
             $old = $invitee->only(['checked_in_count', 'check_in_status', 'checked_in_at']);
             $record->update(['status' => CheckIn::STATUS_CANCELLED]);
             if ($correctedCount > 0) {
-                $this->recordAttempt(
+                $replacement = $this->recordAttempt(
                     invitee: $invitee, user: $user, method: $record->checkin_method,
                     guestsCheckedIn: $correctedCount, previousCheckedInCount: $previous,
                     remainingGuests: $remaining, status: CheckIn::STATUS_SUCCESS,
                     remarks: 'Correction of admission #'.$record->id,
                 );
+                if ($gateOfficerLinkId !== null) {
+                    $replacement->forceFill(['gate_officer_link_id' => $gateOfficerLinkId])->save();
+                }
             }
             $invitee->update([
                 'checked_in_count' => $newTotal,
