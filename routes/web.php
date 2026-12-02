@@ -45,6 +45,7 @@ Route::prefix('g/{event:gate_share_token}')
         Route::get('/scans', [GateCheckInController::class, 'scans'])->name('scans');
         Route::post('/verify', [GateCheckInController::class, 'verify'])->name('verify');
         Route::post('/confirm', [GateCheckInController::class, 'confirm'])->name('confirm');
+        Route::post('/correct', [GateCheckInController::class, 'correct'])->name('correct');
     });
 
 Route::view('/about', 'pages.about')
@@ -433,6 +434,9 @@ Route::middleware(['auth'])->group(function () {
         ->whereNumber('event')
         ->middleware('throttle:120,1')
         ->name('gate.check-in.confirm');
+
+    Route::post('/gate/events/{event}/correct', [GateCheckInController::class, 'correct'])
+        ->whereNumber('event')->middleware('throttle:120,1')->name('gate.check-in.correct');
 
     /*
     |--------------------------------------------------------------------------
