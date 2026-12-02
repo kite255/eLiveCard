@@ -42,6 +42,7 @@ Route::prefix('g/{event:gate_share_token}')
     ->group(function (): void {
         Route::get('/', [GateCheckInController::class, 'show'])->name('show');
         Route::get('/attendees', [GateCheckInController::class, 'attendees'])->name('attendees');
+        Route::get('/statistics', [GateCheckInController::class, 'statistics'])->name('statistics');
         Route::get('/scans', [GateCheckInController::class, 'scans'])->name('scans');
         Route::post('/verify', [GateCheckInController::class, 'verify'])->name('verify');
         Route::post('/confirm', [GateCheckInController::class, 'confirm'])->name('confirm');
@@ -383,6 +384,10 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/gate/events/{event}/attendees', [GateCheckInController::class, 'attendees'])
         ->whereNumber('event')
         ->name('gate.check-in.attendees');
+
+    Route::get('/gate/events/{event}/statistics', [GateCheckInController::class, 'statistics'])
+        ->whereNumber('event')->middleware('throttle:120,1')
+        ->name('gate.check-in.statistics');
 
     Route::get(
         '/gate/events/{event}/check-in',
