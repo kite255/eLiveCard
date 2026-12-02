@@ -511,7 +511,7 @@ class InviteesRelationManager extends RelationManager
                     })
                     ->description(function (Invitee $record): string {
                         $trackedStatus = null;
-                        $eventTemplateId = $this->getOwnerRecord()->default_whatsapp_template_id;
+                        $eventTemplateId = app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp')?->id;
 
                         if ($eventTemplateId && Schema::hasTable('whatsapp_template_sends')) {
                             $trackedStatus = DB::table('whatsapp_template_sends')
@@ -1124,16 +1124,15 @@ class InviteesRelationManager extends RelationManager
                         ->color('success')
                         ->modalHeading('Send WhatsApp Invitations')
                         ->modalSubmitActionLabel('Queue WhatsApp Invitations')
-                        ->modalDescription('Send the event default WhatsApp invitation template only to invitees who have not received it.')
+                        ->modalDescription('Send the configured WhatsApp invitation template only to invitees who have not received it.')
                         ->requiresConfirmation()
                         ->action(function (): void {
-                            $templateId = (int) ($this->getOwnerRecord()->fresh()->default_whatsapp_template_id ?? 0);
-                            $selectedTemplate = $templateId > 0 ? $this->messageTemplateById($templateId, 'whatsapp') : null;
+                            $selectedTemplate = app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp');
 
                             if (! $selectedTemplate || $selectedTemplate->type !== MessageTemplate::TYPE_INVITATION) {
                                 $this->brandedNotification()
                                     ->title('eLive Card • WhatsApp template not found')
-                                    ->body('Choose an active WhatsApp template in Event Settings before sending.')
+                                    ->body('The configured invitation template must be active before sending.')
                                     ->danger()
                                     ->send();
 
@@ -1155,16 +1154,15 @@ class InviteesRelationManager extends RelationManager
                         ->icon('heroicon-o-arrow-path')
                         ->color('gray')
                         ->modalHeading('Retry Failed WhatsApp Messages')
-                        ->modalDescription('Retry only failed attempts for the WhatsApp template configured in Event Settings. Accepted messages will not be resent.')
+                        ->modalDescription('Retry only failed attempts for the configured WhatsApp invitation template. Accepted messages will not be resent.')
                         ->modalSubmitActionLabel('Retry Failed')
                         ->requiresConfirmation()
                         ->action(function (): void {
-                            $templateId = (int) ($this->getOwnerRecord()->fresh()->default_whatsapp_template_id ?? 0);
-                            $template = $templateId > 0 ? $this->messageTemplateById($templateId, 'whatsapp') : null;
+                            $template = app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp');
 
                             if (! $template || $template->type !== MessageTemplate::TYPE_INVITATION) {
                                 $this->brandedNotification()->title('WhatsApp invitation template not configured')
-                                    ->body('Configure an active WhatsApp template in Event Settings.')
+                                    ->body('The configured invitation template must be active.')
                                     ->danger()->send();
                                 return;
                             }
@@ -1623,7 +1621,7 @@ class InviteesRelationManager extends RelationManager
                         ->color('success')
                         ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner() && filled($record->short_code))
                         ->modalHeading(fn (Invitee $record): string => 'Send WhatsApp invitation to '.$record->name)
-                        ->modalDescription('Uses the active WhatsApp invitation template selected in Event Settings. Previously sent invitations will not be resent.')
+                        ->modalDescription('Uses the configured WhatsApp invitation template. Previously sent invitations will not be resent.')
                         ->modalSubmitActionLabel('Queue WhatsApp Invitation')
                         ->requiresConfirmation()
                         ->form([
@@ -2398,7 +2396,7 @@ class InviteesRelationManager extends RelationManager
                         ->color('success')
                         ->visible(fn (): bool => $this->canSendMessagesForOwner())
                         ->modalHeading('Send WhatsApp invitations to selected invitees')
-                        ->modalDescription('Uses the event default WhatsApp invitation template. Existing claims and submitted invitations are skipped.')
+                        ->modalDescription('Uses the configured WhatsApp invitation template. Existing claims and submitted invitations are skipped.')
                         ->requiresConfirmation()
                         ->deselectRecordsAfterCompletion()
                         ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'whatsapp')),
@@ -3021,6 +3019,11 @@ class InviteesRelationManager extends RelationManager
 
     protected function resolveMessageTemplate(string $channel, string $type, ?int $messageTemplateId = null): ?MessageTemplate
     {
+        if ($channel === 'whatsapp' && \App\Services\WhatsAppPurposeRouter::enabled() && in_array($type, ['invitation', 'contribution'], true)) {
+            $configured = \App\Services\WhatsAppPurposeRouter::template($type);
+            return $configured && (! $messageTemplateId || (int) $configured->id === $messageTemplateId) ? $configured : null;
+        }
+
         if ($messageTemplateId) {
             return $this->messageTemplateById($messageTemplateId, $channel);
         }
