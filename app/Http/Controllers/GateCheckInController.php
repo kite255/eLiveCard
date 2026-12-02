@@ -196,6 +196,7 @@ class GateCheckInController extends Controller
         $validated = $request->validate([
             'scanned_value' => ['nullable', 'string', 'max:255'],
             'source' => ['nullable', 'in:scanner,manual'],
+            'selected_invitee_id' => ['nullable', 'integer'],
             'search' => ['nullable', 'string', 'max:255'],
         ]);
 
@@ -212,20 +213,39 @@ class GateCheckInController extends Controller
         $searchValue = $this->extractSearchValue($rawValue);
 
         $isScan = ($validated['source'] ?? null) === 'scanner';
-        $invitee = $isScan
-            ? Invitee::query()->with('cardType')->where('event_id', $event->id)
-                ->where('qr_token_hash', hash('sha256', $searchValue))->first()
-            : $this->findInvitee($event, $searchValue);
+        if ($isScan) {
+            $invitee = Invitee::query()->with('cardType')->where('event_id', $event->id)
+                ->where('qr_token_hash', hash('sha256', $searchValue))->first();
+        } else {
+            $matches = $this->findInvitees($event, $searchValue);
+            if (isset($validated['selected_invitee_id'])) {
+                $invitee = $matches->firstWhere('id', (int) $validated['selected_invitee_id']);
+            } elseif ($matches->count() > 1) {
+                return response()->json([
+                    'status' => 'multiple_matches',
+                    'title' => 'Select Invitee',
+                    'message' => $matches->count() > 25 ? 'Too many matches. Refine your search.' : 'Select the correct invitation.',
+                    'matches' => $matches->take(25)->map(fn (Invitee $item) => [
+                        'id' => $item->id, 'name' => $item->name,
+                        'serial_number' => $item->serial_number, 'card_type' => $item->cardType?->name,
+                        'checked_in_count' => (int) $item->checked_in_count,
+                        'allowed_guests' => $this->allowedGuests($item),
+                    ])->values(),
+                ]);
+            } else {
+                $invitee = $matches->first();
+            }
+        }
 
         if (! $invitee) {
-            $otherEventInvitee = $request->routeIs('gate.share.*')
+            $otherEventInvitee = $request->routeIs('gate.share.*') || isset($validated['selected_invitee_id'])
                 ? null
                 : $this->findInviteeInAnotherEvent(
                     currentEvent: $event,
                     searchValue: $searchValue,
                 );
 
-            if ($otherEventInvitee) {
+            if ($otherEventInvitee && $otherEventInvitee->event?->canBeCheckedInBy($request->user())) {
                 return response()->json([
                     'status' => 'error',
                     'title' => 'Wrong Event',
@@ -524,106 +544,26 @@ class GateCheckInController extends Controller
     /**
      * Find invitee by QR token, QR hash, serial, phone, name, or short code.
      */
-    private function findInvitee(Event $event, string $searchValue): ?Invitee
+    private function findInvitees(Event $event, string $value): \Illuminate\Support\Collection
     {
-        $searchValue = trim($searchValue);
-        $lowerSearchValue = mb_strtolower($searchValue);
-        $tokenHash = hash('sha256', $searchValue);
-        $normalizedPhone = preg_replace('/\D+/', '', $searchValue);
-
-        $serialLike = '%' . $lowerSearchValue . '%';
-        $nameLike = '%' . $lowerSearchValue . '%';
-        $phoneLike = $normalizedPhone !== ''
-            ? '%' . $normalizedPhone . '%'
-            : '__NO_PHONE_MATCH__';
-
-        return Invitee::query()
-            ->with('cardType')
-            ->where('event_id', $event->id)
-            ->where(function ($query) use (
-                $searchValue,
-                $tokenHash,
-                $normalizedPhone,
-                $serialLike,
-                $nameLike,
-                $phoneLike
-            ) {
-                $query
-                    /*
-                     |--------------------------------------------------------------------------
-                     | Exact matches
-                     |--------------------------------------------------------------------------
-                     | Best and safest matches. These should always win.
-                     */
-                    ->where('serial_number', $searchValue)
-                    ->orWhere('short_code', $searchValue)
-                    ->orWhere('qr_token', $searchValue)
-                    ->orWhere('qr_token_hash', $tokenHash)
-                    ->orWhere('phone', $searchValue)
-
-                    /*
-                     |--------------------------------------------------------------------------
-                     | Partial serial search
-                     |--------------------------------------------------------------------------
-                     | Allows gate users to type only the last serial code.
-                     | Example:
-                     | GL2WFB finds ELV-2026-GL2WFB
-                     */
-                    ->orWhereRaw('LOWER(serial_number) LIKE ?', [$serialLike])
-
-                    /*
-                     |--------------------------------------------------------------------------
-                     | Short code fallback
-                     |--------------------------------------------------------------------------
-                     | Allows partial short-code search when the invitee gives only part
-                     | of the private invitee code.
-                     */
-                    ->orWhereRaw('LOWER(short_code) LIKE ?', [$serialLike])
-
-                    /*
-                     |--------------------------------------------------------------------------
-                     | Name fallback
-                     |--------------------------------------------------------------------------
-                     | Name search should be last because names can be duplicated.
-                     */
-                    ->orWhereRaw('LOWER(name) LIKE ?', [$nameLike]);
-
-                if ($normalizedPhone !== '' && $normalizedPhone !== $searchValue) {
-                    $query->orWhere('phone', $normalizedPhone);
-                }
-
-                if ($normalizedPhone !== '') {
-                    $query->orWhere('phone', 'like', $phoneLike);
-                }
-            })
-            ->orderByRaw(
-                "
-                CASE
-                    WHEN serial_number = ? THEN 1
-                    WHEN short_code = ? THEN 2
-                    WHEN qr_token = ? THEN 3
-                    WHEN qr_token_hash = ? THEN 4
-                    WHEN phone = ? THEN 5
-                    WHEN LOWER(serial_number) LIKE ? THEN 6
-                    WHEN LOWER(short_code) LIKE ? THEN 7
-                    WHEN phone LIKE ? THEN 8
-                    WHEN LOWER(name) LIKE ? THEN 9
-                    ELSE 99
-                END
-                ",
-                [
-                    $searchValue,
-                    $searchValue,
-                    $searchValue,
-                    $tokenHash,
-                    $searchValue,
-                    $serialLike,
-                    $serialLike,
-                    $phoneLike,
-                    $nameLike,
-                ]
-            )
-            ->first();
+        $base = Invitee::query()->with('cardType')->where('event_id', $event->id);
+        $exact = (clone $base)->where(function ($q) use ($value): void {
+            $q->where('serial_number', $value)->orWhere('short_code', $value)
+                ->orWhere('qr_token_hash', hash('sha256', $value));
+        })->orderBy('id')->limit(26)->get();
+        if ($exact->isNotEmpty()) {
+            return $exact;
+        }
+        $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($value)).'%';
+        $phone = preg_match('/^[+0-9 ()-]+$/', $value) ? preg_replace('/\D+/', '', $value) : '';
+        return $base->where(function ($q) use ($pattern, $phone): void {
+            $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])
+                ->orWhereRaw("LOWER(serial_number) LIKE ? ESCAPE '!'", [$pattern])
+                ->orWhereRaw("LOWER(short_code) LIKE ? ESCAPE '!'", [$pattern]);
+            if (strlen($phone) >= 4) {
+                $q->orWhere('phone', 'like', '%'.$phone.'%');
+            }
+        })->orderBy('name')->orderBy('id')->limit(26)->get();
     }
 
     /**
