@@ -56,10 +56,11 @@ class GateCheckInController extends Controller
         $query = Invitee::query()->with('cardType')->where('event_id', $event->id);
         $search = trim($validated['search'] ?? '');
         if ($search !== '') {
-            $query->where(function ($q) use ($search): void {
-                $q->where('name', 'like', '%'.$search.'%')
-                    ->orWhere('phone', 'like', '%'.$search.'%')
-                    ->orWhere('serial_number', 'like', '%'.$search.'%');
+            $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
+            $query->where(function ($q) use ($pattern): void {
+                $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(phone) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(serial_number) LIKE ? ESCAPE '!'", [$pattern]);
             });
         }
 
@@ -68,12 +69,20 @@ class GateCheckInController extends Controller
             $query->where(function ($q): void {
                 $q->whereNull('checked_in_count')->orWhere('checked_in_count', 0);
             });
-        } elseif ($status === 'partial') {
-            $query->where('checked_in_count', '>', 0)
-                ->whereColumn('checked_in_count', '<', 'allowed_guests');
-        } elseif ($status === 'checked_in') {
-            $query->where('checked_in_count', '>', 0)
-                ->whereColumn('checked_in_count', '>=', 'allowed_guests');
+        } elseif (in_array($status, ['partial', 'checked_in'], true)) {
+            // Evaluate the same effective allowance as the admission service.
+            // Do not filter a paginated result after pagination.
+            $matchingIds = [];
+            (clone $query)->where('checked_in_count', '>', 0)
+                ->chunkById(500, function ($invitees) use ($status, &$matchingIds): void {
+                    foreach ($invitees as $invitee) {
+                        $complete = (int) $invitee->checked_in_count >= $this->gateGuestLimit($invitee);
+                        if ($complete === ($status === 'checked_in')) {
+                            $matchingIds[] = (int) $invitee->id;
+                        }
+                    }
+                });
+            $query->whereIntegerInRaw('id', $matchingIds);
         }
 
         $page = $query->orderBy('name')->orderBy('id')->paginate(25);
@@ -90,7 +99,7 @@ class GateCheckInController extends Controller
                 'checked_in_count' => $checked,
                 'status' => $checked <= 0 ? 'Not Checked In'
                     : ($checked >= $allowed ? 'Checked In' : 'Partially Checked In'),
-                'checked_in_at' => $invitee->checked_in_at?->format('d M Y, H:i'),
+                'checked_in_at' => $invitee->checked_in_at?->copy()->setTimezone('Africa/Dar_es_Salaam')->format('d M Y, H:i'),
             ];
         });
 
@@ -105,7 +114,7 @@ class GateCheckInController extends Controller
                 'name' => $record->invitee?->name ?? 'Invitee',
                 'card_type' => $record->invitee?->cardType?->name ?? 'N/A',
                 'guests' => $record->guests_checked_in,
-                'time' => $record->checked_in_at?->format('d M Y, H:i'),
+                'time' => $record->checked_in_at?->copy()->setTimezone('Africa/Dar_es_Salaam')->format('d M Y, H:i'),
             ]);
 
         return response()->json([
@@ -148,7 +157,7 @@ class GateCheckInController extends Controller
                 'serial_number' => $scan->invitee?->serial_number,
                 'card_type' => $scan->invitee?->cardType?->name,
                 'guests' => $scan->guests_checked_in,
-                'time' => $scan->checked_in_at?->format('d M Y, H:i'),
+                'time' => $scan->checked_in_at?->copy()->setTimezone('Africa/Dar_es_Salaam')->format('d M Y, H:i'),
             ]),
             'current_page' => $page->currentPage(),
             'last_page' => $page->lastPage(),
@@ -541,8 +550,8 @@ class GateCheckInController extends Controller
                 'category' => $invitee->category ?? 'N/A',
                 'serial_number' => $invitee->serial_number ?? 'N/A',
                 'checked_in_time' => optional(
-                    $invitee->checked_in_at,
-                )->format('d M Y, h:i A') ?? now()->format('d M Y, h:i A'),
+                    $invitee->checked_in_at?->copy()->setTimezone('Africa/Dar_es_Salaam'),
+                )->format('d M Y, h:i A') ?? now('Africa/Dar_es_Salaam')->format('d M Y, h:i A'),
             ],
             'invitee' => $inviteePayload,
         ]);
@@ -841,7 +850,7 @@ class GateCheckInController extends Controller
             'table_number' => $invitee->table_number ?? 'N/A',
             'category' => $invitee->category ?? 'N/A',
             'checked_in_at' => $invitee->checked_in_at
-                ? $invitee->checked_in_at->format('d M Y, h:i A')
+                ? $invitee->checked_in_at->copy()->setTimezone('Africa/Dar_es_Salaam')->format('d M Y, h:i A')
                 : null,
             'check_in_status' => $this->hasColumn('check_in_status')
                 ? ($invitee->check_in_status ?? null)
@@ -874,7 +883,8 @@ class GateCheckInController extends Controller
      */
     private function hasColumn(string $column): bool
     {
-        return Schema::hasColumn('invitees', $column);
+        static $columns = [];
+        return $columns[$column] ??= Schema::hasColumn('invitees', $column);
     }
     private function authorizeGateAccess(Event $event): void
     {
