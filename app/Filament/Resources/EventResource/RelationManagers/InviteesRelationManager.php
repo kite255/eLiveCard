@@ -356,17 +356,6 @@ class InviteesRelationManager extends RelationManager
             $sms = \App\Models\SmsLog::query()->whereIn('id', $latestIds)->get()->keyBy('invitee_id');
         }
 
-        if ($ids !== [] && app(\App\Services\InviteeInvitationService::class)->template($event, 'whatsapp')?->id && Schema::hasTable('whatsapp_template_sends')) {
-            $whatsapp = DB::table('whatsapp_template_sends as tracked')
-                ->join('invitees as recipient', 'recipient.id', '=', 'tracked.invitee_id')
-                ->where('tracked.event_id', $event->getKey())
-                ->where('recipient.event_id', $event->getKey())
-                ->whereIn('tracked.invitee_id', $ids)
-                ->where('tracked.message_template_id', app(\App\Services\InviteeInvitationService::class)->template($event, 'whatsapp')?->id)
-                ->whereColumn('tracked.phone_generation', 'recipient.invitation_phone_generation')
-                ->pluck('tracked.status', 'tracked.invitee_id');
-        }
-
         return $this->inviteeDisplayData = [
             'ids' => array_fill_keys($ids, true),
             'sms' => $sms,
@@ -389,20 +378,20 @@ class InviteesRelationManager extends RelationManager
 
     protected function displayWhatsAppStatus(Invitee $record): ?string
     {
-        $data = $this->inviteeDisplayData();
-        if (isset($data['ids'][$record->id])) {
-            return $data['whatsapp']->get($record->id);
+        if ($record->getAttribute('report_whatsapp_status') !== null) {
+            return $record->getAttribute('report_whatsapp_status');
         }
-        $templateId = app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp')?->id;
-        if (! $templateId || ! Schema::hasTable('whatsapp_template_sends')) {
-            return null;
-        }
-        return DB::table('whatsapp_template_sends')
-            ->where('event_id', $record->event_id)
-            ->where('invitee_id', $record->id)
-            ->where('message_template_id', $templateId)
-            ->where('phone_generation', (int) $record->invitation_phone_generation)
-            ->value('status');
+        $service = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+        return Invitee::query()->whereKey($record->id)
+            ->selectRaw('('.$service->expression().') AS current_status')->first()?->current_status;
+    }
+
+    protected function whatsappActionStatus(Invitee $record): string
+    {
+        $service = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+        return Invitee::query()->whereKey($record->id)->where('event_id', $record->event_id)
+            ->selectRaw("CASE WHEN ".$service->inFlightExpression()." THEN 'queued' WHEN ".$service->submittedExpression()." AND (".$service->expression().") = 'not_sent' THEN 'submitted' ELSE (".$service->expression().") END AS action_status")
+            ->first()?->action_status ?? 'unknown';
     }
 
     public function table(Table $table): Table
@@ -421,6 +410,8 @@ class InviteesRelationManager extends RelationManager
             ->modifyQueryUsing(
                 fn (Builder $query): Builder => $query->select('invitees.*')
                     ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->expression().') AS report_whatsapp_status')
+                    ->selectRaw('CASE WHEN '.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->inFlightExpression().' THEN 1 ELSE 0 END AS whatsapp_in_flight')
+                    ->selectRaw('CASE WHEN '.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->submittedExpression().' THEN 1 ELSE 0 END AS whatsapp_ever_submitted')
                     ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->timestampExpression().') AS report_whatsapp_status_at')
                     ->with(['cardType', 'latestGeneratedCard'])
             )
@@ -1279,7 +1270,10 @@ class InviteesRelationManager extends RelationManager
                         ->color('success')
                         ->modalHeading('Send WhatsApp Invitations')
                         ->modalSubmitActionLabel('Confirm & Send')
-                        ->modalDescription(fn (): string => 'Send invitations to '.$this->whatsappUnsentCount($this->toolbarTargetIds('filtered')).' unsent invitees?')
+                        ->modalWidth('md')
+                        ->modalContent(fn () => view('filament.components.whatsapp-bulk-summary', $this->whatsappBulkSummary($this->toolbarTargetIds('filtered'), 'Filtered invitees')))
+                        ->modalSubmitActionLabel('Send Unsent Invitations')
+                        ->modalCancelActionLabel('Cancel')
                         ->requiresConfirmation()
                         ->action(function (array $data): void {
                             $templateId = (int) (app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp')?->id ?? 0);
@@ -1288,7 +1282,7 @@ class InviteesRelationManager extends RelationManager
                             if (! $selectedTemplate || $selectedTemplate->type !== MessageTemplate::TYPE_INVITATION) {
                                 $this->brandedNotification()
                                     ->title('eLive Card • WhatsApp template not found')
-                                    ->body('Choose an active WhatsApp template in Event Settings before sending.')
+                                    ->body('The configured WhatsApp invitation template is unavailable. Contact the administrator.')
                                     ->danger()
                                     ->send();
 
@@ -1886,21 +1880,47 @@ class InviteesRelationManager extends RelationManager
 
                     Tables\Actions\Action::make('send_whatsapp_invitation')
                         ->label('Send WhatsApp Invitation')
-                        ->icon('heroicon-o-chat-bubble-left-right')
-                        ->color('success')
+                        ->icon('heroicon-o-paper-airplane')
+                        ->color('primary')
                         ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner()
+                            && $record->card_status === Invitee::CARD_STATUS_ACTIVE
                             && filled($record->short_code)
-                            && ! $this->displayHasInvitationSubmission($record, 'whatsapp'))
-                        ->modalHeading(fn (Invitee $record): string => 'Send WhatsApp invitation to '.$record->name)
-                        ->modalDescription('Sends this invitation immediately using the WhatsApp template selected in Event Settings. The provider response will appear after submission; accepted does not mean delivered. Previously submitted invitations will not be resent.')
-                        ->modalSubmitActionLabel('Send WhatsApp Now')
+                            && filled(WhatsAppPhone::normalize((string) $record->phone))
+                            && ! (bool) $record->whatsapp_in_flight
+                            && ! (bool) $record->whatsapp_ever_submitted
+                            && ! $this->displayHasInvitationSubmission($record, 'whatsapp')
+                            && in_array($this->displayWhatsAppStatus($record), ['not_sent'], true))
+                        ->modalHeading('Send WhatsApp Invitation?')
+                        ->modalWidth('md')
+                        ->modalSubmitActionLabel('Send WhatsApp')
+                        ->modalCancelActionLabel('Cancel')
                         ->requiresConfirmation()
                         ->form([
-                            Forms\Components\Placeholder::make('whatsapp_template_preview')
-                                ->label('Configured Template')
-                                ->content(fn (Invitee $record): string => app(\App\Services\InviteeInvitationService::class)->preview($record, 'whatsapp')),
+                            Forms\Components\Placeholder::make('whatsapp_send_summary')
+                                ->hiddenLabel()
+                                ->content(function (Invitee $record) {
+                                    $record->loadMissing('cardType');
+                                    return view('filament.components.whatsapp-send-summary', [
+                                        'recipient' => $record->name,
+                                        'phone' => $record->phone,
+                                        'cardType' => $record->cardType?->name ?? '—',
+                                        'guests' => $record->allowed_guests ?? $record->cardType?->allowed_people ?? 1,
+                                        'ready' => $this->generatedCardFileExists($record),
+                                    ]);
+                                }),
                         ])
-                        ->action(fn (Invitee $record) => $this->processInviteeInvitation($record, 'whatsapp')),
+                        ->action(function (Invitee $record): void {
+                            abort_unless($this->canSendMessagesForOwner()
+                                && (int) $record->event_id === (int) $this->getOwnerRecord()->id, 403);
+                            $record->refresh();
+                            if ($this->whatsappActionStatus($record) !== 'not_sent'
+                                || ! $this->generatedCardFileExists($record)) {
+                                $this->brandedNotification()->title('WhatsApp invitation not sent')
+                                    ->body('Check the invitation status and generate the card first if missing.')->warning()->send();
+                                return;
+                            }
+                            $this->processInviteeInvitation($record, 'whatsapp');
+                        }),
 
                     Tables\Actions\Action::make('send_sms_invitation')
                         ->label('Send SMS Invitation')
@@ -1925,7 +1945,7 @@ class InviteesRelationManager extends RelationManager
                         ->action(fn (Invitee $record) => $this->processInviteeInvitation($record, 'sms')),
 
                     // Show Resend instead of Send after the current phone's invitation
-                    // has been submitted. Resend always requires a reason and acknowledgement.
+                    // has been submitted. Explicit confirmation authorizes an audited resend.
                     $this->resendInvitationAction('whatsapp'),
                     $this->resendInvitationAction('sms'),
 
@@ -2790,10 +2810,45 @@ class InviteesRelationManager extends RelationManager
                         ->visible(fn (): bool => $this->canSendMessagesForOwner())
                         ->modalHeading('Send WhatsApp invitations to selected invitees')
                         ->modalSubmitActionLabel('Confirm & Send')
-                        ->modalDescription(fn (): string => 'Send invitations to '.$this->whatsappUnsentCount($this->getSelectedTableRecords()->modelKeys()).' unsent invitees?')
+                        ->modalWidth('md')
+                        ->modalContent(fn () => view('filament.components.whatsapp-bulk-summary', $this->whatsappBulkSummary($this->getSelectedTableRecords()->modelKeys(), 'Selected invitees')))
+                        ->modalSubmitActionLabel('Send Unsent Invitations')
+                        ->modalCancelActionLabel('Cancel')
                         ->requiresConfirmation()
                         ->deselectRecordsAfterCompletion()
                         ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'whatsapp')),
+
+                    Tables\Actions\BulkAction::make('resend_selected_whatsapp_invitations')
+                        ->label('Resend Selected WhatsApp')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->modalHeading('Resend WhatsApp Invitations?')
+                        ->modalWidth('md')
+                        ->modalDescription(fn (): string => $this->getSelectedTableRecords()->count().' selected invitees. Only active cards with verified previous submissions and no pending sends are eligible. Another invitation and additional charges may result.')
+                        ->modalSubmitActionLabel('Resend Selected')
+                        ->modalCancelActionLabel('Cancel')
+                        ->requiresConfirmation()
+                        ->deselectRecordsAfterCompletion()
+                        ->action(function (Collection $records): void {
+                            abort_unless($this->canSendMessagesForOwner(), 403);
+                            $event = $this->getOwnerRecord();
+                            $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
+                            $service = app(\App\Services\WhatsAppSelectedResendService::class);
+                            foreach ($records as $record) {
+                                if (! $record instanceof Invitee || (int) $record->event_id !== (int) $event->id
+                                    || ! $this->generatedCardFileExists($record)) {
+                                    $counts['skipped']++;
+                                    continue;
+                                }
+                                $result = $service->queue($event, $record, 'Selected WhatsApp resend confirmed by administrator.');
+                                $counts[$result]++;
+                            }
+                            $this->brandedNotification()->title('WhatsApp resend requests processed')
+                                ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Queue acceptance does not confirm delivery.")
+                                ->color($counts['failed'] > 0 ? 'warning' : 'success')->persistent()->send();
+                            $this->dispatch('$refresh');
+                        }),
 
                     Tables\Actions\BulkAction::make('send_selected_sms_invitations')
                         ->label('Send SMS Invitations to Selected')
@@ -3077,29 +3132,15 @@ class InviteesRelationManager extends RelationManager
 
     protected function whatsappUnsentQuery(int $templateId, ?array $ids): Builder
     {
+        $service = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
         return Invitee::query()->where('event_id', $this->getOwnerRecord()->getKey())
             ->where('card_status', Invitee::CARD_STATUS_ACTIVE)
             ->whereNotNull('phone')->where('phone', '!=', '')
             ->whereNotNull('short_code')->where('short_code', '!=', '')
             ->when($ids !== null, fn (Builder $q) => $q->whereKey($ids))
-            ->whereNotExists(function ($sub) use ($templateId): void {
-                $sub->selectRaw('1')->from('whatsapp_template_sends as wts')
-                    ->whereColumn('wts.invitee_id', 'invitees.id')
-                    ->where('wts.message_template_id', $templateId);
-            })->where(function (Builder $legacy): void {
-                $legacy->whereExists(function ($sub): void {
-                    $sub->selectRaw('1')->from('whatsapp_template_sends as previous')
-                        ->whereColumn('previous.invitee_id', 'invitees.id')
-                        ->whereColumn('previous.phone_generation', 'invitees.invitation_phone_generation');
-                })->orWhere(function (Builder $neverSent): void {
-                    $neverSent->whereNull('whatsapp_sent_at')
-                        ->where(function (Builder $status): void {
-                            $status->whereNull('whatsapp_status')
-                                ->orWhere('whatsapp_status', '')
-                                ->orWhere('whatsapp_status', 'not_sent');
-                        });
-                });
-            });
+            ->whereRaw('('.$service->expression().") = 'not_sent'")
+            ->whereRaw('NOT ('.$service->submittedExpression().')')
+            ->whereRaw('NOT ('.$service->inFlightExpression().')');
     }
 
     /** Preview the same default SMS recipients the simple send action queues. */
@@ -3150,8 +3191,29 @@ class InviteesRelationManager extends RelationManager
             return 0;
         }
 
-        return $this->whatsappUnsentQuery($templateId, $ids)->pluck('phone')
-            ->filter(fn ($phone): bool => filled(WhatsAppPhone::normalize($phone)))->count();
+        return $this->whatsappUnsentQuery($templateId, $ids)->with('latestGeneratedCard')->get()
+            ->filter(fn (Invitee $invitee): bool => filled(WhatsAppPhone::normalize((string) $invitee->phone)) && $this->generatedCardFileExists($invitee))->count();
+    }
+
+    protected function whatsappBulkSummary(?array $ids, string $scope): array
+    {
+        $query = Invitee::query()->where('event_id', $this->getOwnerRecord()->getKey())
+            ->when($ids !== null, fn (Builder $query) => $query->whereKey($ids));
+        $total = (clone $query)->count();
+        $service = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+        $alreadySent = (clone $query)->where(function (Builder $query) use ($service): void {
+            $query->whereRaw($service->submittedExpression())
+                ->orWhereRaw('('.$service->expression().") IN ('submitted', 'sent', 'delivered', 'read')");
+        })->count();
+        $eligible = $this->whatsappUnsentCount($ids);
+
+        return [
+            'scope' => $scope,
+            'total' => $total,
+            'eligible' => $eligible,
+            'alreadySent' => $alreadySent,
+            'excluded' => max(0, $total - $eligible - $alreadySent),
+        ];
     }
 
     protected function toolbarTargetFields(): array
@@ -3338,7 +3400,7 @@ class InviteesRelationManager extends RelationManager
                 continue;
             }
 
-            if ($channel === 'whatsapp' && blank(WhatsAppPhone::normalize($invitee->phone))) {
+            if ($channel === 'whatsapp' && (blank(WhatsAppPhone::normalize($invitee->phone)) || ($recipientScope === 'not_sent' && ! $this->generatedCardFileExists($invitee)))) {
                 $skipped++;
 
                 continue;
@@ -3600,7 +3662,7 @@ class InviteesRelationManager extends RelationManager
     {
         return $channel === 'sms'
             ? in_array($this->displaySmsStatus($record)['label'], ['Submitted', 'Delivered'], true)
-            : in_array($this->displayWhatsAppStatus($record), ['submitted', 'delivered', 'read'], true);
+            : in_array($this->displayWhatsAppStatus($record), ['submitted', 'sent', 'delivered', 'read'], true);
     }
 
     protected function hasCurrentInvitationSubmission(Invitee $record, string $channel): bool
@@ -3611,17 +3673,7 @@ class InviteesRelationManager extends RelationManager
             return in_array($state['label'], ['Submitted', 'Delivered'], true);
         }
 
-        $templateId = app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp')?->id;
-        if (! $templateId || ! Schema::hasTable('whatsapp_template_sends')) {
-            return false;
-        }
-
-        return DB::table('whatsapp_template_sends')
-            ->where('invitee_id', $record->id)
-            ->where('message_template_id', $templateId)
-            ->where('phone_generation', (int) $record->invitation_phone_generation)
-            ->whereIn('status', ['submitted', 'delivered', 'read'])
-            ->exists();
+        return in_array($this->whatsappActionStatus($record), ['submitted', 'sent', 'delivered', 'read'], true);
     }
 
     protected function resendInvitationAction(string $channel): Tables\Actions\Action
@@ -3632,42 +3684,63 @@ class InviteesRelationManager extends RelationManager
             return Tables\Actions\Action::make('force_resend_whatsapp_invitation')
                 ->label('Resend WhatsApp Invitation')
                 ->icon('heroicon-o-arrow-path')
-                ->color('warning')
+                ->color('primary')
                 ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner()
                     && $record->card_status === Invitee::CARD_STATUS_ACTIVE
                     && filled($record->phone) && filled($record->short_code)
+                    && ! (bool) $record->whatsapp_in_flight
                     && $this->displayHasInvitationSubmission($record, 'whatsapp'))
                 ->requiresConfirmation()
                 ->modalIcon('heroicon-o-paper-airplane')
-                ->modalIconColor('warning')
-                ->modalHeading(fn (Invitee $record): string => 'Resend WhatsApp Invitation to '.$record->name.'?')
-                ->modalDescription('This is an intentional resend to one contact. It may result in a duplicate message and an additional provider charge.')
-                ->modalSubmitActionLabel('Confirm Intentional Resend')
-                ->modalCancelActionLabel('Cancel Resend')
+                ->modalIconColor('primary')
+                ->modalHeading('Resend WhatsApp Invitation?')
+                ->modalWidth('md')
+                
+                ->modalSubmitActionLabel('Resend WhatsApp')
+                ->modalCancelActionLabel('Cancel')
                 ->form([
-                    Forms\Components\Placeholder::make('previous_whatsapp_status')
-                        ->label('Previous invitation status')
-                        ->content(fn (Invitee $record): string => ucfirst(
-                            (string) ($this->displayWhatsAppStatus($record) ?? 'Needs Review')
-                        ).' — the original message history is preserved.'),
-                    Forms\Components\Textarea::make('resend_reason')
+                    Forms\Components\Placeholder::make('resend_summary')
+                        ->hiddenLabel()
+                        ->content(function (Invitee $record) {
+                            $record->loadMissing('cardType');
+                            $status = $record->report_whatsapp_status ?? $this->displayWhatsAppStatus($record) ?? 'unknown';
+                            $lastSent = $record->whatsapp_sent_at;
+
+                            return view('filament.components.whatsapp-resend-summary', [
+                                'recipient' => $record->name,
+                                'cardType' => $record->cardType?->name ?? '—',
+                                'status' => $status,
+                                'lastSent' => $lastSent
+                                    ? \Illuminate\Support\Carbon::parse($lastSent)->timezone('Africa/Dar_es_Salaam')->format('d M Y, H:i').' EAT'
+                                    : '—',
+                            ]);
+                        }),
+                    Forms\Components\Select::make('resend_reason')
+                        ->label('Reason (optional)')
+                        ->options([
+                            'Recipient requested another copy' => 'Recipient requested another copy',
+                            'Invitation details updated' => 'Invitation details updated',
+                            'Recipient lost the invitation' => 'Recipient lost the invitation',
+                            'Previous delivery failed' => 'Previous delivery failed',
+                            'other' => 'Other',
+                        ])
+                        ->placeholder('Select a reason (optional)')
+                        ->native(false)
+                        ->live(),
+                    Forms\Components\Textarea::make('resend_other_reason')
                         ->label('Reason for resending')
-                        ->placeholder('E.g. The recipient requested another copy.')
-                        ->required()
+                        ->visible(fn (Forms\Get $get): bool => $get('resend_reason') === 'other')
+                        ->required(fn (Forms\Get $get): bool => $get('resend_reason') === 'other')
                         ->minLength(10)
                         ->maxLength(500)
                         ->rows(2),
-                    Forms\Components\Checkbox::make('confirm_duplicate')
-                        ->label('I understand this may send another invitation and incur a charge.')
-                        ->accepted()
-                        ->required(),
                 ])
                 ->action(function (Invitee $record, array $data): void {
                     abort_unless($this->canSendMessagesForOwner()
                         && (int) $record->event_id === (int) $this->getOwnerRecord()->id, 403);
 
-                    $status = $this->displayWhatsAppStatus($record);
-                    if (! in_array($status, ['submitted', 'delivered', 'read', 'failed', 'sent'], true)) {
+                    $status = $this->whatsappActionStatus($record);
+                    if (! in_array($status, ['submitted', 'delivered', 'read', 'sent'], true)) {
                         $this->brandedNotification()
                             ->title('WhatsApp resend blocked')
                             ->body('The previous invitation is queued or its outcome is unknown. Review provider evidence before resending.')
@@ -3678,7 +3751,11 @@ class InviteesRelationManager extends RelationManager
                     $this->processInviteeInvitation(
                         $record,
                         'whatsapp',
-                        trim((string) $data['resend_reason']),
+                        ($data['resend_reason'] ?? null) === 'other'
+                            ? trim((string) ($data['resend_other_reason'] ?? ''))
+                            : (filled($data['resend_reason'] ?? null)
+                                ? (string) $data['resend_reason']
+                                : 'Manual WhatsApp resend confirmed by administrator.'),
                     );
                 });
         }
@@ -3763,6 +3840,12 @@ class InviteesRelationManager extends RelationManager
 
         foreach ($records as $record) {
             if (! $record instanceof Invitee) {
+                $counts['skipped']++;
+                continue;
+            }
+
+            if ($channel === 'whatsapp' && ($this->whatsappActionStatus($record) !== 'not_sent'
+                || ! $this->generatedCardFileExists($record))) {
                 $counts['skipped']++;
                 continue;
             }
