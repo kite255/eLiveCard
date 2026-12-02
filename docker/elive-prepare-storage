@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+
+# Called after persistent storage is mounted, from the Laravel application root.
+# Repair runtime directories and public directory roots, not every uploaded file.
+if [ "$(id -u)" -eq 0 ]; then
+    mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views \
+        storage/logs storage/app/public storage/app/livewire-tmp storage/app/imports bootstrap/cache
+    chown -R www-data:www-data storage/framework storage/logs bootstrap/cache
+    chmod -R u+rwX,g+rwX storage/framework storage/logs bootstrap/cache
+    for directory in storage/app/public storage/app/livewire-tmp storage/app/imports; do
+        chown www-data:www-data "$directory"
+        chmod u+rwx,g+rwx,g+s "$directory"
+    done
+    # Repair only the known generated contribution-card directory roots if present.
+    for directory in storage/app/public/contribution-campaigns storage/app/public/contribution-campaigns/contribution-cards; do
+        if [ -d "$directory" ] && [ ! -L "$directory" ]; then
+            chown www-data:www-data "$directory"
+            chmod u+rwx,g+rwx,g+s "$directory"
+        fi
+    done
+    exec gosu www-data "$0"
+fi
+
+# Fail early rather than silently consuming jobs with inaccessible storage.
+for directory in storage/framework/cache/data storage/framework/sessions storage/framework/views \
+    storage/logs storage/app/public storage/app/livewire-tmp storage/app/imports bootstrap/cache; do
+    if [ ! -d "$directory" ] || [ ! -w "$directory" ] || [ ! -x "$directory" ]; then
+        echo "ERROR: Laravel runtime directory is not writable: $directory" >&2
+        exit 1
+    fi
+done
+for directory in storage/app/public/contribution-campaigns storage/app/public/contribution-campaigns/contribution-cards; do
+    if [ -e "$directory" ] && { [ ! -d "$directory" ] || [ ! -w "$directory" ] || [ ! -x "$directory" ]; }; then
+        echo "ERROR: Contribution card directory is not writable: $directory" >&2
+        exit 1
+    fi
+done

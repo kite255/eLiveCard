@@ -11,6 +11,18 @@ else
     exit 1
 fi
 
+/usr/local/bin/elive-prepare-storage
+
+# Drop privileges before any Laravel commands or jobs. Keep the worker as PID 1.
+if [ "$(id -u)" -eq 0 ]; then
+    exec gosu www-data "$0" "$@"
+fi
+if [ "$(id -un)" != "www-data" ]; then
+    echo "ERROR: Worker must run as www-data." >&2
+    exit 1
+fi
+umask 0002
+
 # Read the worker's own runtime environment, not config cached in the web image.
 # This is essential when Coolify runs workers as independent services.
 if [ "${APP_ENV:-}" = "production" ]; then
