@@ -1031,6 +1031,18 @@
             .popup-overlay.gate-success .popup-card { height:auto; max-height:calc(100dvh - 24px); border-radius:16px; }
             .popup-overlay.gate-success .popup-body { padding:12px; }
         }
+        .camera-preview { position:relative; }
+        .camera-recovery { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:16px; text-align:center; color:white; background:#18212d; border-radius:12px; }
+        .camera-recovery button { min-height:44px; }
+        .camera-choice { display:flex; align-items:center; gap:8px; margin:0 0 10px; font-size:13px; }
+        .camera-choice select { flex:1; min-width:0; padding:8px; border:1px solid #cbd5e1; border-radius:8px; background:white; color:#111827; }
+        @media(max-width:600px) {
+            .gate-tabs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); overflow:visible; gap:5px; margin:10px 0; }
+            .gate-tab { padding:8px 3px; font-size:11px; white-space:normal; line-height:1.25; min-width:0; min-height:44px; }
+            .event-card { padding:12px; margin-bottom:10px; }
+            .event-title { font-size:18px; }
+            .event-meta { font-size:12px; }
+        }
     </style>
 </head>
 <body>
@@ -1084,7 +1096,15 @@
         <div class="panel">
             <h2 class="panel-title">QR Scanner</h2>
 
-            <div id="reader"></div>
+            <label class="camera-choice">Camera <select id="gateCameraChoice" aria-label="Scanner camera"><option value="auto">Automatic (rear preferred)</option><option value="rear">Rear camera</option><option value="front">Front camera</option></select></label>
+            <div class="camera-preview">
+                <div id="reader"></div>
+                <div id="cameraRecovery" class="camera-recovery" hidden>
+                    <strong>Camera unavailable</strong>
+                    <span>Check camera access or try a different camera.</span>
+                    <button type="button" class="btn-orange" onclick="startScanner()">Retry Camera</button>
+                </div>
+            </div>
 
             <div id="scannerStatus" class="scanner-status" aria-live="polite">
                 <span class="scanner-status-dot"></span>
@@ -1098,12 +1118,7 @@
                     Allow camera access in the browser, close other camera applications, and try again.
                 </div>
 
-                <ul class="camera-help-list">
-                    <li>Use HTTPS on the live website.</li>
-                    <li>Allow camera permission for this page.</li>
-                    <li>Close Camera, Zoom, Teams, OBS, or WhatsApp Desktop if they are using the camera.</li>
-                    <li>Use manual search when a camera is unavailable.</li>
-                </ul>
+                <p>Manual search remains available.</p>
             </div>
 
             <div class="actions">
@@ -1626,6 +1641,7 @@
     function updateScannerButtons() {
         const startButton = document.getElementById('startScannerButton');
         const stopButton = document.getElementById('stopScannerButton');
+        document.getElementById('gateCameraChoice').disabled = scannerStarting || scannerStopping;
 
         if (startButton) {
             startButton.disabled = scannerRunning || scannerStarting || scannerStopping;
@@ -1726,12 +1742,13 @@
         return keys.includes(key) || (key === 'allowed_guests' && keys.includes('guest_count'));
     }
 
-    const defaultGatePreferences = {sound:true, vibration:true, autoNext:true, delay:2};
+    const defaultGatePreferences = {sound:true, vibration:true, autoNext:true, delay:2, camera:"auto"};
     let gatePreferences = {...defaultGatePreferences};
     try {
         const saved = JSON.parse(localStorage.getItem('elive.gate.preferences.v1') || '{}');
         for (const key of ['sound','vibration','autoNext']) if (typeof saved?.[key] === 'boolean') gatePreferences[key] = saved[key];
         if ([1,2,3,5].includes(saved?.delay)) gatePreferences.delay = saved.delay;
+        if (["auto","rear","front"].includes(saved?.camera)) gatePreferences.camera = saved.camera;
     } catch (_) {}
     const gatePreferenceInputs = {sound:'gateSound', vibration:'gateVibration', autoNext:'gateAutoNext', delay:'gateDelay'};
     function renderGatePreferences() {
@@ -1741,6 +1758,7 @@
             else input.checked = gatePreferences[key];
         }
         document.getElementById('gateDelayRow').hidden = !gatePreferences.autoNext;
+        document.getElementById('gateCameraChoice').value = gatePreferences.camera;
     }
     function saveGatePreferences() {
         try { localStorage.setItem('elive.gate.preferences.v1', JSON.stringify(gatePreferences)); } catch (_) {}
@@ -1758,6 +1776,17 @@
             saveGatePreferences();
         });
     }
+    document.getElementById('gateCameraChoice').value = gatePreferences.camera;
+    document.getElementById('gateCameraChoice').addEventListener('change', async event => {
+        if (scannerStarting || scannerStopping || checkInInProgress || verificationInProgress || correctionOpen || correctionBusy || unresolvedAdmission) {
+            event.target.value = gatePreferences.camera;
+            return;
+        }
+        gatePreferences.camera = event.target.value;
+        saveGatePreferences();
+        await stopScanner();
+        await startScanner();
+    });
     let gateAudio = null;
     function unlockGateAudio() {
         try {
@@ -2508,6 +2537,7 @@
         const box = document.getElementById('cameraHelp');
 
         box?.classList.remove('active');
+        document.getElementById('cameraRecovery').hidden = true;
     }
 
     function showCameraHelp(title, message) {
@@ -2524,6 +2554,7 @@
         }
 
         box?.classList.add('active');
+        document.getElementById('cameraRecovery').hidden = false;
     }
 
     function getCameraErrorDetails(error) {
@@ -2559,20 +2590,21 @@
         if (
             name === 'NotReadableError' ||
             name === 'TrackStartError' ||
+            rawMessage.includes('notreadableerror') || rawMessage.includes('trackstarterror') ||
             rawMessage.includes('could not start video source') ||
             rawMessage.includes('not readable') ||
             rawMessage.includes('trackstart')
         ) {
             return {
                 title: 'Camera Is Busy',
-                status: 'The camera is being used by another application.',
-                message: 'Close Camera, Zoom, Teams, OBS, or other camera applications, then try again.',
+                status: 'The camera could not be opened.',
+                message: 'Close other apps or tabs using the camera, then retry.',
             };
         }
 
         if (
             name === 'OverconstrainedError' ||
-            name === 'ConstraintNotSatisfiedError'
+            name === 'ConstraintNotSatisfiedError' || rawMessage.includes('overconstrained') || rawMessage.includes('constraintnotsatisfied')
         ) {
             return {
                 title: 'Camera Settings Unsupported',
@@ -2607,39 +2639,19 @@
         };
     }
 
-    async function getPreferredCameraConfig() {
-        if (!navigator.mediaDevices?.getUserMedia) {
-            throw new DOMException(
-                'This browser does not support camera access.',
-                'NotSupportedError'
-            );
-        }
+    function cameraStartupCandidates() {
+        // Do not enumerate cameras before the first permission request.
+        // Soft facing-mode constraints work even when device labels are hidden.
+        const facing = gatePreferences.camera === 'front' ? 'user' : 'environment';
+        return [
+            {camera:{facingMode:{ideal:facing}}, config:{fps:12, disableFlip:false}},
+            {camera:{facingMode:{ideal:facing}}, config:{fps:8, disableFlip:false}},
+        ];
+    }
 
-        try {
-            const devices = await Html5Qrcode.getCameras();
-
-            if (Array.isArray(devices) && devices.length > 0) {
-                const rearCamera = devices.find((device) => {
-                    const label = String(device.label || '').toLowerCase();
-
-                    return (
-                        label.includes('back') ||
-                        label.includes('rear') ||
-                        label.includes('environment')
-                    );
-                });
-
-                return rearCamera?.id || devices[0].id;
-            }
-        } catch (error) {
-            console.warn('Camera enumeration warning:', error);
-        }
-
-        return {
-            facingMode: {
-                ideal: 'environment',
-            },
-        };
+    function canRetryCamera(error) {
+        const details = getCameraErrorDetails(error);
+        return !['Camera Permission Required','Secure Connection Required','No Camera Found'].includes(details.title);
     }
 
     async function clearScannerReader() {
@@ -2658,10 +2670,11 @@
         }
     }
 
+    let cameraStopRequested = false;
     async function startScanner() {
         cancelScannerRestart();
 
-        if (document.hidden || document.getElementById('gateTabScan').hidden || unresolvedAdmission || scannerRunning || scannerStarting || scannerStopping) {
+        if (document.hidden || document.getElementById('gateTabScan').hidden || unresolvedAdmission || correctionOpen || correctionBusy || scannerRunning || scannerStarting || scannerStopping) {
             return;
         }
 
@@ -2701,47 +2714,27 @@
             }
         }
 
+        cameraStopRequested = false;
         scannerStarting = true;
         updateScannerButtons();
         setScannerStatus('warning', 'Starting camera...');
 
         try {
-            if (!html5QrCode) {
-                html5QrCode = new Html5Qrcode('reader', {
-                    verbose: false,
-                });
-            }
-
-            const viewportWidth = Math.max(
-                document.documentElement.clientWidth || 0,
-                window.innerWidth || 0
-            );
-
-            const qrSize = viewportWidth <= 390
-                ? 200
-                : viewportWidth <= 600
-                    ? 225
-                    : 250;
-
-            const cameraConfig = await getPreferredCameraConfig();
-
-            await html5QrCode.start(
-                cameraConfig,
-                {
-                    fps: 12,
-                    qrbox: {
-                        width: qrSize,
-                        height: qrSize,
-                    },
-                    aspectRatio: 1,
-                    disableFlip: false,
-                    rememberLastUsedCamera: true,
-                },
-                async (decodedText) => {
+            const candidates = cameraStartupCandidates();
+            const width = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
+            const qrSize = width <= 390 ? 200 : width <= 600 ? 225 : 250;
+            let started = false;
+            for (const [index, candidate] of candidates.entries()) {
+                if (document.hidden || document.getElementById('gateTabScan').hidden || cameraStopRequested) break;
+                html5QrCode = new Html5Qrcode('reader', {verbose:false});
+                try {
+                    await html5QrCode.start(candidate.camera,
+                        index === 0 ? {...candidate.config, qrbox:{width:qrSize,height:qrSize}} : candidate.config,
+                        async (decodedText) => {
                     const now = Date.now();
 
                     if (
-                        scanLocked ||
+                        !scannerRunning || cameraStopRequested || document.hidden || scanLocked ||
                         selectedInviteeId ||
                         manualMatchesOpen ||
                         unresolvedAdmission ||
@@ -2768,8 +2761,21 @@
                 },
                 () => {
                     // Frame-level decode failures are normal while scanning.
+                });
+                    started = true;
+                    break;
+                } catch (error) {
+                    console.warn('Camera attempt '+(index+1)+' failed:',error);
+                    await clearScannerReader();
+                    if (index === candidates.length-1 || !canRetryCamera(error)) throw error;
+                    setScannerStatus('warning','Retrying camera with compatible settings...');
                 }
-            );
+            }
+            if (!started) return;
+            if (cameraStopRequested || document.hidden || document.getElementById('gateTabScan').hidden) {
+                try { await html5QrCode.stop(); } finally { await clearScannerReader(); }
+                return;
+            }
 
             scannerRunning = true;
             scanLocked = false;
@@ -2794,6 +2800,7 @@
     }
 
     async function stopScanner() {
+        if (scannerStarting) { cameraStopRequested = true; return; }
         if (!html5QrCode || scannerStopping) {
             return;
         }
@@ -2809,6 +2816,7 @@
             if (scannerRunning) {
                 await html5QrCode.stop();
             }
+            await clearScannerReader();
         } catch (error) {
             console.warn('Scanner stop warning:', error);
         } finally {
