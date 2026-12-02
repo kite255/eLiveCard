@@ -1190,6 +1190,7 @@
             <button type="button" class="btn-primary" onclick="confirmCheckIn(2)">Check In Both Guests</button>
             <button type="button" class="btn-light" onclick="confirmCheckIn(1)">Check In 1 Guest</button>
         </div>
+        <button type="button" class="btn-light" onclick="resetForNextGuest()">Cancel</button>
         <button
             type="button"
             id="stickyConfirmButton"
@@ -1645,6 +1646,36 @@
         return keys.includes(key) || (key === 'allowed_guests' && keys.includes('guest_count'));
     }
 
+    let gateAudio = null;
+    function unlockGateAudio() {
+        try {
+            const Audio = window.AudioContext || window.webkitAudioContext;
+            if (!Audio) return;
+            gateAudio ??= new Audio();
+            if (gateAudio.state === 'suspended') gateAudio.resume().catch(() => {});
+        } catch (_) {}
+    }
+    document.addEventListener('pointerdown', unlockGateAudio, {passive:true});
+    document.addEventListener('keydown', unlockGateAudio);
+    function gateFeedback(type) {
+        try { navigator.vibrate?.(type === 'success' ? 100 : [100,80,100]); } catch (_) {}
+        if (!gateAudio || gateAudio.state !== 'running') return;
+        try {
+            const tones = type === 'success' ? [880,1175] : type === 'warning' ? [440,440] : [330,220];
+            tones.forEach((frequency, index) => {
+                const oscillator = gateAudio.createOscillator();
+                const gain = gateAudio.createGain();
+                const start = gateAudio.currentTime + index * 0.14;
+                oscillator.frequency.value = frequency;
+                gain.gain.setValueAtTime(0.0001,start);
+                gain.gain.exponentialRampToValueAtTime(0.12,start+0.015);
+                gain.gain.exponentialRampToValueAtTime(0.0001,start+0.12);
+                oscillator.connect(gain); gain.connect(gateAudio.destination);
+                oscillator.start(start); oscillator.stop(start+0.13);
+            });
+        } catch (_) {}
+    }
+
     function showResult(type, title, message, invitee = null) {
         const box = document.getElementById('resultBox');
         const titleEl = document.getElementById('resultTitle');
@@ -1657,6 +1688,7 @@
         }
 
         box.className = `result ${type || 'error'}`;
+        if (type === 'error') gateFeedback('error');
         titleEl.innerText = title || 'Result';
         messageEl.innerText = message || '';
         infoEl.innerHTML = '';
@@ -1874,9 +1906,9 @@
         document.getElementById('popupGuestsNow').closest('.popup-info').hidden = !details.guests_checked_in_now;
         popup.classList.add('active');
         document.body.style.overflow = 'hidden';
+        gateFeedback(status);
         if (status === 'success') {
             rememberGateCorrection(response);
-            try { navigator.vibrate?.(100); } catch (_) {}
             window.clearTimeout(popupAutoCloseTimer);
             popupAutoCloseTimer = window.setTimeout(closeCheckInPopup, 1600);
         }
@@ -1896,6 +1928,7 @@
     }
 
     function resetForNextGuest() {
+        if (checkInInProgress || verificationInProgress || unresolvedAdmission || correctionBusy) return;
         clearSelection();
 
         const input = document.getElementById('manualInput');
