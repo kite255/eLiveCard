@@ -222,10 +222,16 @@ class CheckInService
                     userId: $user?->id,
                 );
 
-                $this->dispatchWelcomeSmsAfterCommit(
-                    invitee: $lockedInvitee,
-                    previousCheckedInCount: $previousCheckedInCount,
-                );
+                // A reversed first admission must not enqueue another welcome message.
+                if (! CheckIn::query()->where('invitee_id', $lockedInvitee->id)
+                    ->where('id', '<', $checkIn->id)
+                    ->whereIn('status', [CheckIn::STATUS_SUCCESS, CheckIn::STATUS_CANCELLED])
+                    ->where('guests_checked_in', '>', 0)->exists()) {
+                    $this->dispatchWelcomeSmsAfterCommit(
+                        invitee: $lockedInvitee,
+                        previousCheckedInCount: $previousCheckedInCount,
+                    );
+                }
 
                 return [
                     'success' => true,
@@ -265,6 +271,50 @@ class CheckInService
                 'message' => 'Something went wrong while checking in this guest.',
             ];
         }
+    }
+
+    public function correctLatestAdmission(int $eventId, int $checkInId, int $correctedCount, ?User $user): array
+    {
+        return DB::transaction(function () use ($eventId, $checkInId, $correctedCount, $user): array {
+            $record = CheckIn::query()->where('event_id', $eventId)->findOrFail($checkInId);
+            $invitee = Invitee::query()->where('event_id', $eventId)->whereKey($record->invitee_id)
+                ->with('cardType')->lockForUpdate()->firstOrFail();
+            $record = CheckIn::query()->whereKey($checkInId)->lockForUpdate()->firstOrFail();
+            $original = (int) $record->guests_checked_in;
+            $previous = (int) $record->previous_checked_in_count;
+            $latest = CheckIn::query()->where('invitee_id', $invitee->id)->where('status', CheckIn::STATUS_SUCCESS)->max('id');
+            if ($record->status !== CheckIn::STATUS_SUCCESS || ! $record->checked_in_at
+                || $record->checked_in_at->lt(now()->subSeconds(30))
+                || (int) $latest !== $checkInId || $correctedCount < 0 || $correctedCount >= $original
+                || (int) $invitee->checked_in_count !== $previous + $original) {
+                return ['success' => false, 'message' => 'Correction expired or admission changed. Contact the event administrator.'];
+            }
+            $newTotal = $previous + $correctedCount;
+            $remaining = max(0, $this->allowedGuests($invitee) - $newTotal);
+            $old = $invitee->only(['checked_in_count', 'check_in_status', 'checked_in_at']);
+            $record->update(['status' => CheckIn::STATUS_CANCELLED]);
+            if ($correctedCount > 0) {
+                $this->recordAttempt(
+                    invitee: $invitee, user: $user, method: $record->checkin_method,
+                    guestsCheckedIn: $correctedCount, previousCheckedInCount: $previous,
+                    remainingGuests: $remaining, status: CheckIn::STATUS_SUCCESS,
+                    remarks: 'Correction of admission #'.$record->id,
+                );
+            }
+            $invitee->update([
+                'checked_in_count' => $newTotal,
+                'check_in_status' => $newTotal === 0 ? 'not_checked_in' : ($remaining === 0 ? 'checked_in' : 'partially_checked_in'),
+                'checked_in_at' => CheckIn::query()->where('invitee_id', $invitee->id)
+                    ->where('status', CheckIn::STATUS_SUCCESS)->max('checked_in_at'),
+            ]);
+            AuditLogService::updated(
+                subject: $invitee, eventId: $eventId, description: 'Gate admission corrected.',
+                oldValues: $old, newValues: $invitee->only(['checked_in_count', 'check_in_status', 'checked_in_at']),
+                metadata: ['original_check_in_id' => $checkInId, 'original_guests' => $original, 'corrected_guests' => $correctedCount],
+                userId: $user?->id,
+            );
+            return ['success' => true, 'message' => 'Check-in corrected.', 'checked_in_count' => $newTotal];
+        });
     }
 
     private function allowedGuests(Invitee $invitee): int
