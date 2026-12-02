@@ -2222,10 +2222,8 @@
                 unresolvedAdmission = payload;
                 showUnresolvedAdmission(() => verifyValue(value, source, matchId, payload));
             } else if (error.name !== 'AbortError') {
-                {
-                    showResult('error', 'Connection Error', 'Could not verify this invitee. Check the connection and try again.');
-                    scheduleScannerRestart(1800);
-                }
+                showResult('error', 'Connection Error', 'Could not verify this invitee. Check the connection and try again.');
+                scheduleScannerRestart(1800);
             }
         } finally {
             verificationInProgress = false;
