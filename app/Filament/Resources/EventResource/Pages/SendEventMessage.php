@@ -247,97 +247,36 @@ class SendEventMessage extends Page
             return;
         }
 
-        $languageCode = filled($template->whatsapp_language_code)
-            ? (string) $template->whatsapp_language_code
-            : (string) config('services.whatsapp.template_language', MessageTemplate::LANGUAGE_ENGLISH);
-
-        $invitees = $this->eligibleInviteesQuery()
-            ->whereDoesntHave('messageLogs', function ($query): void {
-                $query
-                    ->where('event_id', $this->record->id)
-                    ->whereIn('channel', ['whatsapp', 'WhatsApp'])
-                    ->whereIn('type', ['invitation', 'event_invitation', 'whatsapp_invitation'])
-                    ->whereIn('status', ['queued', 'pending', 'sending', 'sent', 'accepted', 'delivered', 'read']);
-            })
-            ->where(function (Builder $query): void {
-                $query
-                    ->whereNull('whatsapp_status')
-                    ->orWhereNotIn('whatsapp_status', [
-                        'queued',
-                        'submitted',
-                        'accepted',
-                        'sent',
-                        'delivered',
-                        'read',
-                    ]);
-            })
-            ->get();
-
-        if ($invitees->isEmpty()) {
-            Notification::make()
-                ->title('No WhatsApp messages queued')
-                ->body('No eligible invitees found, or WhatsApp invitations were already sent.')
-                ->warning()
-                ->send();
-
-            return;
-        }
-
-        if (! Schema::hasTable('whatsapp_template_sends')) {
-            Notification::make()->title('WhatsApp tracking unavailable')
-                ->body('Run the WhatsApp tracking migrations before sending invitations.')
-                ->danger()->send();
-
-            return;
-        }
-
-        $queued = 0;
-        $skipped = 0;
-
-        DB::transaction(function () use ($invitees, $languageCode, $template, &$queued, &$skipped): void {
+        $sender = app(\App\Services\InviteeInvitationService::class);
+        $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
+        $this->unsentWhatsappInviteesQuery()->chunkById(200, function ($invitees) use ($sender, &$counts): void {
             foreach ($invitees as $invitee) {
-                $claimed = DB::table('whatsapp_template_sends')->insertOrIgnore([
-                    'event_id' => $invitee->event_id,
-                    'invitee_id' => $invitee->id,
-                    'message_template_id' => $template->id,
-                    'phone_generation' => (int) $invitee->invitation_phone_generation,
-                    'status' => 'pending',
-                    'attempts' => 1,
-                    'last_attempt_at' => now(),
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-
-                if ($claimed !== 1) {
-                    $skipped++;
-
-                    continue;
+                try {
+                    $result = $sender->send($this->record, $invitee, 'whatsapp');
+                    $status = $result['status'] ?? 'failed';
+                    $counts[array_key_exists($status, $counts) ? $status : 'failed']++;
+                } catch (Throwable $error) {
+                    report($error);
+                    $counts['failed']++;
                 }
-
-                SendInvitationWhatsAppJob::dispatch(
-                    inviteeId: $invitee->id,
-                    languageCode: $languageCode,
-                    messageTemplateId: $template->id,
-                    phoneGeneration: (int) $invitee->invitation_phone_generation,
-                )->afterCommit();
-
-                $invitee->forceFill([
-                    'last_message_channel' => 'whatsapp',
-                    'last_message_status' => 'queued',
-                    'message_status' => 'queued',
-                    'whatsapp_status' => 'queued',
-                ])->saveQuietly();
-
-                $queued++;
             }
         });
 
-        Notification::make()
-            ->title($queued ? 'WhatsApp invitations queued' : 'No new WhatsApp invitations queued')
-            ->body($queued . ' queued; ' . $skipped . ' already claimed.')
-            ->success()
-            ->send();
+        Notification::make()->title('WhatsApp invitation requests processed')
+            ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Delivery is not yet confirmed.")
+            ->color($counts['failed'] > 0 || $counts['queued'] === 0 ? 'warning' : 'success')->send();
     }
+
+    private function unsentWhatsappInviteesQuery(): Builder
+    {
+        $status = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+        return $this->eligibleInviteesQuery()
+            ->where('invitees.card_status', \App\Models\Invitee::CARD_STATUS_ACTIVE)
+            ->whereRaw('('.$status->expression().") = 'not_sent'")
+            ->whereRaw('NOT ('.$status->inFlightExpression().')')
+            ->whereRaw('NOT ('.$status->submittedExpression().')');
+    }
+
 
     /**
      * An older failed attempt is not a fallback candidate if a newer
@@ -606,26 +545,13 @@ class SendEventMessage extends Page
 
     public function getUnsentEligibleWhatsappInviteesCountProperty(): int
     {
-        return $this->eligibleInviteesQuery()
-            ->whereDoesntHave('messageLogs', function ($query): void {
-                $query
-                    ->where('event_id', $this->record->id)
-                    ->whereIn('channel', ['whatsapp', 'WhatsApp'])
-                    ->whereIn('type', ['invitation', 'event_invitation', 'whatsapp_invitation'])
-                    ->whereIn('status', ['queued', 'pending', 'sending', 'sent', 'accepted', 'delivered', 'read']);
-            })
-            ->where(function (Builder $query): void {
-                $query
-                    ->whereNull('whatsapp_status')
-                    ->orWhereNotIn('whatsapp_status', [
-                        'queued',
-                        'submitted',
-                        'accepted',
-                        'sent',
-                        'delivered',
-                        'read',
-                    ]);
-            })
+        if (! Schema::hasTable('whatsapp_template_sends')
+            || ! app(\App\Services\InviteeInvitationService::class)->template($this->record, 'whatsapp')) {
+            return 0;
+        }
+
+        return $this->unsentWhatsappInviteesQuery()->get(['invitees.id', 'invitees.phone'])
+            ->filter(fn ($invitee) => filled(\App\Support\WhatsAppPhone::normalize((string) $invitee->phone)))
             ->count();
     }
 
