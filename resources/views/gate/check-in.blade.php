@@ -1092,15 +1092,45 @@
         .gate-camera-panel .actions:has(> button:not([hidden])) { margin-top:12px; }
         .camera-recovery { overflow:auto; }
         .camera-recovery span { max-width:280px; }
-        .gate-feedback-dialog { margin:auto; padding:0; width:min(92vw,380px); border-radius:16px; text-align:center; overflow:auto; max-height:90dvh; }
-        .gate-feedback-heading { padding:16px; color:white; background:#213B73; }
-        .gate-feedback-heading[data-kind="error"] { background:#b91c1c; }
-        .gate-feedback-heading[data-kind="warning"] { background:#b45309; }
-        .gate-feedback-heading span { font-size:30px; display:block; }
-        .gate-feedback-heading h2 { margin:4px 0; }
-        #gateFeedbackMessage { padding:12px 16px; margin:0; font-size:14px; overflow-wrap:anywhere; }
-        #gateFeedbackAction { margin:0 16px 16px; width:calc(100% - 32px); min-height:44px; }
+        .gate-feedback-dialog { margin:auto; padding:20px; width:min(calc(100vw - 24px),360px); max-width:360px; border:0; border-radius:18px; text-align:center; overflow:auto; max-height:calc(100dvh - 24px); background:#fff; color:#111827; box-shadow:0 20px 60px #11182740; }
+        .gate-feedback-heading { padding:0; color:#111827; background:white; }
+        #gateFeedbackSymbol { display:flex; align-items:center; justify-content:center; width:52px; height:52px; margin:0 auto 12px; border-radius:50%; background:#eff6ff; color:#213b73; font-size:30px; font-weight:700; }
+        #gateFeedbackSymbol svg { width:27px; height:27px; }
+        .gate-feedback-heading[data-kind="error"] #gateFeedbackSymbol { background:#fef2f2; color:#dc2626; }
+        .gate-feedback-heading[data-kind="warning"] #gateFeedbackSymbol { background:#fffbeb; color:#b45309; }
+        .gate-feedback-heading[data-kind="progress"] #gateFeedbackSymbol svg { animation:gateFeedbackSpin 0.9s linear infinite; }
+        @keyframes gateFeedbackSpin { to { transform:rotate(360deg); } }
+        .gate-feedback-heading h2 { margin:0; font-size:19px; line-height:1.3; font-weight:800; }
+        #gateFeedbackMessage { padding:10px 0 16px; margin:0; color:#64748b; font-size:14px; overflow-wrap:anywhere; }
+        #gateFeedbackAction { margin:0; width:100%; min-height:44px; background:#213b73; color:white; border-radius:10px; }
         .gate-feedback-dialog::backdrop { background:#11182799; }
+        #checkInPopup { align-items:center; padding:12px; }
+        #checkInPopup .popup-card { width:100%; max-width:360px; height:auto; max-height:calc(100dvh - 24px); border-radius:18px; }
+        #checkInPopup .popup-header { padding:18px 16px 6px; background:white; color:#111827; }
+        #checkInPopup .popup-icon { width:56px; height:56px; margin:0 auto 10px; font-size:30px; background:#dcfce7; color:#15803d; }
+        #checkInPopup .popup-header.warning .popup-icon { background:#fffbeb; color:#b45309; }
+        #checkInPopup .popup-header.error .popup-icon { background:#fef2f2; color:#dc2626; }
+        #checkInPopup .popup-title { font-size:19px; line-height:1.25; }
+        #checkInPopup.gate-success .popup-title { color:#15803d; }
+        #checkInPopup .popup-message { color:#64748b; font-size:13px; }
+        #checkInPopup .popup-body { padding:10px 16px 16px; }
+        #checkInPopup .popup-name-box { background:transparent; padding:4px; margin-bottom:10px; }
+        #checkInPopup .popup-label { display:none; }
+        #checkInPopup .popup-name { font-size:20px; }
+        #checkInPopup .popup-card-type { margin:3px 0 0; color:#64748b; font-size:12px; }
+        #checkInPopup .popup-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+        #checkInPopup .popup-info { background:#f8fafc; border-radius:9px; padding:8px 4px; text-align:center; }
+        #checkInPopup .popup-info span { font-size:10px; }
+        #checkInPopup .popup-info strong { font-size:16px; color:#213b73; }
+        #checkInPopup .popup-actions { position:static; padding:0; margin-top:10px; gap:6px; }
+        #checkInPopup .popup-actions button { min-height:44px; border-radius:10px; }
+        #checkInPopup .popup-actions .btn-primary { width:100%; background:#213b73; color:white; }
+        #checkInPopup .popup-time { margin-top:6px; font-size:11px; }
+        #popupCountdown { text-align:center; color:#64748b; font-size:11px; margin-top:6px; }
+        #popupCountdownTrack { height:4px; border-radius:4px; background:#e2e8f0; overflow:hidden; margin-top:6px; }
+        #popupCountdownBar { width:100%; height:100%; background:#fd9618; transform-origin:left; }
+        @keyframes gatePopupCountdown { from { transform:scaleX(1); } to { transform:scaleX(0); } }
+        @media(prefers-reduced-motion:reduce) { .gate-feedback-heading[data-kind="progress"] #gateFeedbackSymbol svg, #popupCountdownBar { animation:none !important; } }
     </style>
 </head>
 <body>
@@ -1353,11 +1383,15 @@
 {{-- Check-in Success Popup --}}
 <dialog id="gateFeedbackDialog" class="gate-dialog gate-feedback-dialog" aria-labelledby="gateFeedbackTitle">
     <div id="gateFeedbackHeading" class="gate-feedback-heading" data-kind="progress">
-        <span id="gateFeedbackSymbol" aria-hidden="true">…</span>
+        <span id="gateFeedbackSymbol" aria-hidden="true">
+            <svg data-feedback-icon="progress" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 3a9 9 0 1 1-9 9"/></svg>
+            <svg data-feedback-icon="error" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" hidden><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></svg>
+            <svg data-feedback-icon="warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" hidden><path d="M12 3 2.5 20h19L12 3Z M12 9v4m0 3v.1"/></svg>
+        </span>
         <h2 id="gateFeedbackTitle">Verifying invitation</h2>
     </div>
     <p id="gateFeedbackMessage" role="status"></p>
-    <button type="button" id="gateFeedbackAction" class="btn-orange" hidden></button>
+    <button type="button" id="gateFeedbackAction" class="btn-primary" hidden></button>
 </dialog>
 
 <div id="checkInPopup" class="popup-overlay" role="dialog" aria-modal="true" aria-labelledby="popupTitle">
@@ -1372,6 +1406,7 @@
             <div class="popup-name-box">
                 <p class="popup-label">Invitee Name</p>
                 <p id="popupInviteeName" class="popup-name">-</p>
+                <p id="popupCardTypeLabel" class="popup-card-type" hidden></p>
             </div>
 
             <div class="popup-grid">
@@ -1419,11 +1454,12 @@
             <p id="popupTime" class="popup-time">-</p>
 
             <div class="popup-actions">
-                <button type="button" class="btn-orange" onclick="closeCheckInPopup()">
-                    Scan Next Card
+                <button type="button" class="btn-primary" onclick="closeCheckInPopup()">
+                    Scan Next
                 </button>
                 <button type="button" id="popupUndoButton" class="btn-light" hidden onclick="openGateCorrection()">Undo / Correct</button>
             </div>
+            <div id="popupCountdown" hidden><span id="popupCountdownText"></span><div id="popupCountdownTrack" aria-hidden="true"><div id="popupCountdownBar"></div></div></div>
         </div>
     </div>
 </div>
@@ -1813,7 +1849,9 @@
         const dialog = document.getElementById('gateFeedbackDialog');
         const button = document.getElementById('gateFeedbackAction');
         document.getElementById('gateFeedbackHeading').dataset.kind = kind;
-        document.getElementById('gateFeedbackSymbol').textContent = kind === 'progress' ? '…' : kind === 'warning' ? '!' : '×';
+        for (const icon of document.querySelectorAll('#gateFeedbackSymbol [data-feedback-icon]')) {
+            icon.style.display = icon.dataset.feedbackIcon === kind ? 'block' : 'none';
+        }
         document.getElementById('gateFeedbackTitle').textContent = title;
         document.getElementById('gateFeedbackMessage').textContent = message;
         button.hidden = !actionLabel;
@@ -1825,7 +1863,7 @@
 
     function showGateTerminalError(title, message, kind = 'error') {
         clearSelection();
-        showGateFeedback(kind, title, message, 'Scan Next Card', () => {
+        showGateFeedback(kind, title, message, 'Scan Next', () => {
             hideGateFeedback();
             resetForNextGuest();
         });
@@ -2038,7 +2076,7 @@
     document.getElementById('gateCorrectedCount').addEventListener('change', renderGateQuantity);
     function openGateCorrection() {
         if (!recentCorrection || Date.now() >= recentCorrection.expires || checkInInProgress || verificationInProgress || correctionBusy || unresolvedAdmission || selectedInviteeId && !document.getElementById('checkInPopup').classList.contains('active')) return;
-        window.clearTimeout(popupAutoCloseTimer);
+        stopPopupCountdown();
         correctionOpen = true;
         const select = document.getElementById('gateCorrectedCount');
         const buttons = document.getElementById('gateQuantityButtons');
@@ -2067,8 +2105,7 @@
         const dialog=document.getElementById('gateCorrectionDialog');
         if(dialog.open) dialog.close();
         if (wasOpen && gatePreferences.autoNext && document.getElementById('checkInPopup').classList.contains('active')) {
-            clearTimeout(popupAutoCloseTimer);
-            popupAutoCloseTimer=setTimeout(closeCheckInPopup,gatePreferences.delay*1000);
+            if (document.getElementById('checkInPopup').classList.contains('gate-success')) startPopupCountdown();
         }
     }
     document.getElementById('gateCorrectionDialog').addEventListener('cancel',event=>{event.preventDefault();closeGateCorrection();});
@@ -2121,7 +2158,7 @@
         header.className = 'popup-header';
         popup.classList.toggle('gate-success', status === 'success');
         document.getElementById('popupUndoButton').hidden = true;
-        clearTimeout(popupAutoCloseTimer);
+        stopPopupCountdown();
 
         if (status === 'warning') {
             header.classList.add('warning');
@@ -2143,10 +2180,10 @@
         document.getElementById('popupInviteeName').innerText =
             details.invitee_name || invitee.name || '-';
 
-        document.getElementById('popupCardType').closest('.popup-info').hidden =
-            !hasCardField(invitee, 'card_type');
-        document.getElementById('popupCardType').innerText =
-            details.card_type || invitee.card_type || 'N/A';
+        document.getElementById('popupCardType').closest('.popup-info').hidden = true;
+        const cardTypeLabel = document.getElementById('popupCardTypeLabel');
+        cardTypeLabel.textContent = details.card_type || invitee.card_type || '';
+        cardTypeLabel.hidden = !hasCardField(invitee, 'card_type') || !cardTypeLabel.textContent;
 
         const setOptionalPopupField = (id, key, value) => {
             const element = document.getElementById(id);
@@ -2190,7 +2227,7 @@
             guestsCheckedInNow;
 
         document.getElementById('popupCheckedIn').innerText =
-            `${totalCheckedIn} of ${allowedGuests} guests`;
+            `${totalCheckedIn}/${allowedGuests}`;
 
         document.getElementById('popupRemaining').innerText =
             details.remaining_guests ?? invitee.remaining_guests ?? 0;
@@ -2216,14 +2253,35 @@
         gateFeedback(status);
         if (status === 'success') {
             rememberGateCorrection(response);
-            window.clearTimeout(popupAutoCloseTimer);
-            if (gatePreferences.autoNext) popupAutoCloseTimer = window.setTimeout(closeCheckInPopup, gatePreferences.delay * 1000);
+            if (gatePreferences.autoNext) startPopupCountdown();
         }
     }
 
     let popupAutoCloseTimer = null;
+    let popupCountdownInterval = null;
+    function stopPopupCountdown() {
+        clearTimeout(popupAutoCloseTimer);
+        clearInterval(popupCountdownInterval);
+        document.getElementById('popupCountdown').hidden = true;
+        document.getElementById('popupCountdownBar').style.animation = 'none';
+    }
+    function startPopupCountdown() {
+        stopPopupCountdown();
+        const delay = gatePreferences.delay;
+        const end = Date.now() + delay * 1000;
+        const countdown = document.getElementById('popupCountdown');
+        const text = document.getElementById('popupCountdownText');
+        const bar = document.getElementById('popupCountdownBar');
+        countdown.hidden = false;
+        const update = () => { const remaining = Math.max(0,Math.ceil((end-Date.now())/1000)); text.textContent = 'Next scan in '+remaining+' second'+(remaining===1?'':'s'); };
+        update();
+        void bar.offsetWidth;
+        bar.style.animation = 'gatePopupCountdown '+delay+'s linear forwards';
+        popupCountdownInterval = setInterval(update,250);
+        popupAutoCloseTimer = setTimeout(closeCheckInPopup,delay*1000);
+    }
     function closeCheckInPopup() {
-        window.clearTimeout(popupAutoCloseTimer);
+        stopPopupCountdown();
         const popup = document.getElementById('checkInPopup');
 
         if (popup) {
