@@ -123,6 +123,15 @@ class WhatsappSmsFallbackTest extends TestCase
             'file_path' => 'tests/test-card.png',
         ]);
 
+        \App\Models\MessageTemplate::query()->create([
+            'event_id' => $event->id,
+            'channel' => 'sms',
+            'type' => 'invitation',
+            'name' => 'SMS Invitation',
+            'content' => 'Habari #NAME# #PRIVATE_INVITATION_URL#',
+            'status' => 'active',
+        ]);
+
         return [$event, $invitee];
     }
 
