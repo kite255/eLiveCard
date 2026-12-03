@@ -65,7 +65,10 @@ class GateScannerSharingAccessTest extends TestCase
             ->assertSee('Retry Verification')
             ->assertSee('showGateTerminalError', false)
             ->assertSee('setTimeout(abort, 12000)', false)
-            ->assertSee('qrbox:(width,height)', false);
+            ->assertSee('qrbox:(width,height)', false)
+            ->assertSee("value = source === 'scanner' ? String(value || '').trim() : normalizeSearchValue(value);", false)
+            ->assertSee('scanned_value:value, search:value, source', false)
+            ->assertSee("verifyValue(decodedText, 'scanner')", false);
     }
 
     public function test_scanner_renders_supported_camera_selector_and_device_fallback(): void

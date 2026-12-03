@@ -2460,7 +2460,8 @@
     }
 
     async function verifyValue(value, source = 'manual', matchId = null, retryPayload = null) {
-        value = normalizeSearchValue(value);
+        // Preserve the complete QR URL for server-side route and token validation.
+        value = source === 'scanner' ? String(value || '').trim() : normalizeSearchValue(value);
 
         if (!value) {
             showGateTerminalError('Missing Input', 'Please scan or enter a serial number, phone, name, or short code.');
