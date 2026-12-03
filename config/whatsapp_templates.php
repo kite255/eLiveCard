@@ -8,8 +8,11 @@ return [
         'language' => 'sw',
         'header' => 'IMAGE',
         'body_fields' => ['invitee.name', 'event.title', 'card_type.name', 'event.venue', 'event.time'],
-        'buttons' => ['QUICK_REPLY', 'QUICK_REPLY', 'URL'],
-        'url' => 'https://digital.elive.co.tz/l/{{1}}',
+        'buttons' => env('WHATSAPP_INVITATION_QUICK_REPLY_LOCATION', false)
+            ? ['QUICK_REPLY', 'QUICK_REPLY', 'QUICK_REPLY']
+            : ['QUICK_REPLY', 'QUICK_REPLY', 'URL'],
+        'url' => env('WHATSAPP_INVITATION_QUICK_REPLY_LOCATION', false)
+            ? null : 'https://digital.elive.co.tz/l/{{1}}',
     ],
     'contribution' => [
         'name' => 'contribution_card',
