@@ -985,6 +985,12 @@
                 font-size: 16px;
             }
         }
+        #gateScanFeedback { margin:auto; width:min(92vw,380px); max-height:90dvh; overflow:auto; border:0; border-radius:16px; padding:0; text-align:center; background:white; color:#111827; }
+        #gateScanFeedback::backdrop { background:#11182799; }
+        #gateScanFeedbackTitle { margin:0; padding:18px; color:white; background:#213B73; font-size:20px; }
+        #gateScanFeedback[data-kind="error"] #gateScanFeedbackTitle { background:#b91c1c; }
+        #gateScanFeedbackMessage { padding:16px; margin:0; overflow-wrap:anywhere; }
+        #gateScanFeedbackAction { margin:0 16px 16px; width:calc(100% - 32px); }
     </style>
 </head>
 <body>
@@ -1185,6 +1191,11 @@
 </div>
 
 {{-- Check-in Success Popup --}}
+<dialog id="gateScanFeedback" aria-labelledby="gateScanFeedbackTitle">
+    <h2 id="gateScanFeedbackTitle"></h2>
+    <p id="gateScanFeedbackMessage" role="status"></p>
+    <button id="gateScanFeedbackAction" type="button" class="btn-orange" hidden>Scan Next Card</button>
+</dialog>
 <div id="checkInPopup" class="popup-overlay" role="dialog" aria-modal="true" aria-labelledby="popupTitle">
     <div class="popup-card">
         <div id="popupHeader" class="popup-header">
@@ -1810,6 +1821,25 @@
         };
     }
 
+    function hideScanFeedback() {
+        const dialog = document.getElementById('gateScanFeedback');
+        if (dialog.open) dialog.close();
+    }
+
+    function showScanFeedback(kind, title, message, action = null, label = 'Scan Next Card') {
+        const dialog = document.getElementById('gateScanFeedback');
+        const button = document.getElementById('gateScanFeedbackAction');
+        dialog.dataset.kind = kind;
+        document.getElementById('gateScanFeedbackTitle').textContent = title;
+        document.getElementById('gateScanFeedbackMessage').textContent = message;
+        button.hidden = !action;
+        button.textContent = label;
+        button.onclick = action;
+        if (!dialog.open) dialog.showModal();
+    }
+    document.getElementById('gateScanFeedback').addEventListener('cancel', event => event.preventDefault());
+    function nextAfterScanError() { hideScanFeedback(); resetForNextGuest(); }
+
     async function verifyValue(value, source = 'manual') {
         value = normalizeSearchValue(value);
 
@@ -1838,6 +1868,8 @@
         verifyAbortController = new AbortController();
 
         showResult('warning', 'Verifying invitation...', 'Please wait while we validate this QR code.');
+        showScanFeedback('progress', 'Verifying invitation', 'Checking invitation…');
+        const timeout = setTimeout(() => verifyAbortController.abort(), 12000);
 
         try {
             const response = await fetch(verifyUrl, {
@@ -1858,6 +1890,7 @@
             });
 
             const data = await readJsonResponse(response);
+            hideScanFeedback();
             const invitee = data.invitee || null;
             const status = data.status || 'error';
 
@@ -1896,18 +1929,11 @@
                 return;
             }
 
-            scheduleScannerRestart();
+            showScanFeedback('error', data.title || 'Invalid invitation', data.message || 'Invitation could not be verified.', nextAfterScanError);
         } catch (error) {
-            if (error.name !== 'AbortError') {
-                showResult(
-                    'error',
-                    'Connection Error',
-                    'Could not verify this invitee. Check the connection and try again.'
-                );
-
-                scheduleScannerRestart(1800);
-            }
+            showScanFeedback('error', 'Connection Error', 'Could not verify this invitee. Check the connection and try again.', nextAfterScanError);
         } finally {
+            clearTimeout(timeout);
             verificationInProgress = false;
             scanLocked = false;
             setManualSearchBusy(false);
@@ -1956,6 +1982,7 @@
         const confirmButton = document.getElementById('stickyConfirmButton');
 
         checkInInProgress = true;
+        showScanFeedback('progress', 'Checking in', 'Recording attendance…');
 
         if (confirmButton) {
             confirmButton.disabled = true;
@@ -1979,6 +2006,7 @@
             });
 
             const data = await readJsonResponse(response);
+            hideScanFeedback();
 
             if (data.status === 'success') {
                 hideStickyCheckInBar();
@@ -1998,19 +2026,9 @@
                 return;
             }
 
-            showResult(
-                data.status || 'error',
-                data.title || 'Check-in Failed',
-                data.message || 'Check-in could not be completed.',
-                data.invitee || selectedInvitee
-            );
+            showScanFeedback('error', data.title || 'Check-in Failed', data.message || 'Check-in could not be completed.', nextAfterScanError);
         } catch (error) {
-            showResult(
-                'error',
-                'Check-in Failed',
-                'Could not complete check-in. Please try again.',
-                selectedInvitee
-            );
+            showScanFeedback('error', 'Check-in status uncertain', 'Attendance may already be recorded. Search the invitee again and verify attendance before admitting anyone else.', nextAfterScanError, 'Verify attendance');
         } finally {
             checkInInProgress = false;
 
@@ -2184,11 +2202,7 @@
             console.warn('Camera enumeration warning:', error);
         }
 
-        return {
-            facingMode: {
-                ideal: 'environment',
-            },
-        };
+        return { facingMode: 'environment' };
     }
 
     async function clearScannerReader() {
@@ -2210,7 +2224,7 @@
     async function startScanner() {
         cancelScannerRestart();
 
-        if (scannerRunning || scannerStarting || scannerStopping) {
+        if (document.hidden || document.getElementById('gateTabScan').hidden || document.getElementById('gateScanFeedback').open || scannerRunning || scannerStarting || scannerStopping) {
             return;
         }
 
@@ -2261,35 +2275,25 @@
                 });
             }
 
-            const viewportWidth = Math.max(
-                document.documentElement.clientWidth || 0,
-                window.innerWidth || 0
-            );
-
-            const qrSize = viewportWidth <= 390
-                ? 200
-                : viewportWidth <= 600
-                    ? 225
-                    : 250;
-
             const cameraConfig = await getPreferredCameraConfig();
 
             await html5QrCode.start(
                 cameraConfig,
                 {
                     fps: 12,
-                    qrbox: {
-                        width: qrSize,
-                        height: qrSize,
+                    qrbox: (width,height) => {
+                        const size = Math.floor(Math.min(width,height)*0.8);
+                        return {width:size,height:size};
                     },
-                    aspectRatio: 1,
                     disableFlip: false,
-                    rememberLastUsedCamera: true,
                 },
                 async (decodedText) => {
                     const now = Date.now();
 
                     if (
+                        !scannerRunning || document.hidden || document.getElementById('gateTabScan').hidden ||
+                        selectedInviteeId || document.getElementById('gateScanFeedback').open ||
+                        document.getElementById('checkInPopup').classList.contains('active') ||
                         scanLocked ||
                         verificationInProgress ||
                         checkInInProgress ||
@@ -2307,8 +2311,8 @@
 
                     setScannerStatus('warning', 'QR detected. Verifying invitation...');
 
-                    await stopScanner();
-                    await verifyValue(decodedText, 'scanner');
+                    try { await verifyValue(decodedText, 'scanner'); }
+                    finally { scanLocked = false; if (scannerRunning) setScannerStatus('active', 'Camera active. Point it at the QR code.'); }
                 },
                 () => {
                     // Frame-level decode failures are normal while scanning.
@@ -2328,7 +2332,7 @@
 
             setScannerStatus('error', details.status);
             showCameraHelp(details.title, details.message);
-            showResult('error', details.title, details.message);
+            showScanFeedback('error', details.title, details.message, () => { hideScanFeedback(); startScanner(); }, 'Retry Camera');
 
             await clearScannerReader();
         } finally {
