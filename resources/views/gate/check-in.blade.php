@@ -1850,7 +1850,7 @@
         const button = document.getElementById('gateFeedbackAction');
         document.getElementById('gateFeedbackHeading').dataset.kind = kind;
         for (const icon of document.querySelectorAll('#gateFeedbackSymbol [data-feedback-icon]')) {
-            icon.style.display = icon.dataset.feedbackIcon === kind ? 'block' : 'none';
+            icon.toggleAttribute('hidden', icon.dataset.feedbackIcon !== kind);
         }
         document.getElementById('gateFeedbackTitle').textContent = title;
         document.getElementById('gateFeedbackMessage').textContent = message;
