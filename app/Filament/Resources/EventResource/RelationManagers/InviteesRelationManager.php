@@ -413,7 +413,7 @@ class InviteesRelationManager extends RelationManager
                     ->selectRaw('CASE WHEN '.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->inFlightExpression().' THEN 1 ELSE 0 END AS whatsapp_in_flight')
                     ->selectRaw('CASE WHEN '.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->submittedExpression().' THEN 1 ELSE 0 END AS whatsapp_ever_submitted')
                     ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->timestampExpression().') AS report_whatsapp_status_at')
-                    ->with(['cardType', 'latestGeneratedCard', 'latestPersonalMessage'])
+                    ->with(['cardType', 'latestGeneratedCard', 'latestPersonalMessage', 'latestMeaningfulReply'])
             )
             ->columns([
                 Tables\Columns\TextColumn::make('name')
@@ -743,12 +743,12 @@ class InviteesRelationManager extends RelationManager
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
 
-                Tables\Columns\TextColumn::make('latestPersonalMessage.message')
+                Tables\Columns\TextColumn::make('meaningful_reply')
                     ->label('Message/ Reply')
                     ->limit(55)
                     ->wrap()
                     ->placeholder('-')
-                    ->description(fn (Invitee $record): ?string => $record->latestPersonalMessage?->created_at?->format('d M Y H:i'))
+                    ->description(fn (Invitee $record): ?string => $record->meaningful_reply_at?->format('d M Y H:i'))
                     ->tooltip(fn (?string $state): ?string => $state)
                     ->toggleable(),
 
@@ -967,12 +967,12 @@ class InviteesRelationManager extends RelationManager
                     ),
 
                 Tables\Filters\TernaryFilter::make('invitee_reply')
-                    ->label('Personal Message')
-                    ->trueLabel('Has Message')
-                    ->falseLabel('No Message')
+                    ->label('Message/ Reply')
+                    ->trueLabel('Has Reply')
+                    ->falseLabel('No Reply')
                     ->queries(
-                        true: fn (Builder $query): Builder => $query->whereHas('latestPersonalMessage'),
-                        false: fn (Builder $query): Builder => $query->whereDoesntHave('latestPersonalMessage'),
+                        true: fn (Builder $query): Builder => $query->hasMeaningfulReply(),
+                        false: fn (Builder $query): Builder => $query->whereNot(fn (Builder $q) => $q->hasMeaningfulReply()),
                     ),
             ])
             ->filtersLayout(Tables\Enums\FiltersLayout::AboveContentCollapsible)
