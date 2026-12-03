@@ -112,6 +112,7 @@ class InviteeInvitationService
                 eventId: (int) $event->id,
                 inviteeId: (int) $invitee->id,
                 customMessage: $message,
+                phoneGeneration: (int) $invitee->invitation_phone_generation,
             );
 
             $invitee->forceFill([
@@ -331,7 +332,7 @@ class InviteeInvitationService
                     if ($claimed !== 1 && $resendReason !== null) {
                         $claimed = DB::table('whatsapp_template_sends')
                             ->where($claimKey)
-                            ->whereIn('status', ['submitted', 'failed'])
+                            ->whereIn('status', ['submitted', 'sent', 'delivered', 'read', 'failed'])
                             ->update([
                                 'status' => $claimStatus,
                                 'attempts' => DB::raw('attempts + 1'),
@@ -407,7 +408,7 @@ class InviteeInvitationService
             return $this->result('failed', 'No active SMS invitation template is configured.');
         }
 
-        return Cache::lock('force-sms-invitation-'.$event->id.'-'.$invitee->id, 30)
+        return Cache::lock('direct-invitation-sms-'.$event->id.'-'.$invitee->id, 90)
             ->block(3, function () use ($event, $invitee, $template, $reason): array {
                 $invitee->refresh()->loadMissing(['event', 'cardType']);
 
@@ -420,9 +421,15 @@ class InviteeInvitationService
                 }
 
                 // A force resend must not bypass an in-flight invitation.
-                if ($invitee->last_message_channel === 'sms'
-                    && in_array((string) $invitee->last_message_status, ['queued', 'pending', 'sending', 'processing'], true)) {
+                if ($this->smsInvitationInFlight($invitee)
+                    || ($invitee->last_message_channel === 'sms'
+                        && in_array((string) $invitee->last_message_status, ['queued', 'pending', 'sending', 'processing'], true)
+                        && $invitee->sms_status === Invitee::SMS_STATUS_PENDING)) {
                     return $this->result('skipped', 'An SMS is already queued or processing. Resolve it before forcing a resend.');
+                }
+
+                if (! in_array(app(InvitationSmsDeliveryStatusService::class)->forInvitee($invitee)['label'], ['Submitted', 'Delivered'], true)) {
+                    return $this->result('skipped', 'Only previously submitted SMS invitations can be resent.');
                 }
 
                 $message = EliveMessagePlaceholders::render((string) $template->content, $invitee);
@@ -451,6 +458,7 @@ class InviteeInvitationService
                         inviteeId: (int) $invitee->id,
                         customMessage: $message,
                         forceResend: true,
+                        phoneGeneration: (int) $invitee->invitation_phone_generation,
                     );
 
                     $invitee->forceFill([
