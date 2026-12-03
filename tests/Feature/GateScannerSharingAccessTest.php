@@ -17,6 +17,22 @@ class GateScannerSharingAccessTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_scanner_renders_supported_camera_selector_and_device_fallback(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
+        $event = Event::query()->create([
+            'user_id' => $owner->id, 'title' => 'Camera compatibility',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE,
+        ]);
+        $event->enableGateShare();
+        $this->get($event->gateShareUrl())->assertOk()
+            ->assertSee('{facingMode:preferredCameraFacing()}', false)
+            ->assertSee('await fallbackCameraId()', false)
+            ->assertSee('Html5Qrcode.getCameras()', false)
+            ->assertSee('cameraTechnicalDetails')
+            ->assertDontSee('facingMode:{ideal:', false);
+    }
+
     public function test_short_link_admits_selected_guests_without_login_and_stays_scoped_to_its_event(): void
     {
         $this->withoutVite();
