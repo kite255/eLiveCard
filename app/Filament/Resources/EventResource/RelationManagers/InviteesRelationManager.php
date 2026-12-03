@@ -1236,8 +1236,7 @@ class InviteesRelationManager extends RelationManager
                             ->options([
                                 \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT => 'Not Yet Sent SMS',
                                 \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP => 'Failed WhatsApp',
-                                \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED => 'WhatsApp Sent — Not Delivered (24h+)',
-                                \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE => 'All Active Invitees',
+                                \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED => 'WhatsApp Sent',
                             ])
                             ->default(\App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT)
                             ->required()
@@ -1256,7 +1255,6 @@ class InviteesRelationManager extends RelationManager
                             \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT,
                             \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP,
                             \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED,
-                            \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE,
                         ], true), 422);
 
                         $this->sendSmsInvitationsFromToolbar($scope, 'skip', $this->toolbarTargetIds('filtered'));
@@ -1482,14 +1480,14 @@ class InviteesRelationManager extends RelationManager
                         }),
 
                 Tables\Actions\Action::make('generate_missing_cards')
-                    ->label('Generate Cards')
+                    ->label('Generate Missing Cards')
                     ->visible(fn (): bool => $this->canGenerateCardsForOwner())
                     ->icon('heroicon-o-sparkles')
                     ->color('warning')
                     ->requiresConfirmation()
                     ->modalHeading('Generate missing invitation cards')
                     ->modalDescription('This will queue card generation only for invitees whose card is missing, failed, or not yet generated.')
-                    ->modalSubmitActionLabel('Generate Cards')
+                    ->modalSubmitActionLabel('Generate Missing Cards')
                     ->action(function (): void {
                         $event = $this->getOwnerRecord();
 
@@ -1606,9 +1604,10 @@ class InviteesRelationManager extends RelationManager
                         ->label('Refresh Status')
                         ->icon('heroicon-o-arrow-path')
                         ->action(function (): void {
+                            $this->dispatch('$refresh');
                             $this->brandedNotification()
                                 ->title('eLive Card • Status refreshed')
-                                ->body('The invitee and card generation statuses have been refreshed.')
+                                ->body('Latest stored invitee and card statuses refreshed. Provider delivery checks run separately.')
                                 ->success()
                                 ->send();
                         }),
@@ -2878,6 +2877,41 @@ class InviteesRelationManager extends RelationManager
                             $this->brandedNotification()->title('WhatsApp resend requests processed')
                                 ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Queue acceptance does not confirm delivery.")
                                 ->color($counts['failed'] > 0 ? 'warning' : 'success')->persistent()->send();
+                            $this->dispatch('$refresh');
+                        }),
+
+                    Tables\Actions\BulkAction::make('resend_selected_sms_invitations')
+                        ->label('Resend Selected SMS')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->modalHeading('Resend SMS Invitations?')
+                        ->modalDescription(fn (): string => $this->getSelectedTableRecords()->count().' selected invitees. Only previously submitted SMS invitations with no active send are eligible. Additional charges may apply.')
+                        ->modalSubmitActionLabel('Resend Selected SMS')
+                        ->requiresConfirmation()
+                        ->deselectRecordsAfterCompletion()
+                        ->action(function (Collection $records): void {
+                            abort_unless($this->canSendMessagesForOwner(), 403);
+                            $event = $this->getOwnerRecord();
+                            $sender = app(\App\Services\InviteeInvitationService::class);
+                            $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
+                            foreach ($records as $record) {
+                                if (! $record instanceof Invitee || (int) $record->event_id !== (int) $event->id) {
+                                    $counts['skipped']++;
+                                    continue;
+                                }
+                                try {
+                                    $result = $sender->forceResendSms($event, $record, 'Selected SMS resend confirmed by administrator.');
+                                    $status = $result['status'] ?? 'failed';
+                                    $counts[array_key_exists($status, $counts) ? $status : 'failed']++;
+                                } catch (Throwable $error) {
+                                    report($error);
+                                    $counts['failed']++;
+                                }
+                            }
+                            $this->brandedNotification()->title('SMS resend requests processed')
+                                ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Delivery is not confirmed.")
+                                ->color($counts['failed'] > 0 || $counts['queued'] === 0 ? 'warning' : 'success')->persistent()->send();
                             $this->dispatch('$refresh');
                         }),
 
