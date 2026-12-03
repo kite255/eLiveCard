@@ -986,6 +986,58 @@ class Invitee extends Model
         });
     }
 
+    private const LOCATION_REPLY_LABELS = [
+        'location', 'eneo', 'view_location', 'open_location', 'fungua_location',
+        'angalia_mahali', 'mahali', 'ramani', 'view location',
+    ];
+
+    public function latestMeaningfulReply(): HasOne
+    {
+        return $this->hasOne(MessageLog::class)->ofMany(['id' => 'max'], function ($query): void {
+            $query->where('channel', 'whatsapp')
+                ->whereIn('type', ['message_reply', 'rsvp_reply'])
+                ->where('status', 'replied')
+                ->whereNotNull('message')
+                ->where('message', '!=', '')
+                ->whereNotIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(message))'), self::LOCATION_REPLY_LABELS)
+                ->whereRaw("LOWER(TRIM(message)) NOT LIKE 'location:%'");
+        });
+    }
+
+    public function getMeaningfulReplyAttribute(): ?string
+    {
+        if ($this->latestMeaningfulReply) {
+            return $this->latestMeaningfulReply->message;
+        }
+
+        $legacy = trim((string) $this->last_reply_message);
+        $normalized = mb_strtolower($legacy);
+
+        return $legacy !== ''
+            && ! in_array($normalized, self::LOCATION_REPLY_LABELS, true)
+            && ! str_starts_with($normalized, 'location:')
+                ? $legacy : null;
+    }
+
+    public function getMeaningfulReplyAtAttribute(): ?\Illuminate\Support\Carbon
+    {
+        return $this->latestMeaningfulReply?->created_at
+            ?? ($this->meaningful_reply !== null ? ($this->last_reply_at ?? $this->rsvp_confirmed_at) : null);
+    }
+
+    public function scopeHasMeaningfulReply(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->where(function ($query): void {
+            $query->whereHas('latestMeaningfulReply')
+                ->orWhere(function ($query): void {
+                    $query->whereNotNull('last_reply_message')
+                        ->whereRaw("TRIM(last_reply_message) <> ''")
+                        ->whereNotIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(last_reply_message))'), self::LOCATION_REPLY_LABELS)
+                        ->whereRaw("LOWER(TRIM(last_reply_message)) NOT LIKE 'location:%'");
+                });
+        });
+    }
+
     public function hasReplied(): bool
     {
         return filled($this->last_reply_message) || filled($this->last_reply_at);
