@@ -820,6 +820,48 @@
             color: #FFFFFF;
             background: #111827;
         }
+
+        #gate-scanner-links { padding: 14px 16px; }
+        #gate-scanner-links summary { cursor: pointer; font-weight: 600; }
+        #gate-scanner-links .scanner-body { display: grid; gap: 12px; margin-top: 12px; }
+        #gate-scanner-links .scanner-general, #gate-scanner-links .scanner-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+        #gate-scanner-links .scanner-individual { border-top: 1px solid #e2e8f0; padding-top: 12px; }
+        #gate-scanner-links .scanner-heading { font-size: 14px; font-weight: 600; }
+        #gate-scanner-links .scanner-caption { font-size: 12px; color: #64748b; margin-top: 2px; }
+        #gate-scanner-links .scanner-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+        #gate-scanner-links .scanner-field { flex: 0 1 220px; min-width: 120px; }
+        #gate-scanner-links .scanner-field label { display: block; font-size: 12px; margin-bottom: 4px; }
+        #gate-scanner-links .scanner-field input { width: 100%; height: 36px; border: 1px solid #cbd5e1; border-radius: 7px; padding: 6px 10px; background: transparent; color: inherit; font-size: 13px; }
+        #gate-scanner-links .scanner-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+        #gate-scanner-links .scanner-btn { display: inline-flex; flex: 0 0 auto; width: auto; min-width: 0; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 12px; font-weight: 600; color: #213B73; background: transparent; white-space: nowrap; cursor: pointer; }
+        #gate-scanner-links .scanner-btn:hover { background: #f1f5f9; }
+        #gate-scanner-links .scanner-btn:focus-visible { outline: 2px solid #FD9618; outline-offset: 2px; }
+        #gate-scanner-links .scanner-btn:disabled { opacity: .5; cursor: not-allowed; }
+        #gate-scanner-links .scanner-btn svg { width: 17px; height: 17px; flex: none; }
+        #gate-scanner-links .scanner-primary { background: #213B73; color: white; border-color: #213B73; }
+        #gate-scanner-links .scanner-primary:hover { background: #172d5a; }
+        #gate-scanner-links .scanner-icon { width: 36px; padding: 0; }
+        #gate-scanner-links .scanner-share { color: #15803d; }
+        #gate-scanner-links .scanner-danger { color: #b91c1c; }
+        #gate-scanner-links .scanner-row { border-top: 1px solid #e2e8f0; padding: 8px 0; }
+        #gate-scanner-links .scanner-person { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+        #gate-scanner-links .scanner-status { font-size: 12px; color: #15803d; }
+        #gate-scanner-links .scanner-revoked { color: #64748b; }
+        #gate-scanner-links .scanner-error { color: #b91c1c; font-size: 12px; }
+        .dark #gate-scanner-links .scanner-individual, .dark #gate-scanner-links .scanner-row { border-color: #374151; }
+        .dark #gate-scanner-links .scanner-caption, .dark #gate-scanner-links .scanner-revoked { color: #94a3b8; }
+        .dark #gate-scanner-links .scanner-field input, .dark #gate-scanner-links .scanner-btn { border-color: #475569; }
+        .dark #gate-scanner-links .scanner-btn:not(.scanner-primary) { color: #bfdbfe; }
+        .dark #gate-scanner-links .scanner-btn:not(.scanner-primary):hover { background: #334155; }
+        .dark #gate-scanner-links .scanner-share, .dark #gate-scanner-links .scanner-status:not(.scanner-revoked) { color: #86efac; }
+        .dark #gate-scanner-links .scanner-danger, .dark #gate-scanner-links .scanner-error { color: #fca5a5; }
+        @media (max-width: 640px) {
+            #gate-scanner-links { padding: 12px; }
+            #gate-scanner-links .scanner-field { flex: 1 1 135px; }
+            #gate-scanner-links .scanner-btn { height: 44px; }
+            #gate-scanner-links .scanner-icon { width: 44px; }
+        }
+
     </style>
 
     <div class="elive-workspace space-y-4">
@@ -952,6 +994,22 @@
                     @endif
                 @endif
 
+                @if ($canManageEvent)
+                    <a href="#gate-scanner-links" class="elive-action-button" x-on:click.prevent="const section = document.getElementById('gate-scanner-links'); section.querySelector('details').open = true; section.scrollIntoView({block: 'nearest'})">
+                        @svg('heroicon-o-link')
+                        Scanner Links
+                    </a>
+                @endif
+            </div>
+        </section>
+
+        @if ($canManageEvent)
+            <section id="gate-scanner-links" class="elive-card elive-quick-wrap">
+                <details>
+                    <summary class="cursor-pointer font-semibold text-gray-900 dark:text-white">Gate Scanner Links</summary>
+                    <div class="scanner-body">
+                        <div class="scanner-general">
+                            <div><h3 class="scanner-heading">General shared link</h3><p class="scanner-caption">One no-login link for this event. Scans are not individually attributed.</p></div>
                 @if ($canManageEvent && $event->gateShareUrl())
                     <div
                         x-data="{
@@ -970,39 +1028,78 @@
                                 window.open('https://wa.me/?text=' + encodeURIComponent(message), '_blank', 'noopener,noreferrer');
                             }
                         }"
-                        style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"
+                        class="scanner-actions"
                     >
-                        <button type="button" class="elive-action-button" x-on:click="copyScanner()">
+                        <button type="button" class="scanner-btn" x-on:click="copyScanner()">
                             @svg('heroicon-o-clipboard-document')
                             <span x-text="copied ? 'Link Copied' : 'Copy Scanner Link'"></span>
                         </button>
-                        <button type="button" class="elive-action-button elive-action-success" x-on:click="shareScanner()">
+                        <button type="button" class="scanner-btn scanner-share" x-on:click="shareScanner()">
                             @svg('heroicon-o-share')
                             Share Scanner
                         </button>
                         <button
                             type="button"
-                            class="elive-action-button"
+                            class="scanner-btn"
                             wire:click="disableGateShare"
-                            wire:confirm="Disable this scanner link? Staff using it will lose access."
+                            wire:confirm="Disable the general scanner link? Individual officer links remain active."
                         >
-                            Disable Scanner Link
+                            Disable General Link
                         </button>
                     </div>
                 @elseif ($canManageEvent)
                     <button
                         type="button"
-                        class="elive-action-button"
+                        class="scanner-btn scanner-primary"
                         wire:click="enableGateShare"
                         wire:loading.attr="disabled"
                         wire:target="enableGateShare"
                     >
                         @svg('heroicon-o-link')
-                        Create Staff Scanner Link
+                        Create General Scanner Link
                     </button>
                 @endif
+
+                        </div>
+            <div class="scanner-individual">
+                <h2 class="scanner-heading">Individual scanner links</h2>
+                <p class="scanner-caption">Assign a private link to each officer for individual scan history.</p>
+                <form wire:submit="createGateOfficerLink" class="scanner-form">
+                    <div class="scanner-field">
+                        <label for="gateOfficerName" >Officer name</label>
+                        <input id="gateOfficerName" wire:model="gateOfficerName" required maxlength="100"  />
+                        @error('gateOfficerName') <p class="scanner-error">{{ $message }}</p> @enderror
+                    </div>
+                    <div class="scanner-field">
+                        <label for="gateOfficerEntrance" >Entrance (optional)</label>
+                        <input id="gateOfficerEntrance" wire:model="gateOfficerEntrance" maxlength="100"  />
+                        @error('gateOfficerEntrance') <p class="scanner-error">{{ $message }}</p> @enderror
+                    </div>
+                    <button type="submit" wire:loading.attr="disabled" class="scanner-btn scanner-primary">Create Officer Link</button>
+                </form>
+                @foreach (\App\Models\GateOfficerLink::query()->where('event_id', $event->getKey())->latest('id')->get() as $officer)
+                    <div wire:key="gate-officer-{{ $officer->id }}" class="scanner-row">
+                        <div class="scanner-person">
+                            <p class="scanner-heading">{{ $officer->name }} @if($officer->gate_name) · {{ $officer->gate_name }} @endif</p>
+                            <p class="scanner-status {{ $officer->revoked_at ? 'scanner-revoked' : '' }}">{{ $officer->revoked_at ? 'Revoked' : 'Active' }}</p>
+                        </div>
+                        @unless($officer->revoked_at)
+                            <div x-data="{ url: @js($officer->scannerUrl()), copied: false, async copyLink() { try { await navigator.clipboard.writeText(this.url); this.copied = true } catch (e) { window.prompt('Copy scanner link:', this.url) } }, shareLink() { window.open('https://wa.me/?text=' + encodeURIComponent('eLive Card Gate Scanner - ' + @js($event->title) + '\n' + this.url), '_blank', 'noopener,noreferrer') } }" class="scanner-actions">
+                                <button type="button" class="scanner-btn scanner-icon" x-on:click="copyLink()" :title="copied ? 'Copied' : 'Copy link'" :aria-label="copied ? 'Copied' : 'Copy link'"><span x-show="!copied">@svg('heroicon-o-clipboard-document')</span><span x-show="copied" x-cloak>@svg('heroicon-o-check')</span></button>
+                                <button type="button" class="scanner-btn scanner-icon scanner-share" x-on:click="shareLink()" title="Share via WhatsApp" aria-label="Share via WhatsApp">@svg('heroicon-o-share')</button>
+                                <a href="{{ $officer->scannerUrl() }}" target="_blank" rel="noopener noreferrer" class="scanner-btn scanner-icon" title="Open scanner" aria-label="Open scanner">@svg('heroicon-o-arrow-top-right-on-square')</a>
+                                <button type="button" class="scanner-btn scanner-icon scanner-danger" wire:click="revokeGateOfficerLink({{ $officer->id }})" wire:confirm="Revoke this officer link?" title="Revoke link" aria-label="Revoke link">@svg('heroicon-o-no-symbol')</button>
+                            </div>
+                        @endunless
+                    </div>
+                @endforeach
             </div>
-        </section>
+
+
+                    </div>
+                </details>
+            </section>
+        @endif
 
         <section class="elive-stats-grid {{ $isCheckInOfficer ? 'elive-officer-stats' : '' }}">
             @foreach (($isCheckInOfficer ? $officerStats : $stats) as $stat)

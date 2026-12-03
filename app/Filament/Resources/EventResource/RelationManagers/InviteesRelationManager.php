@@ -2172,6 +2172,37 @@ class InviteesRelationManager extends RelationManager
 
 
 
+                    Tables\Actions\Action::make('uncheck_invitee')
+                        ->label('Uncheck Invitee')
+                        ->icon('heroicon-o-arrow-uturn-left')
+                        ->color('danger')
+                        ->visible(fn (Invitee $record): bool => $this->canManageInviteesForOwner() && (int) $record->checked_in_count > 0)
+                        ->requiresConfirmation()
+                        ->modalHeading('Uncheck Invitee')
+                        ->modalDescription(fn (Invitee $record): string => 'Reverse all '.(int) $record->checked_in_count.' admitted guest(s) for '.$record->name.'. Original scan records are retained as cancelled. RSVP and invitation details are unchanged.')
+                        ->modalSubmitActionLabel('Uncheck Invitee')
+                        ->fillForm(fn (Invitee $record): array => [
+                            'expected_count' => (int) $record->checked_in_count,
+                            'expected_latest_id' => (int) \App\Models\CheckIn::query()->where('event_id', $record->event_id)
+                                ->where('invitee_id', $record->id)->whereIn('status', ['success', 'checked_in', 'valid', 'partial'])->max('id'),
+                        ])
+                        ->form([
+                            Forms\Components\Hidden::make('expected_count'),
+                            Forms\Components\Hidden::make('expected_latest_id'),
+                        ])
+                        ->action(function (Invitee $record, array $data): void {
+                            abort_unless($this->canManageInviteesForOwner(), 403);
+                            $result = app(\App\Services\CheckInService::class)->uncheckInvitee(
+                                (int) $this->getOwnerRecord()->getKey(), (int) $record->id, auth()->user(),
+                                (int) ($data['expected_count'] ?? 0), (int) ($data['expected_latest_id'] ?? 0), 'Administrative reversal',
+                            );
+                            $this->brandedNotification()
+                                ->title($result['success'] ? 'Invitee unchecked' : 'Unable to uncheck invitee')
+                                ->body($result['message'])
+                                ->color($result['success'] ? 'success' : 'warning')
+                                ->send();
+                        }),
+
                     Tables\Actions\Action::make('advanced_rsvp_section')
                         ->label('ADVANCED RSVP')
                         ->disabled()

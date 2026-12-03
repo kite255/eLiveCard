@@ -36,15 +36,31 @@ Route::get('/events/{event}', [PublicEventController::class, 'show'])
     ->name('events.show');
 
 Route::prefix('g/{event:gate_share_token}')
-    ->where(['event' => '[a-f0-9]{24}'])
+    ->where(['event' => '(?:[A-Za-z0-9_-]{22}|[a-f0-9]{24})'])
     ->name('gate.share.')
     ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->group(function (): void {
         Route::get('/', [GateCheckInController::class, 'show'])->name('show');
         Route::get('/attendees', [GateCheckInController::class, 'attendees'])->name('attendees');
+        Route::get('/statistics', [GateCheckInController::class, 'statistics'])->name('statistics');
         Route::get('/scans', [GateCheckInController::class, 'scans'])->name('scans');
         Route::post('/verify', [GateCheckInController::class, 'verify'])->name('verify');
         Route::post('/confirm', [GateCheckInController::class, 'confirm'])->name('confirm');
+        Route::post('/correct', [GateCheckInController::class, 'correct'])->name('correct');
+    });
+
+Route::prefix('go/{event:gate_officer_token}')
+    ->where(['event' => '(?:[A-Za-z0-9_-]{22}|[a-f0-9]{64})'])
+    ->name('gate.share.officer.')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
+    ->group(function (): void {
+        Route::get('/', [GateCheckInController::class, 'show'])->name('show');
+        Route::get('/attendees', [GateCheckInController::class, 'attendees'])->name('attendees');
+        Route::get('/statistics', [GateCheckInController::class, 'statistics'])->name('statistics');
+        Route::get('/scans', [GateCheckInController::class, 'scans'])->name('scans');
+        Route::post('/verify', [GateCheckInController::class, 'verify'])->name('verify');
+        Route::post('/confirm', [GateCheckInController::class, 'confirm'])->name('confirm');
+        Route::post('/correct', [GateCheckInController::class, 'correct'])->name('correct');
     });
 
 Route::view('/about', 'pages.about')
@@ -383,6 +399,10 @@ Route::middleware(['auth'])->group(function () {
         ->whereNumber('event')
         ->name('gate.check-in.attendees');
 
+    Route::get('/gate/events/{event}/statistics', [GateCheckInController::class, 'statistics'])
+        ->whereNumber('event')->middleware('throttle:120,1')
+        ->name('gate.check-in.statistics');
+
     Route::get(
         '/gate/events/{event}/check-in',
         [GateCheckInController::class, 'show']
@@ -433,6 +453,9 @@ Route::middleware(['auth'])->group(function () {
         ->whereNumber('event')
         ->middleware('throttle:120,1')
         ->name('gate.check-in.confirm');
+
+    Route::post('/gate/events/{event}/correct', [GateCheckInController::class, 'correct'])
+        ->whereNumber('event')->middleware('throttle:120,1')->name('gate.check-in.correct');
 
     /*
     |--------------------------------------------------------------------------

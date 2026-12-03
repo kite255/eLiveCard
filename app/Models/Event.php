@@ -16,7 +16,7 @@ use Throwable;
 
 class Event extends Model
 {
-    protected $hidden = ['gate_share_token'];
+    protected $hidden = ['gate_share_token', 'gate_share_token_hash', 'gate_share_token_encrypted'];
 
     protected $fillable = [
         'user_id',
@@ -641,25 +641,66 @@ class Event extends Model
             : true;
     }
 
+    public function resolveRouteBinding($value, $field = null)
+    {
+        if ($field === 'gate_share_token' && strlen((string) $value) === 22) {
+            return static::query()->where('gate_share_token_hash', hash('sha256', (string) $value))->first();
+        }
+
+        if ($field === 'gate_officer_token') {
+            $link = GateOfficerLink::query()
+                ->where('token_hash', hash('sha256', (string) $value))
+                ->whereNull('revoked_at')->first();
+
+            if (! $link) {
+                return null;
+            }
+
+            request()->attributes->set('gate_officer_link', $link);
+
+            return $link->event;
+        }
+
+        return parent::resolveRouteBinding($value, $field);
+    }
+
+    public static function newScannerToken(): string
+    {
+        return rtrim(strtr(base64_encode(random_bytes(16)), '+/', '-_'), '=');
+    }
+
+    public function gateShareToken(): ?string
+    {
+        return $this->gate_share_token_encrypted
+            ? \Illuminate\Support\Facades\Crypt::decryptString($this->gate_share_token_encrypted)
+            : $this->gate_share_token;
+    }
+
     public function gateShareUrl(): ?string
     {
-        return $this->gate_share_token
-            ? route('gate.share.show', ['event' => $this->gate_share_token])
-            : null;
+        $token = $this->gateShareToken();
+        return $token ? route('gate.share.show', ['event' => $token]) : null;
     }
 
     public function enableGateShare(): void
     {
+        $token = static::newScannerToken();
         static::query()->whereKey($this->getKey())
-            ->whereNull('gate_share_token')
-            ->update(['gate_share_token' => bin2hex(random_bytes(12))]);
+            ->whereNull('gate_share_token')->whereNull('gate_share_token_hash')
+            ->update([
+                'gate_share_token_hash' => hash('sha256', $token),
+                'gate_share_token_encrypted' => \Illuminate\Support\Facades\Crypt::encryptString($token),
+            ]);
 
         $this->refresh();
     }
 
     public function disableGateShare(): void
     {
-        $this->forceFill(['gate_share_token' => null])->save();
+        static::query()->whereKey($this->getKey())->update([
+            'gate_share_token' => null, 'gate_share_token_hash' => null, 'gate_share_token_encrypted' => null,
+        ]);
+        $this->refresh();
     }
 
     public function canBeCheckedInBy(?User $user): bool
