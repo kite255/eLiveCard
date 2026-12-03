@@ -93,6 +93,20 @@ class CheckIn extends Model
         return $this->belongsTo(Invitee::class);
     }
 
+    public function gateOfficerLink(): BelongsTo
+    {
+        return $this->belongsTo(GateOfficerLink::class, 'gate_officer_link_id');
+    }
+
+    public function scannerAttribution(): string
+    {
+        if ($this->gateOfficerLink) {
+            return $this->gateOfficerLink->name;
+        }
+
+        return $this->checkedInBy?->name ?? 'Unattributed / shared scanner';
+    }
+
     public function checkedInBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'checked_in_by');

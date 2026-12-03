@@ -50,6 +50,7 @@ class EventCheckInsExport implements FromCollection, WithHeadings, WithMapping, 
             ->with([
                 'invitee.cardType',
                 'checkedInBy',
+                'gateOfficerLink',
             ])
             ->where('event_id', $this->eventId)
             ->latest(
@@ -95,10 +96,7 @@ class EventCheckInsExport implements FromCollection, WithHeadings, WithMapping, 
             ?? $checkIn->method
             ?? '-';
 
-        $gateUser = $checkIn->checkedInBy?->name
-            ?? $checkIn->user?->name
-            ?? $checkIn->checked_in_by
-            ?? '-';
+        $gateUser = $checkIn->scannerAttribution();
 
         $checkedInAt = $checkIn->checked_in_at
             ?? $checkIn->created_at
@@ -140,6 +138,7 @@ class EventCheckInsExport implements FromCollection, WithHeadings, WithMapping, 
                 ->toString(),
 
             $gateUser,
+            $checkIn->gateOfficerLink?->gate_name ?? '-',
 
             $checkedInAt?->format('Y-m-d H:i:s')
                 ?? '-',
@@ -165,7 +164,8 @@ class EventCheckInsExport implements FromCollection, WithHeadings, WithMapping, 
             'Remaining Guests',
             'Check-in Method',
             'Status',
-            'Gate User',
+            'Scanned By',
+            'Entrance',
             'Checked In At',
             'Remarks',
             'Exported At',
@@ -233,6 +233,7 @@ class EventCheckInsExport implements FromCollection, WithHeadings, WithMapping, 
             ->count();
 
         $totalGuestsCheckedIn = $records
+            ->filter(fn ($record): bool => in_array((string) $record->status, $successfulStatuses, true))
             ->sum(
                 fn ($record): int => (int) (
                     $record->guests_checked_in

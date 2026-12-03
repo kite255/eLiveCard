@@ -68,195 +68,31 @@ class GateVerifyController extends Controller
      */
     public function checkIn(
         Request $request,
-        string $token
+        string $token,
+        \App\Services\CheckInService $checkInService
     ): RedirectResponse {
-        /*
-        |--------------------------------------------------------------------------
-        | Authorize before starting the transaction
-        |--------------------------------------------------------------------------
-        |
-        | This gives unauthorized users the branded 403 page immediately and
-        | prevents authorization exceptions from being converted into a generic
-        | check-in error message.
-        |
-        */
-        $inviteeForAuthorization = $this->findInviteeByToken($token);
-
-        if (! $inviteeForAuthorization) {
-            return back()->with(
-                'error',
-                'Invalid or unknown QR code.'
-            );
+        $invitee = $this->findInviteeByToken($token);
+        if (! $invitee) {
+            return back()->with('error', 'Invalid or unknown QR code.');
         }
-
-        $this->authorizeGateAccess($inviteeForAuthorization);
-
+        $this->authorizeGateAccess($invitee);
         $validated = $request->validate([
-            'guests_to_check_in' => [
-                'required',
-                'integer',
-                'min:1',
-                'max:100',
-            ],
+            'guests_to_check_in' => ['required', 'integer', 'min:1', 'max:100'],
         ]);
-
-        $guestsToCheckIn = (int) $validated['guests_to_check_in'];
-        $tokenHash = hash('sha256', $token);
-
-        try {
-            $result = DB::transaction(function () use (
-                $tokenHash,
-                $guestsToCheckIn
-            ): array {
-                $invitee = Invitee::query()
-                    ->with([
-                        'event',
-                        'cardType',
-                    ])
-                    ->where('qr_token_hash', $tokenHash)
-                    ->lockForUpdate()
-                    ->first();
-
-                if (! $invitee) {
-                    return [
-                        'success' => false,
-                        'message' => 'Invalid QR code.',
-                    ];
-                }
-
-                /*
-                 * Authorize again after locking the current database record.
-                 * This protects against direct requests and assignment changes.
-                 */
-                $this->authorizeGateAccess($invitee);
-
-                $validationMessage = $this->validateInviteeForCheckIn(
-                    $invitee
-                );
-
-                if ($validationMessage) {
-                    $this->recordFailedAttempt(
-                        $invitee,
-                        $validationMessage
-                    );
-
-                    return [
-                        'success' => false,
-                        'message' => $validationMessage,
-                    ];
-                }
-
-                $gateLimit = $this->gateGuestLimit($invitee);
-
-                $previousCount = max(
-                    0,
-                    (int) ($invitee->checked_in_count ?? 0)
-                );
-
-                $remainingBeforeCheckIn = max(
-                    0,
-                    $gateLimit - $previousCount
-                );
-
-                if ($remainingBeforeCheckIn <= 0) {
-                    $message = 'Guest limit already reached.';
-
-                    $this->recordDuplicateAttempt(
-                        $invitee,
-                        $message
-                    );
-
-                    return [
-                        'success' => false,
-                        'message' => $message,
-                    ];
-                }
-
-                if ($guestsToCheckIn > $remainingBeforeCheckIn) {
-                    $message = 'Only '
-                        .$remainingBeforeCheckIn
-                        .' guest(s) remaining.';
-
-                    $this->recordFailedAttempt(
-                        $invitee,
-                        $message
-                    );
-
-                    return [
-                        'success' => false,
-                        'message' => $message,
-                    ];
-                }
-
-                $newCount = $previousCount + $guestsToCheckIn;
-
-                $remainingAfterCheckIn = max(
-                    0,
-                    $gateLimit - $newCount
-                );
-
-                $checkInStatus = $remainingAfterCheckIn === 0
-                    ? CheckIn::STATUS_SUCCESS
-                    : 'partial';
-
-                $invitee->checkIns()->create([
-                    'event_id' => $invitee->event_id,
-                    'checked_in_by' => Auth::id(),
-                    'checkin_method' => CheckIn::METHOD_QR,
-                    'guests_checked_in' => $guestsToCheckIn,
-                    'previous_checked_in_count' => $previousCount,
-                    'remaining_guests' => $remainingAfterCheckIn,
-                    'status' => $checkInStatus,
-                    'remarks' => $this->successRemarks($invitee),
-                    'checked_in_at' => now(),
-                    'device_name' => request()->userAgent(),
-                    'ip_address' => request()->ip(),
-                ]);
-
-                $invitee->forceFill([
-                    'checked_in_count' => $newCount,
-                    'check_in_status' => $remainingAfterCheckIn === 0
-                        ? 'checked_in'
-                        : 'partially_checked_in',
-                    'checked_in_at' => now(),
-                ])->save();
-
-                return [
-                    'success' => true,
-                    'message' => $guestsToCheckIn
-                        .' guest(s) checked in successfully.',
-                ];
-            }, 3);
-        } catch (HttpExceptionInterface $exception) {
-            /*
-             * Preserve 403 and other intended HTTP responses so Laravel can
-             * render resources/views/errors/403.blade.php.
-             */
-            throw $exception;
-        } catch (Throwable $exception) {
-            report($exception);
-
-            return back()->with(
-                'error',
-                'Check-in could not be completed. Please try again.'
-            );
-        }
-
+        $result = $checkInService->checkIn(
+            invitee: $invitee,
+            guestsCount: (int) $validated['guests_to_check_in'],
+            user: $request->user(),
+            method: CheckIn::METHOD_QR,
+            expectedEventId: (int) $invitee->event_id,
+            expectedCheckedInCount: (int) $invitee->checked_in_count,
+            expectedQrHash: hash('sha256', trim($token)),
+        );
         if (! ($result['success'] ?? false)) {
-            return back()->with(
-                'error',
-                (string) ($result['message'] ?? 'Check-in failed.')
-            );
+            return back()->with('error', $result['message'] ?? 'Check-in failed.');
         }
-
-        return redirect()
-            ->route('gate.verify.show', [
-                'token' => $token,
-            ])
-            ->with(
-                'success',
-                (string) $result['message']
-            );
+        return redirect()->route('gate.verify.show', ['token' => $token])
+            ->with('success', $result['message']);
     }
 
     /**
