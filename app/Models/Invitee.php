@@ -975,16 +975,6 @@ class Invitee extends Model
      * Personal inbound messages only; RSVP and location interactions remain in
      * their own log types and must not replace the displayed personal message.
      */
-    public static function personalMessageQuery(): \Illuminate\Database\Eloquent\Builder
-    {
-        return MessageLog::query()
-            ->where('channel', 'whatsapp')
-            ->where('type', 'message_reply')
-            ->where('status', 'replied')
-            ->whereNotNull('message')
-            ->where('message', '!=', '');
-    }
-
     public function latestPersonalMessage(): \Illuminate\Database\Eloquent\Relations\HasOne
     {
         return $this->hasOne(MessageLog::class)->ofMany('id', 'max', function ($query): void {
