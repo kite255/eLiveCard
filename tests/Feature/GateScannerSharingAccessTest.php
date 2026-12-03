@@ -337,6 +337,52 @@ class GateScannerSharingAccessTest extends TestCase
             ->assertOk()->assertJsonPath('status', 'warning');
         $this->assertSame(1, (int) $invitee->fresh()->checked_in_count);
     }
+    public function test_generated_invitation_qr_urls_work_without_weakening_gate_validation(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
+        $event = Event::query()->create(['user_id' => $owner->id, 'title' => 'Existing cards',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE]);
+        $other = Event::query()->create(['user_id' => $owner->id, 'title' => 'Other event',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE]);
+        $single = CardType::query()->create(['event_id' => $event->id, 'name' => 'Single',
+            'allowed_people' => 1, 'is_active' => true]);
+        $double = CardType::query()->create(['event_id' => $event->id, 'name' => 'Double',
+            'allowed_people' => 2, 'is_active' => true]);
+        $otherType = CardType::query()->create(['event_id' => $other->id, 'name' => 'Single',
+            'allowed_people' => 1, 'is_active' => true]);
+        $make = fn ($ev, $type, $phone, $name, $count) => Invitee::query()->create([
+            'event_id' => $ev->id, 'card_type_id' => $type->id, 'name' => $name,
+            'phone' => $phone, 'allowed_guests' => $count, 'card_status' => Invitee::CARD_STATUS_ACTIVE,
+        ]);
+        $guest = $make($event, $single, '255700000021', 'Existing Single', 1);
+        $pair = $make($event, $double, '255700000022', 'Existing Double', 2);
+        $foreign = $make($other, $otherType, '255700000023', 'Other Guest', 1);
+        $event->enableGateShare();
+        $url = $event->gateShareUrl().'/verify';
+        foreach ([$guest->name, $guest->serial_number, $guest->short_code,
+            url('/unrelated/'.$guest->short_code), $foreign->getQrTargetUrl()] as $invalid) {
+            $this->postJson($url, ['source' => 'scanner', 'scanned_value' => $invalid])->assertNotFound();
+        }
+        $this->assertSame(0, (int) $guest->fresh()->checked_in_count);
+        $this->assertSame(0, (int) $foreign->fresh()->checked_in_count);
+
+        $this->postJson($url, ['source' => 'scanner', 'scanned_value' => $pair->getQrTargetUrl()])
+            ->assertOk()->assertJsonPath('title', 'Valid Card');
+        $this->assertSame(0, (int) $pair->fresh()->checked_in_count);
+
+        $result = app(\App\Services\CheckInService::class)->checkIn(
+            invitee: $guest, guestsCount: 1, expectedEventId: $event->id,
+            expectedCheckedInCount: 0, singleOnly: true, expectedShortCode: 'WRONG1',
+        );
+        $this->assertFalse($result['success']);
+        $this->assertSame(0, (int) $guest->fresh()->checked_in_count);
+
+        $payload = ['source' => 'scanner', 'scanned_value' => $guest->getQrTargetUrl()];
+        $this->postJson($url, $payload)->assertOk()->assertJsonPath('auto_checked_in', true);
+        $this->postJson($url, $payload)->assertOk()->assertJsonPath('status', 'warning');
+        $this->assertSame(1, (int) $guest->fresh()->checked_in_count);
+    }
+
     public function test_gate_correction_reduces_admission_and_preserves_original_record(): void
     {
         $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
