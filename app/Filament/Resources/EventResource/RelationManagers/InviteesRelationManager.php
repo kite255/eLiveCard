@@ -750,7 +750,7 @@ class InviteesRelationManager extends RelationManager
                     ->placeholder('-')
                     ->description(fn (Invitee $record): ?string => $record->latestPersonalMessage?->created_at?->format('d M Y H:i'))
                     ->tooltip(fn (?string $state): ?string => $state)
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->toggleable(),
 
                 Tables\Columns\TextColumn::make('last_reply_at')
                     ->label('Last Interaction At')
