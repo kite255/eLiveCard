@@ -98,6 +98,18 @@ class SendEventMessage extends Page
                 ->disabled(fn (): bool => $this->unsentEligibleWhatsappInviteesCount === 0)
                 ->action(fn () => $this->sendWhatsappInvitations()),
 
+            Action::make('retryFailedWhatsapp')
+                ->label('Retry Failed WhatsApp')
+                ->icon('heroicon-o-arrow-path')
+                ->color('gray')
+                ->visible(fn (): bool => (auth()->user()?->canSendMessages() ?? false)
+                    && (auth()->user()?->canManageEvent($this->record) ?? false))
+                ->requiresConfirmation()
+                ->modalHeading('Retry Failed WhatsApp Messages')
+                ->modalDescription('Retry eligible failed invitations across previous and current templates using the active invitation template. Accepted and uncertain submissions are excluded.')
+                ->modalSubmitActionLabel('Retry Failed')
+                ->action(fn () => $this->retryFailedWhatsapp()),
+
             Action::make('sendFailedWhatsappSms')
                 ->label('SMS Fallback for Failed WhatsApp')
                 ->icon('heroicon-o-arrow-path')
@@ -142,6 +154,29 @@ class SendEventMessage extends Page
                 ->disabled(fn (): bool => $this->checkedInInviteesCount === 0)
                 ->action(fn () => $this->sendThankYouSms()),
         ];
+    }
+
+    public function retryFailedWhatsapp(): void
+    {
+        abort_unless((auth()->user()?->canSendMessages() ?? false)
+            && (auth()->user()?->canManageEvent($this->record) ?? false), 403);
+
+        $result = app(\App\Services\WhatsAppFailedRetryService::class)->retry($this->record);
+
+        if (isset($result['error'])) {
+            Notification::make()->title('WhatsApp retry unavailable')
+                ->body($result['error'])->danger()->send();
+
+            return;
+        }
+
+        $notification = Notification::make()->title('WhatsApp retry requests processed')
+            ->body("Queued: {$result['queued']}; Skipped: {$result['skipped']}; Failed: {$result['failed']}.");
+        if ($result['failed'] > 0 || $result['queued'] === 0) {
+            $notification->warning()->send();
+        } else {
+            $notification->success()->send();
+        }
     }
 
     public function generateMissingCards(): void
