@@ -69,6 +69,37 @@ class AdminWhatsAppReplyTest extends TestCase
         $this->assertTrue(Invitee::query()->whereKey($invitee->id)->whereHas('latestPersonalMessage')->exists());
     }
 
+    public function test_meaningful_reply_recovers_rsvp_and_personal_messages_after_location_request(): void
+    {
+        $invitee = $this->invitee();
+        $invitee->forceFill(['last_reply_message' => 'RAMANI', 'last_reply_at' => now()])->save();
+        $record = Invitee::query()->with('latestMeaningfulReply')->findOrFail($invitee->id);
+        $this->assertSame('Nitahudhuria', $record->meaningful_reply);
+        $this->assertTrue(Invitee::query()->whereKey($invitee->id)->hasMeaningfulReply()->exists());
+
+        foreach (['message_reply' => 'Asante kwa mwaliko', 'location_request' => 'RAMANI'] as $type => $message) {
+            MessageLog::query()->create([
+                'event_id' => $invitee->event_id, 'invitee_id' => $invitee->id,
+                'channel' => 'whatsapp', 'type' => $type, 'phone' => $invitee->phone,
+                'message' => $message, 'status' => 'replied',
+            ]);
+        }
+        $personal = MessageLog::query()->where('invitee_id', $invitee->id)->where('type', 'message_reply')->firstOrFail();
+        $record = Invitee::query()->with('latestMeaningfulReply')->findOrFail($invitee->id);
+        $this->assertSame('Asante kwa mwaliko', $record->meaningful_reply);
+        $this->assertTrue($record->meaningful_reply_at->eq($personal->created_at));
+
+        MessageLog::query()->where('invitee_id', $invitee->id)->delete();
+        $record = $invitee->fresh();
+        $this->assertNull($record->meaningful_reply);
+        $this->assertNull($record->meaningful_reply_at);
+        $this->assertFalse(Invitee::query()->whereKey($invitee->id)->hasMeaningfulReply()->exists());
+
+        $record->forceFill(['last_reply_message' => 'Legacy reply'])->save();
+        $this->assertSame('Legacy reply', $record->meaningful_reply);
+        $this->assertTrue(Invitee::query()->whereKey($invitee->id)->hasMeaningfulReply()->exists());
+    }
+
     public function test_reply_is_sent_and_logged_without_changing_invitation_state(): void
     {
         $invitee = $this->invitee();

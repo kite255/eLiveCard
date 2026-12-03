@@ -121,6 +121,7 @@ class InviteeResponseTracker extends Page
             ->with([
                 'event',
                 'cardType',
+                'latestMeaningfulReply',
                 'conversations' => fn ($query) => $query->latest()->limit(5),
             ])
             ->where('event_id', $this->record->id)
@@ -520,6 +521,7 @@ class InviteeResponseTracker extends Page
                     'Allowed Guests',
                     'RSVP Date',
                     'Comment',
+                    'Reply Time',
                     'Serial Number',
                     'Short Code',
                 ]);
@@ -541,7 +543,8 @@ class InviteeResponseTracker extends Page
                         (int) ($invitee->confirmed_guests ?? 0),
                         (int) ($invitee->allowed_guests ?? 1),
                         optional($invitee->rsvp_confirmed_at)?->format('Y-m-d H:i:s'),
-                        $invitee->last_reply_message,
+                        $this->safeCsvReply($invitee->meaningful_reply),
+                        $invitee->meaningful_reply_at?->format('Y-m-d H:i:s'),
                         $invitee->serial_number,
                         $invitee->short_code,
                     ]);
@@ -554,6 +557,13 @@ class InviteeResponseTracker extends Page
                 'Content-Type' => 'text/csv; charset=UTF-8',
             ],
         );
+    }
+
+    private function safeCsvReply(?string $reply): ?string
+    {
+        // Prevent spreadsheet formula execution from untrusted guest text.
+        return $reply !== null && preg_match('/^[\\s]*[=+@-]/u', $reply)
+            ? "'".$reply : $reply;
     }
 
     protected function findInviteeForCurrentEvent(int $inviteeId): Invitee

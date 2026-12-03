@@ -98,7 +98,7 @@ class PublicRsvpReportController extends Controller
             ->select('invitees.*')
             ->selectRaw("({$smsExpression}) AS report_sms_status")
             ->selectRaw("({$whatsappExpression}) AS report_whatsapp_status")
-            ->with('cardType')
+            ->with(['cardType', 'latestMeaningfulReply'])
             ->when(
                 $search !== '',
                 function (Builder $query) use ($search, $showPhoneNumbers): void {
@@ -398,8 +398,7 @@ class PublicRsvpReportController extends Controller
                 ->exists(),
 
             'comment' => $event->invitees()
-                ->whereNotNull('last_reply_message')
-                ->where('last_reply_message', '<>', '')
+                ->hasMeaningfulReply()
                 ->exists(),
         ];
 

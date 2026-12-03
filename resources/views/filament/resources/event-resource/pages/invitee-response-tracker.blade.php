@@ -799,11 +799,11 @@
                             <td>{{ $invitee->rsvp_confirmed_at?->format('d M Y') ?? '—' }}</td>
 
                             <td>
-                                <div class="rsvp-comment" title="{{ $invitee->last_reply_message ?: 'No comment' }}">
-                                    {{ $invitee->last_reply_message ?: 'No comment' }}
+                                <div class="rsvp-comment" title="{{ $invitee->meaningful_reply ?: 'No comment' }}">
+                                    {{ $invitee->meaningful_reply ?: 'No comment' }}
                                 </div>
-                                @if ($invitee->last_reply_at)
-                                    <div class="rsvp-meta">{{ $invitee->last_reply_at?->format('d M H:i') }}</div>
+                                @if ($invitee->meaningful_reply_at)
+                                    <div class="rsvp-meta">{{ $invitee->meaningful_reply_at?->format('d M H:i') }}</div>
                                 @endif
                             </td>
 
