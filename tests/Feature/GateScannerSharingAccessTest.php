@@ -17,6 +17,22 @@ class GateScannerSharingAccessTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_scanner_renders_visible_feedback_and_safe_retry_controls(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
+        $event = Event::query()->create([
+            'user_id' => $owner->id, 'title' => 'Scanner feedback',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE,
+        ]);
+        $event->enableGateShare();
+        $this->get($event->gateShareUrl())->assertOk()
+            ->assertSee('id="gateFeedbackDialog"', false)
+            ->assertSee('Retry Verification')
+            ->assertSee('showGateTerminalError', false)
+            ->assertSee('setTimeout(abort, 12000)', false)
+            ->assertSee('qrbox:(width,height)', false);
+    }
+
     public function test_scanner_renders_supported_camera_selector_and_device_fallback(): void
     {
         $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
