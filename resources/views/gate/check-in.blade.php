@@ -1092,6 +1092,15 @@
         .gate-camera-panel .actions:has(> button:not([hidden])) { margin-top:12px; }
         .camera-recovery { overflow:auto; }
         .camera-recovery span { max-width:280px; }
+        .gate-feedback-dialog { margin:auto; padding:0; width:min(92vw,380px); border-radius:16px; text-align:center; overflow:auto; max-height:90dvh; }
+        .gate-feedback-heading { padding:16px; color:white; background:#213B73; }
+        .gate-feedback-heading[data-kind="error"] { background:#b91c1c; }
+        .gate-feedback-heading[data-kind="warning"] { background:#b45309; }
+        .gate-feedback-heading span { font-size:30px; display:block; }
+        .gate-feedback-heading h2 { margin:4px 0; }
+        #gateFeedbackMessage { padding:12px 16px; margin:0; font-size:14px; overflow-wrap:anywhere; }
+        #gateFeedbackAction { margin:0 16px 16px; width:calc(100% - 32px); min-height:44px; }
+        .gate-feedback-dialog::backdrop { background:#11182799; }
     </style>
 </head>
 <body>
@@ -1342,6 +1351,15 @@
 </dialog>
 
 {{-- Check-in Success Popup --}}
+<dialog id="gateFeedbackDialog" class="gate-dialog gate-feedback-dialog" aria-labelledby="gateFeedbackTitle">
+    <div id="gateFeedbackHeading" class="gate-feedback-heading" data-kind="progress">
+        <span id="gateFeedbackSymbol" aria-hidden="true">…</span>
+        <h2 id="gateFeedbackTitle">Verifying invitation</h2>
+    </div>
+    <p id="gateFeedbackMessage" role="status"></p>
+    <button type="button" id="gateFeedbackAction" class="btn-orange" hidden></button>
+</dialog>
+
 <div id="checkInPopup" class="popup-overlay" role="dialog" aria-modal="true" aria-labelledby="popupTitle">
     <div class="popup-card">
         <div id="popupHeader" class="popup-header">
@@ -1650,6 +1668,15 @@
     }
 
 
+    function refreshGateScanStatus() {
+        if (!scannerRunning || scannerStarting || scannerStopping) return;
+        if (unresolvedAdmission || recoveryBlocked) setScannerStatus('warning', 'Previous admission must be resolved.');
+        else if (verificationInProgress || checkInInProgress) setScannerStatus('warning', 'Verifying attendance…');
+        else if (selectedInviteeId || manualMatchesOpen) setScannerStatus('warning', 'Complete or cancel the current selection.');
+        else if (document.getElementById('checkInPopup').classList.contains('active') || document.getElementById('gateFeedbackDialog').open) setScannerStatus('warning', 'Review the current result.');
+        else setScannerStatus('active', 'Camera active — ready to scan.');
+    }
+
     function cancelScannerRestart() {
         if (scannerRestartTimer) {
             window.clearTimeout(scannerRestartTimer);
@@ -1776,6 +1803,39 @@
         selectEl.onchange = () => { button.innerText = 'Check In ' + selectEl.value + (selectEl.value === '1' ? ' Guest' : ' Guests'); };
         bar.classList.toggle('active', remaining > 0);
     }
+
+    function hideGateFeedback() {
+        const dialog = document.getElementById('gateFeedbackDialog');
+        if (dialog.open) dialog.close();
+    }
+
+    function showGateFeedback(kind, title, message, actionLabel = null, action = null) {
+        const dialog = document.getElementById('gateFeedbackDialog');
+        const button = document.getElementById('gateFeedbackAction');
+        document.getElementById('gateFeedbackHeading').dataset.kind = kind;
+        document.getElementById('gateFeedbackSymbol').textContent = kind === 'progress' ? '…' : kind === 'warning' ? '!' : '×';
+        document.getElementById('gateFeedbackTitle').textContent = title;
+        document.getElementById('gateFeedbackMessage').textContent = message;
+        button.hidden = !actionLabel;
+        button.textContent = actionLabel || '';
+        button.onclick = action;
+        if (!dialog.open) dialog.showModal();
+        if (kind !== 'progress') gateFeedback(kind);
+    }
+
+    function showGateTerminalError(title, message, kind = 'error') {
+        clearSelection();
+        showGateFeedback(kind, title, message, 'Scan Next Card', () => {
+            hideGateFeedback();
+            resetForNextGuest();
+        });
+    }
+
+    document.getElementById('gateFeedbackDialog').addEventListener('cancel', event => {
+        event.preventDefault();
+        const button = document.getElementById('gateFeedbackAction');
+        if (!unresolvedAdmission && !recoveryBlocked && !button.hidden) button.click();
+    });
 
     function clearSelection() {
         cancelScannerRestart();
@@ -2176,6 +2236,8 @@
 
     function resetForNextGuest() {
         if (checkInInProgress || verificationInProgress || unresolvedAdmission || correctionBusy) return;
+        hideGateFeedback();
+        scanLocked = false;
         clearSelection();
 
         const input = document.getElementById('manualInput');
@@ -2204,6 +2266,7 @@
         }
 
         startScanner();
+        refreshGateScanStatus();
     }
 
     function normalizeSearchValue(value) {
@@ -2267,6 +2330,7 @@
         recoveryBlocked = true;
         unresolvedAdmission = {blocked:true};
         showResult('warning', 'Attendance Verification Required', message);
+        showGateFeedback('error', 'Attendance Verification Required', message);
         stopScanner();
     }
 
@@ -2293,20 +2357,30 @@
     }
 
     function newGateRequestId() {
-        return crypto.randomUUID();
+        if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        bytes[6] = (bytes[6] & 15) | 64;
+        bytes[8] = (bytes[8] & 63) | 128;
+        const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+        return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
     }
     async function sendGateAdmission(url, payload, signal = undefined) {
         const body = JSON.stringify(payload);
         const options = {
-            method: 'POST', credentials: 'same-origin', signal,
+            method: 'POST', credentials: 'same-origin',
             headers: {'Content-Type':'application/json','Accept':'application/json',
                 'X-CSRF-TOKEN':csrfToken,'X-Requested-With':'XMLHttpRequest'},
             body
         };
         let response;
         for (let attempt = 0; attempt < 2; attempt++) {
+            const controller = new AbortController();
+            const abort = () => controller.abort();
+            if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError');
+            signal?.addEventListener('abort', abort, {once:true});
+            const timeout = setTimeout(abort, 12000);
             try {
-                response = await fetch(url, options);
+                response = await fetch(url, {...options, signal:controller.signal});
                 if (response.status >= 500 || [401,403,419,429].includes(response.status)) throw new Error('Server response uncertain');
                 if (!(response.headers.get('content-type') || '').includes('application/json')) throw new Error('Unexpected response');
                 const data = await response.json();
@@ -2314,18 +2388,17 @@
                 return {response, data};
             } catch (error) {
                 if (signal?.aborted || attempt === 1) throw error;
+            } finally {
+                clearTimeout(timeout);
+                signal?.removeEventListener('abort', abort);
             }
         }
     }
     function showUnresolvedAdmission(retry) {
-        showResult('warning', 'Check-in Pending', 'The previous check-in may already be recorded. Try again to verify it safely before scanning another card.');
-        manualMatchesOpen = true;
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'sticky-confirm-button';
-        button.textContent = 'Try Again';
-        button.onclick = retry;
-        document.getElementById('inviteeInfo').appendChild(button);
+        clearSelection();
+        showGateFeedback('error', 'Check-in Pending',
+            'Attendance may already be recorded. Retry safely before scanning another card.',
+            'Retry Verification', retry);
     }
 
     async function verifyValue(value, source = 'manual', matchId = null, retryPayload = null) {
@@ -2347,8 +2420,15 @@
         }
 
         if (recoveryBlocked || (unresolvedAdmission && !retryPayload)) return;
-        const payload = retryPayload || {scanned_value:value, search:value, source,
-            selected_invitee_id:matchId, request_id:source === 'scanner' ? newGateRequestId() : null};
+        let payload;
+        try {
+            payload = retryPayload || {scanned_value:value, search:value, source,
+                selected_invitee_id:matchId, request_id:source === 'scanner' ? newGateRequestId() : null};
+        } catch (_) {
+            scanLocked = false;
+            showGateTerminalError('Scanner unavailable', 'Secure request generation failed. Open the scanner using HTTPS.');
+            return;
+        }
         verificationInProgress = true;
         setManualSearchBusy(true);
 
@@ -2359,6 +2439,7 @@
         verifyAbortController = new AbortController();
 
         showResult('warning', 'Verifying invitation...', 'Please wait while we validate this QR code.');
+        showGateFeedback('progress', 'Verifying invitation', 'Checking invitation and attendance…');
 
         try {
             if (source === 'scanner') {
@@ -2367,6 +2448,7 @@
             }
             const {response, data} = await sendGateAdmission(verifyUrl, payload, verifyAbortController.signal);
             if (source === 'scanner') clearGateAdmission();
+            hideGateFeedback();
             if (data.replayed === true && response.ok) {
                 updateGateGuestTotals(data.guest_totals);
                 clearSelection();
@@ -2437,20 +2519,19 @@
                 return;
             }
 
-            clearSelection();
-            scheduleScannerRestart();
+            showGateTerminalError(data.title || 'Invalid invitation', data.message || 'This invitation cannot be admitted.', status === 'warning' ? 'warning' : 'error');
         } catch (error) {
             if (source === 'scanner') {
                 unresolvedAdmission = payload;
                 showUnresolvedAdmission(() => verifyValue(value, source, matchId, payload));
             } else if (error.name !== 'AbortError') {
-                showResult('error', 'Connection Error', 'Could not verify this invitee. Check the connection and try again.');
-                scheduleScannerRestart(1800);
+                showGateTerminalError('Connection Error', 'Could not verify this invitee. Check the connection and try again.');
             }
         } finally {
             verificationInProgress = false;
             scanLocked = false;
             setManualSearchBusy(false);
+            refreshGateScanStatus();
         }
     }
 
@@ -2500,6 +2581,7 @@
         const confirmButton = document.getElementById('stickyConfirmButton');
 
         checkInInProgress = true;
+        showGateFeedback('progress', 'Checking in', 'Recording guest attendance…');
         document.querySelectorAll('#doubleAdmissionActions button').forEach(b => b.disabled = true);
 
         if (confirmButton) {
@@ -2512,6 +2594,7 @@
             catch (_) { blockGateRecovery('Browser recovery storage is unavailable. No new check-in was sent.'); return; }
             const {response, data} = await sendGateAdmission(confirmUrl, payload);
             clearGateAdmission();
+            hideGateFeedback();
             if (data.replayed === true && response.ok) {
                 updateGateGuestTotals(data.guest_totals);
                 clearSelection();
@@ -2538,17 +2621,13 @@
                 return;
             }
 
-            showResult(
-                data.status || 'error',
-                data.title || 'Check-in Failed',
-                data.message || 'Check-in could not be completed.',
-                data.invitee || selectedInvitee
-            );
+            showGateTerminalError(data.title || 'Check-in Failed', data.message || 'Check-in could not be completed.', data.status === 'warning' ? 'warning' : 'error');
         } catch (error) {
             unresolvedAdmission = payload;
             showUnresolvedAdmission(() => confirmCheckIn(null, payload));
         } finally {
             checkInInProgress = false;
+            refreshGateScanStatus();
             document.querySelectorAll('#doubleAdmissionActions button').forEach(b => b.disabled = false);
 
             if (confirmButton && !document.getElementById('checkInPopup')?.classList.contains('active')) {
@@ -2780,8 +2859,6 @@
         setScannerStatus('warning', 'Starting camera...');
 
         try {
-            const width = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
-            const qrSize = width <= 390 ? 200 : width <= 600 ? 225 : 250;
             let started = false;
             for (let index = 0; index < 2; index++) {
                 if (document.hidden || document.getElementById('gateTabScan').hidden || cameraStopRequested) break;
@@ -2791,7 +2868,7 @@
                     const camera = index === 0 ? {facingMode:preferredCameraFacing()} : await fallbackCameraId();
                     if (document.hidden || document.getElementById('gateTabScan').hidden || cameraStopRequested) break;
                     html5QrCode = new Html5Qrcode('reader', {verbose:false});
-                    const config = index === 0 ? {fps:12, disableFlip:false, qrbox:{width:qrSize,height:qrSize}} : {fps:8, disableFlip:false};
+                    const config = index === 0 ? {fps:12, disableFlip:false, qrbox:(width,height) => { const size = Math.floor(Math.min(width,height)*0.8); return {width:size,height:size}; }} : {fps:8, disableFlip:false};
                     await html5QrCode.start(camera, config,
                         async (decodedText) => {
                     const now = Date.now();
@@ -2801,7 +2878,7 @@
                         selectedInviteeId ||
                         manualMatchesOpen ||
                         unresolvedAdmission ||
-                        correctionOpen || correctionBusy || document.getElementById('gateSettings').open ||
+                        correctionOpen || correctionBusy || document.getElementById('gateSettings').open || document.getElementById('gateFeedbackDialog').open ||
                         document.getElementById('checkInPopup')?.classList.contains('active') ||
                         document.getElementById('gateTabScan').hidden ||
                         verificationInProgress ||
@@ -2820,7 +2897,7 @@
 
                     setScannerStatus('warning', 'QR detected. Verifying invitation...');
 
-                    await verifyValue(decodedText, 'scanner');
+                    try { await verifyValue(decodedText, 'scanner'); } finally { scanLocked = false; refreshGateScanStatus(); }
                 },
                 () => {
                     // Frame-level decode failures are normal while scanning.
