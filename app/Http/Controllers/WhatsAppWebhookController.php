@@ -362,6 +362,10 @@ class WhatsAppWebhookController extends Controller
             $parsedReply['short_code']
             ?? null;
 
+        if ($parsedReply['action'] !== null && ! preg_match('/^[A-Za-z0-9]{6}$/D', (string) $shortCode)) {
+            return;
+        }
+
         /*
          * Contribution-card templates do not have RSVP buttons. Associate a
          * free-text reply with the most recent contribution message sent to
@@ -409,7 +413,7 @@ class WhatsAppWebhookController extends Controller
             )
             : null;
 
-        if (! $invitee) {
+        if (! $invitee && ! $shortCode) {
             $invitee = $this->findInviteeByPhone(
                 $fromPhone
             );
@@ -684,6 +688,8 @@ class WhatsAppWebhookController extends Controller
 
             'rsvp_not_attending' =>
                 'rsvp_not_attending',
+
+            'location' => 'location',
 
         ] as $prefix => $action) {
             $needle = $prefix.':';
