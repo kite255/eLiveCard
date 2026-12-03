@@ -26,7 +26,7 @@ class SmsInvitationRecipientsService
         return [
             self::SCOPE_NOT_SENT => 'Not Yet Sent SMS',
             self::SCOPE_FAILED_WHATSAPP => 'Failed WhatsApp Invitations',
-            self::SCOPE_WHATSAPP_UNCONFIRMED => 'WhatsApp Not Delivered (24h+)',
+            self::SCOPE_WHATSAPP_UNCONFIRMED => 'WhatsApp Sent',
             self::SCOPE_FAILED_SMS => 'Failed SMS Invitations',
             self::SCOPE_ALL_ACTIVE => 'All Active Invitees',
         ];
@@ -115,42 +115,14 @@ class SmsInvitationRecipientsService
 
     private function whatsappCondition(Invitee $invitee, bool $failed): bool
     {
-        // A delivered/read invitation on either the current or historical template
-        // must never be targeted as a WhatsApp failure/fallback.
-        if (in_array((string) $invitee->whatsapp_status, ['delivered', 'read'], true)) {
-            return false;
-        }
-
-        if (Schema::hasTable('message_logs') && DB::table('message_logs')
-            ->where('event_id', $invitee->event_id)->where('invitee_id', $invitee->id)
-            ->where('channel', 'whatsapp')->where('type', 'invitation')
-            ->whereIn('status', ['delivered', 'read'])->exists()) {
-            return false;
-        }
-
-        if (! Schema::hasTable('whatsapp_template_sends')) {
-            return false;
-        }
-
-        $latest = DB::table('whatsapp_template_sends')
-            ->where('event_id', $invitee->event_id)->where('invitee_id', $invitee->id)
-            ->orderByDesc('id')->first(['status', 'updated_at']);
-
-        if (! $latest) {
-            return false;
-        }
-
-        $status = strtolower((string) $latest->status);
-
+        $status = app(InvitationWhatsAppDeliveryStatusService::class);
+        $query = Invitee::query()->whereKey($invitee->id);
         if ($failed) {
-            return $status === 'failed';
+            return $query->whereRaw('('.$status->expression().") = 'failed'")->exists();
         }
 
-        // Do not classify an in-flight or recently accepted WhatsApp as failed.
-        // This option requires explicit manual confirmation at send time.
-        return in_array($status, ['submitted', 'accepted', 'sent'], true)
-            && $latest->updated_at !== null
-            && \Illuminate\Support\Carbon::parse($latest->updated_at)->lte(now()->subDay());
+        return $query->whereRaw('('.$status->expression().") IN ('submitted','sent','delivered','read')")
+            ->exists();
     }
 
     public function counts(Event $event, string $scope, ?array $targetIds = null): array

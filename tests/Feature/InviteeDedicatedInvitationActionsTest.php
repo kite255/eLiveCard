@@ -233,6 +233,15 @@ class InviteeDedicatedInvitationActionsTest extends TestCase
         $template = $this->template($event, 'whatsapp');
         $event->forceFill(['default_whatsapp_template_id' => $template->id])->save();
 
+        \App\Models\MessageLog::query()->create([
+            'event_id' => $event->id,
+            'invitee_id' => $invitee->id,
+            'channel' => 'whatsapp',
+            'type' => 'invitation',
+            'phone' => $invitee->phone,
+            'status' => 'read',
+        ]);
+
         $gateway = \Mockery::mock(WhatsAppApiCloudService::class);
         $gateway->shouldReceive('sendInvitation')->once()
             ->andReturn(['messages' => [['id' => 'wamid.tracker']]]);
@@ -286,6 +295,14 @@ class InviteeDedicatedInvitationActionsTest extends TestCase
             'last_message_channel' => 'sms',
             'last_message_status' => 'sent',
         ])->save();
+
+        $invitee->smsLogs()->create([
+            'event_id' => $event->id,
+            'sms_type' => 'invitation_card',
+            'message' => 'Previously submitted invitation',
+            'phone' => $invitee->phone,
+            'status' => 'sent',
+        ]);
 
         $service = app(InviteeInvitationService::class);
 

@@ -55,6 +55,7 @@ class WhatsappSmsFallbackTest extends TestCase
 
         [$event, $invitee] = $this->fixture();
         $this->log($invitee, 'failed');
+        $this->actingAs(User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]));
 
         $page = new SendEventMessage();
         $page->record = $event;
@@ -62,6 +63,23 @@ class WhatsappSmsFallbackTest extends TestCase
         $page->sendFailedWhatsappSms();
 
         Queue::assertPushed(SendInvitationSmsJob::class, 1);
+    }
+
+    public function test_manual_fallback_requires_authentication(): void
+    {
+        Queue::fake();
+        [$event, $invitee] = $this->fixture();
+        $this->log($invitee, 'failed');
+        $page = new SendEventMessage();
+        $page->record = $event;
+
+        try {
+            $page->sendFailedWhatsappSms();
+            $this->fail('Unauthenticated fallback must be forbidden.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $exception) {
+            $this->assertSame(403, $exception->getStatusCode());
+        }
+        Queue::assertNothingPushed();
     }
 
     private function fixture(): array
@@ -103,6 +121,15 @@ class WhatsappSmsFallbackTest extends TestCase
             'invitee_id' => $invitee->id,
             'status' => GeneratedCard::STATUS_GENERATED,
             'file_path' => 'tests/test-card.png',
+        ]);
+
+        \App\Models\MessageTemplate::query()->create([
+            'event_id' => $event->id,
+            'channel' => 'sms',
+            'type' => 'invitation',
+            'name' => 'SMS Invitation',
+            'content' => 'Habari #NAME# #PRIVATE_INVITATION_URL#',
+            'status' => 'active',
         ]);
 
         return [$event, $invitee];

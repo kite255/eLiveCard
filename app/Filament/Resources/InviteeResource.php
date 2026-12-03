@@ -134,6 +134,51 @@ class InviteeResource extends Resource
             : self::currentUserCanManageInvitees();
     }
 
+    private static function processGlobalInvitationSms(Invitee $record, bool $resend): void
+    {
+        $event = $record->event;
+        abort_unless(self::currentUserCanSendMessages() && $event && auth()->user()->canAccessEvent($event), 403);
+        $result = app(\App\Services\InviteeInvitationService::class)->sendImmediately(
+            $event, $record, 'sms', $resend ? 'Manual SMS resend confirmed from Global Invitees.' : null,
+        );
+        \Filament\Notifications\Notification::make()
+            ->title('SMS invitation — '.ucfirst($result['status']))
+            ->body($result['message'])
+            ->color(match ($result['status']) {
+                'submitted' => 'success',
+                'queued', 'skipped', 'logged' => 'warning',
+                default => 'danger',
+            })->send();
+    }
+
+    private static function processGlobalBulkSms(Collection $records, bool $resend): void
+    {
+        abort_unless(self::currentUserCanSendMessages(), 403);
+        $sender = app(\App\Services\InviteeInvitationService::class);
+        $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
+        foreach ($records as $record) {
+            $event = $record->event;
+            if (! $event || ! auth()->user()->canAccessEvent($event)) {
+                $counts['skipped']++;
+                continue;
+            }
+            try {
+                $result = $resend
+                    ? $sender->forceResendSms($event, $record, 'Selected SMS resend confirmed from Global Invitees.')
+                    : $sender->send($event, $record, 'sms');
+                $status = $result['status'] ?? 'failed';
+                $counts[array_key_exists($status, $counts) ? $status : 'failed']++;
+            } catch (\Throwable $error) {
+                report($error);
+                $counts['failed']++;
+            }
+        }
+        \Filament\Notifications\Notification::make()
+            ->title($resend ? 'SMS resend requests processed' : 'SMS invitation requests processed')
+            ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Delivery is not confirmed.")
+            ->color($counts['failed'] > 0 || $counts['queued'] === 0 ? 'warning' : 'success')->send();
+    }
+
     private static function currentUserCanGenerateCards(): bool
     {
         $user = auth()->user();
@@ -1002,19 +1047,32 @@ class InviteeResource extends Resource
                     Tables\Actions\Action::make('send_invitation_sms')
                         ->label('Send Invitation SMS')
                         ->icon('heroicon-o-paper-airplane')
-                        ->color('success')
+                        ->color('primary')
+                        ->visible(fn (Invitee $record): bool => self::currentUserCanSendMessages()
+                            && $record->card_status === Invitee::CARD_STATUS_ACTIVE
+                            && filled($record->short_code)
+                            && app(\App\Services\SmsService::class)->isTanzanianMobileNumber((string) $record->phone)
+                            && app(\App\Services\SmsInvitationRecipientsService::class)->exclusionReason($record) === null)
                         ->requiresConfirmation()
                         ->modalHeading('Send Invitation SMS')
-                        ->modalDescription(fn (Invitee $record): string => 'Send invitation SMS with RSVP link to ' . $record->name . '?')
-                        ->modalSubmitActionLabel('Queue SMS')
-                        ->action(function (Invitee $record): void {
-                            SendInvitationSmsJob::dispatch(
-                                eventId: $record->event_id,
-                                inviteeId: $record->id,
-                            );
+                        ->modalDescription(fn (Invitee $record): string => 'Send the active SMS invitation to '.$record->name.' now?')
+                        ->modalSubmitActionLabel('Send SMS Now')
+                        ->action(fn (Invitee $record) => self::processGlobalInvitationSms($record, false)),
 
-                            ActionToast::queued('Invitation SMS queued', 'SMS for ' . $record->name . ' is awaiting processing; delivery is not yet confirmed.');
-                        }),
+                    Tables\Actions\Action::make('resend_invitation_sms')
+                        ->label('Resend Invitation SMS')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->visible(fn (Invitee $record): bool => self::currentUserCanSendMessages()
+                            && $record->card_status === Invitee::CARD_STATUS_ACTIVE
+                            && filled($record->short_code)
+                            && app(\App\Services\SmsService::class)->isTanzanianMobileNumber((string) $record->phone)
+                            && in_array(app(\App\Services\InvitationSmsDeliveryStatusService::class)->forInvitee($record)['label'], ['Submitted', 'Delivered'], true))
+                        ->requiresConfirmation()
+                        ->modalHeading('Resend Invitation SMS')
+                        ->modalDescription(fn (Invitee $record): string => 'Resend SMS to '.$record->name.'? Additional charges may apply.')
+                        ->modalSubmitActionLabel('Resend SMS')
+                        ->action(fn (Invitee $record) => self::processGlobalInvitationSms($record, true)),
 
                     Tables\Actions\Action::make('send_rsvp_reminder_sms')
                         ->label('Send RSVP Reminder')
@@ -1277,27 +1335,26 @@ class InviteeResource extends Resource
                     Tables\Actions\BulkAction::make('send_sms_bulk')
                         ->visible(fn (): bool => self::currentUserCanSendMessages())
                         ->label('Send SMS Invitations')
-                        ->icon('heroicon-o-chat-bubble-left-right')
-                        ->color('warning')
+                        ->icon('heroicon-o-paper-airplane')
+                        ->color('primary')
                         ->requiresConfirmation()
                         ->modalHeading('Send SMS Invitations')
-                        ->modalDescription('Send SMS invitations with RSVP links to all selected invitees?')
+                        ->modalDescription('Queue active SMS invitations only for eligible selected invitees.')
                         ->modalSubmitActionLabel('Queue SMS')
-                        ->action(function (Collection $records): void {
-                            $queued = 0;
+                        ->deselectRecordsAfterCompletion()
+                        ->action(fn (Collection $records) => self::processGlobalBulkSms($records, false)),
 
-                            foreach ($records as $record) {
-                                SendInvitationSmsJob::dispatch(
-                                    eventId: $record->event_id,
-                                    inviteeId: $record->id,
-                                );
-                                $queued++;
-                            }
-
-                            $queued > 0
-                                ? ActionToast::queued('SMS invitations queued', $queued . ' SMS job(s) queued; delivery is not yet confirmed.')
-                                : ActionToast::warning('No SMS invitations queued', 'No invitees were selected.');
-                        }),
+                    Tables\Actions\BulkAction::make('resend_sms_bulk')
+                        ->visible(fn (): bool => self::currentUserCanSendMessages())
+                        ->label('Resend Selected SMS')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->requiresConfirmation()
+                        ->modalHeading('Resend SMS Invitations')
+                        ->modalDescription('Resend previously submitted SMS invitations to eligible selected invitees. Additional charges may apply.')
+                        ->modalSubmitActionLabel('Resend SMS')
+                        ->deselectRecordsAfterCompletion()
+                        ->action(fn (Collection $records) => self::processGlobalBulkSms($records, true)),
 
                     Tables\Actions\BulkAction::make('send_rsvp_reminder_sms_bulk')
                         ->visible(fn (): bool => self::currentUserCanSendMessages())

@@ -30,6 +30,7 @@ class SendInvitationSmsJob implements ShouldQueue
         public int $inviteeId,
         public ?string $customMessage = null,
         public bool $forceResend = false,
+        public ?int $phoneGeneration = null,
     ) {
         $queue = Container::getInstance()->bound('config')
             ? (string) config('messaging.sms_queue', self::QUEUE)
@@ -150,6 +151,10 @@ class SendInvitationSmsJob implements ShouldQueue
                 'invitee_id' => $invitee->id,
             ]);
 
+            return;
+        }
+
+        if (isset($this->phoneGeneration) && (int) $invitee->invitation_phone_generation !== $this->phoneGeneration) {
             return;
         }
 
