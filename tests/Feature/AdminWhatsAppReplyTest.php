@@ -32,7 +32,7 @@ class AdminWhatsAppReplyTest extends TestCase
             'is_active' => true,
         ]);
 
-        return Invitee::query()->create([
+        $invitee = Invitee::query()->create([
             'event_id' => $event->id,
             'card_type_id' => $type->id,
             'name' => 'WhatsApp Guest',
@@ -42,6 +42,31 @@ class AdminWhatsAppReplyTest extends TestCase
             'rsvp_status' => 'attending',
             'whatsapp_status' => 'read',
         ]);
+        MessageLog::query()->create([
+            'event_id' => $event->id, 'invitee_id' => $invitee->id,
+            'channel' => 'whatsapp', 'type' => 'rsvp_reply', 'phone' => $invitee->phone,
+            'message' => 'Nitahudhuria', 'status' => 'replied',
+        ]);
+        return $invitee;
+    }
+
+    public function test_personal_message_is_not_replaced_by_rsvp_or_location_activity(): void
+    {
+        $invitee = $this->invitee();
+        $this->assertNull($invitee->latestPersonalMessage);
+        $this->assertFalse(Invitee::query()->whereKey($invitee->id)->whereHas('latestPersonalMessage')->exists());
+
+        foreach (['message_reply' => 'Asante kwa mwaliko', 'location_request' => 'RAMANI', 'rsvp_reply' => 'Nitahudhuria'] as $type => $message) {
+            MessageLog::query()->create([
+                'event_id' => $invitee->event_id, 'invitee_id' => $invitee->id,
+                'channel' => 'whatsapp', 'type' => $type, 'phone' => $invitee->phone,
+                'message' => $message, 'status' => 'replied',
+            ]);
+        }
+
+        $record = Invitee::query()->with('latestPersonalMessage')->findOrFail($invitee->id);
+        $this->assertSame('Asante kwa mwaliko', $record->latestPersonalMessage?->message);
+        $this->assertTrue(Invitee::query()->whereKey($invitee->id)->whereHas('latestPersonalMessage')->exists());
     }
 
     public function test_reply_is_sent_and_logged_without_changing_invitation_state(): void
@@ -83,6 +108,7 @@ class AdminWhatsAppReplyTest extends TestCase
     {
         $invitee = $this->invitee();
         $invitee->forceFill(['last_reply_at' => now()->subHours(25)])->save();
+        MessageLog::query()->where('invitee_id', $invitee->id)->update(['created_at' => now()->subHours(25)]);
         config(['services.whatsapp.access_token' => 'test', 'services.whatsapp.phone_number_id' => '1234']);
         Http::fake();
 
@@ -94,7 +120,7 @@ class AdminWhatsAppReplyTest extends TestCase
         }
 
         Http::assertNothingSent();
-        $this->assertSame(0, MessageLog::query()->count());
+        $this->assertSame(0, MessageLog::query()->where('type', 'custom')->count());
     }
 
     public function test_provider_rejection_records_failure_without_changing_invitation_status(): void
@@ -110,7 +136,7 @@ class AdminWhatsAppReplyTest extends TestCase
             $this->assertArrayHasKey('reply', $e->errors());
         }
 
-        $this->assertSame('failed', MessageLog::query()->firstOrFail()->status);
+        $this->assertSame('failed', MessageLog::query()->where('type', 'custom')->firstOrFail()->status);
         $this->assertSame('read', $invitee->fresh()->whatsapp_status);
     }
 }
