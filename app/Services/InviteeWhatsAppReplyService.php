@@ -29,11 +29,20 @@ class InviteeWhatsAppReplyService
 
         // A free-form WhatsApp reply is only allowed inside the 24-hour window
         // opened by the most recent inbound customer message.
+        $lastInbound = MessageLog::query()
+            ->where('invitee_id', $invitee->id)
+            ->where('event_id', $invitee->event_id)
+            ->where('channel', 'whatsapp')
+            ->where('status', 'replied')
+            ->whereIn('type', ['message_reply', 'rsvp_reply', 'location_request'])
+            ->latest('created_at')
+            ->latest('id')
+            ->first();
+
         if (
-            blank($invitee->last_reply_message)
-            || ! $invitee->last_reply_at
-            || $invitee->last_reply_at->isFuture()
-            || $invitee->last_reply_at->lte(now()->subHours(24))
+            ! $lastInbound?->created_at
+            || $lastInbound->created_at->isFuture()
+            || $lastInbound->created_at->lte(now()->subHours(24))
         ) {
             throw ValidationException::withMessages([
                 'reply' => 'The WhatsApp 24-hour reply window has closed. Use an approved WhatsApp template instead.',
