@@ -2405,13 +2405,7 @@
         value = normalizeSearchValue(value);
 
         if (!value) {
-            showResult(
-                'error',
-                'Missing Input',
-                'Please scan or enter a serial number, phone, name, or short code.'
-            );
-
-            scheduleScannerRestart();
+            showGateTerminalError('Missing Input', 'Please scan or enter a serial number, phone, name, or short code.');
             return;
         }
 
@@ -2508,7 +2502,7 @@
                 invitee
             );
 
-            if (status === 'warning' && invitee) {
+            if (status === 'warning' && invitee && !inviteeCanEnter) {
                 showCheckInPopup({
                     ...data,
                     title: data.title || 'Already Checked In',
@@ -2566,18 +2560,19 @@
             guestCount < 1 ||
             (!retryPayload && guestCount > remainingGuests)
         ) {
-            showResult(
-                'error',
-                'Invalid Guest Count',
-                `Guest count must be between 1 and ${remainingGuests}.`,
-                selectedInvitee
-            );
+            showGateFeedback('error', 'Invalid Guest Count', `Guest count must be between 1 and ${remainingGuests}.`, 'OK', hideGateFeedback);
             return;
         }
 
-        const payload = retryPayload || {invitee_id:selectedInviteeId, guest_count:guestCount,
-            expected_checked_in_count:Number(selectedInvitee?.checked_in_count ?? 0),
-            checkin_method:selectedMethod, request_id:newGateRequestId()};
+        let payload;
+        try {
+            payload = retryPayload || {invitee_id:selectedInviteeId, guest_count:guestCount,
+                expected_checked_in_count:Number(selectedInvitee?.checked_in_count ?? 0),
+                checkin_method:selectedMethod, request_id:newGateRequestId()};
+        } catch (_) {
+            showGateFeedback('error', 'Scanner unavailable', 'Secure request generation failed. Open the scanner using HTTPS.', 'OK', hideGateFeedback);
+            return;
+        }
         const confirmButton = document.getElementById('stickyConfirmButton');
 
         checkInInProgress = true;
