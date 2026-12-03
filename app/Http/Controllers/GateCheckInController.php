@@ -208,9 +208,16 @@ class GateCheckInController extends Controller
         $searchValue = $this->extractSearchValue($rawValue);
 
         $isScan = ($validated['source'] ?? null) === 'scanner';
+        $matchedShortCode = false;
         if ($isScan) {
-            $invitee = Invitee::query()->with('cardType')->where('event_id', $event->id)
-                ->where('qr_token_hash', hash('sha256', $searchValue))->first();
+            $base = Invitee::query()->with('cardType')->where('event_id', $event->id);
+            $invitee = (clone $base)->where('qr_token_hash', hash('sha256', $searchValue))->first();
+            // Generated invitation cards encode the private /i/{shortCode} URL.
+            // Only accept the exact invitation route, never a fuzzy name or serial match.
+            if (! $invitee && $this->isInvitationQrUrl($rawValue, $searchValue)) {
+                $invitee = (clone $base)->where('short_code', $searchValue)->first();
+                $matchedShortCode = $invitee !== null;
+            }
         } else {
             $matches = $this->findInvitees($event, $searchValue);
             if (isset($validated['selected_invitee_id'])) {
@@ -320,7 +327,8 @@ class GateCheckInController extends Controller
             $result = $checkInService->checkIn(
                 invitee: $invitee, guestsCount: 1, user: $request->user(),
                 method: CheckIn::METHOD_QR, expectedEventId: (int) $event->id,
-                expectedCheckedInCount: 0, expectedQrHash: hash('sha256', $searchValue), singleOnly: true,
+                expectedCheckedInCount: 0, expectedQrHash: $matchedShortCode ? null : hash('sha256', $searchValue), singleOnly: true,
+                expectedShortCode: $matchedShortCode ? $searchValue : null,
                 requestKey: $requestKey,
                 gateOfficerLinkId: $request->attributes->get('gate_officer_link')?->id,
             );
@@ -697,6 +705,23 @@ class GateCheckInController extends Controller
     /**
      * Extract token, short code, or serial from scanned QR/manual content.
      */
+    private function isInvitationQrUrl(string $rawValue, string $shortCode): bool
+    {
+        if (! preg_match('/^[A-Za-z0-9]{6}$/D', $shortCode)) {
+            return false;
+        }
+
+        $parts = parse_url($rawValue);
+        if (! is_array($parts) || ! in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)
+            || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
+
+        // Old distributed cards may use a previous deployment domain.
+        // The exact short code and event scope, not the hostname, identify the invitee.
+        return ($parts['path'] ?? '') === '/i/'.$shortCode;
+    }
+
     private function extractSearchValue(string $value): string
     {
         $value = trim($value);
