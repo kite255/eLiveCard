@@ -27,6 +27,10 @@ class GateScannerSharingAccessTest extends TestCase
         $event->enableGateShare();
         $this->get($event->gateShareUrl())->assertOk()
             ->assertSee('id="gateFeedbackDialog"', false)
+            ->assertSee('id="popupCountdown"', false)
+            ->assertSee('id="popupCardTypeLabel"', false)
+            ->assertSee('data-feedback-icon="warning"', false)
+            ->assertSee('startPopupCountdown()', false)
             ->assertSee('Retry Verification')
             ->assertSee('showGateTerminalError', false)
             ->assertSee('setTimeout(abort, 12000)', false)
