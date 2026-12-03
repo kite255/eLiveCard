@@ -239,6 +239,23 @@ class GateCheckInController extends Controller
             }
         }
 
+        if (! $invitee && $isScan) {
+            // Temporary diagnostics: never record raw QR values or access links.
+            \Illuminate\Support\Facades\Log::warning('gate.scanner_lookup_miss', [
+                'event_id' => (int) $event->id,
+                'officer_link_id' => $request->attributes->get('gate_officer_link')?->id,
+                'source' => 'scanner',
+                'raw_length' => strlen($rawValue),
+                'identifier_length' => strlen($searchValue),
+                'url_valid' => filter_var($rawValue, FILTER_VALIDATE_URL) !== false,
+                'invitation_url_accepted' => $this->isInvitationQrUrl($rawValue, $searchValue),
+                'identifier_is_six_alphanumeric' => preg_match('/^[A-Za-z0-9]{6}$/D', $searchValue) === 1,
+                'token_hash_match' => false,
+                'short_code_match' => false,
+                'reason' => 'no_event_scoped_match',
+            ]);
+        }
+
         if (! $invitee) {
             $otherEventInvitee = $request->routeIs('gate.share.*') || isset($validated['selected_invitee_id'])
                 ? null
