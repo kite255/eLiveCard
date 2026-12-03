@@ -20,6 +20,68 @@ class InvitationWhatsAppTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_ramani_reply_uses_event_name_venue_and_map_without_changing_rsvp(): void
+    {
+        config()->set([
+            'services.whatsapp.enabled' => true,
+            'services.whatsapp.driver' => 'meta_cloud_api',
+            'services.whatsapp.access_token' => 'test-token',
+            'services.whatsapp.phone_number_id' => '123456',
+            'services.whatsapp.api_version' => 'v25.0',
+            'services.whatsapp.base_url' => 'https://graph.facebook.com',
+            'services.whatsapp.verify_webhook_signature' => false,
+        ]);
+
+        Http::fake(['*' => Http::response(['messages' => [['id' => 'wamid.location.test']]], 200)]);
+
+        $event = Event::query()->create([
+            'user_id' => User::factory()->create()->id,
+            'title' => 'Harusi ya John & Maria',
+            'event_type' => Event::TYPE_WEDDING,
+            'status' => Event::STATUS_ACTIVE,
+            'venue_name' => 'Test Hall',
+            'google_maps_link' => 'https://maps.app.goo.gl/BhYJDwZGfkGPLkqy8',
+        ]);
+        $cardType = CardType::query()->create([
+            'event_id' => $event->id,
+            'name' => 'Single',
+            'allowed_people' => 1,
+            'is_active' => true,
+        ]);
+        $invitee = Invitee::query()->create([
+            'event_id' => $event->id,
+            'card_type_id' => $cardType->id,
+            'name' => 'Test Invitee',
+            'phone' => '255754123456',
+            'short_code' => 'MAP123',
+        ]);
+        $before = $invitee->fresh()->rsvp_status;
+
+        $this->postJson('/api/whatsapp/webhook', [
+            'object' => 'whatsapp_business_account',
+            'entry' => [['changes' => [[
+                'field' => 'messages',
+                'value' => [
+                    'metadata' => ['phone_number_id' => '123456'],
+                    'messages' => [[
+                        'from' => '255754123456',
+                        'id' => 'wamid.location.reply',
+                        'timestamp' => (string) now()->timestamp,
+                        'type' => 'button',
+                        'button' => ['payload' => 'location:'.$invitee->short_code, 'text' => 'RAMANI'],
+                    ]],
+                ],
+            ]]]],
+        ])->assertOk();
+
+        $expected = "📍 *RAMANI YA UKUMBI*\n\nSherehe: Harusi ya John & Maria\n\nUkumbi: Test Hall\n\nBonyeza kiungo hapa chini kupata maelekezo ya kufika ukumbini.\n\nhttps://maps.app.goo.gl/BhYJDwZGfkGPLkqy8\n\nPowered by eLive Card";
+        Http::assertSent(fn (Request $request): bool =>
+            data_get($request->data(), 'to') === '255754123456'
+            && data_get($request->data(), 'text.body') === $expected
+        );
+        $this->assertSame($before, $invitee->fresh()->rsvp_status);
+    }
+
     public function test_swahili_invitation_sends_invitee_short_code_as_location_button_suffix(): void
     {
         Storage::fake('public');

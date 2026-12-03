@@ -1096,10 +1096,22 @@ class WhatsAppWebhookController extends Controller
             ?? $event?->name
             ?? 'tukio';
 
-        $responseMessage =
-            $locationUrl !== ''
-                ? "Mahali pa {$eventName}:\n{$locationUrl}"
-                : 'Samahani, kiungo cha Google Maps cha tukio hili bado hakijawekwa.';
+        $venue = trim((string) ($event?->venue_name ?: $event?->venue_address ?: ''));
+        $lines = ['📍 *RAMANI YA UKUMBI*', "Sherehe: {$eventName}"];
+
+        if ($venue !== '') {
+            $lines[] = "Ukumbi: {$venue}";
+        }
+
+        if ($locationUrl !== '') {
+            $lines[] = 'Bonyeza kiungo hapa chini kupata maelekezo ya kufika ukumbini.';
+            $lines[] = $locationUrl;
+        } else {
+            $lines[] = 'Samahani, kiungo cha Google Maps cha tukio hili bado hakijawekwa.';
+        }
+
+        $lines[] = 'Powered by eLive Card';
+        $responseMessage = implode("\n\n", $lines);
 
         $whatsappService->sendText(
             phone: (string) $invitee->phone,
