@@ -17,6 +17,37 @@ class GateScannerSharingAccessTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_failed_scan_logs_only_safe_lookup_metadata(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
+        $event = Event::query()->create(['user_id' => $owner->id, 'title' => 'Diagnostics',
+            'event_type' => Event::TYPE_WEDDING, 'status' => Event::STATUS_ACTIVE]);
+        $event->enableGateShare();
+        $raw = url('/i/ABC123');
+        \Illuminate\Support\Facades\Log::spy();
+
+        $this->postJson($event->gateShareUrl().'/verify', [
+            'source' => 'scanner', 'scanned_value' => $raw, 'search' => $raw,
+        ])->assertNotFound()->assertJsonPath('title', 'Invitee Not Found');
+
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')->with(
+            'gate.scanner_lookup_miss', [
+                'event_id' => (int) $event->id,
+                'officer_link_id' => null,
+                'source' => 'scanner',
+                'raw_length' => strlen($raw),
+                'identifier_length' => 6,
+                'url_valid' => true,
+                'invitation_url_accepted' => true,
+                'identifier_is_six_alphanumeric' => true,
+                'token_hash_match' => false,
+                'short_code_match' => false,
+                'reason' => 'no_event_scoped_match',
+            ]
+        )->once();
+        $this->assertDatabaseCount('check_ins', 0);
+    }
+
     public function test_scanner_renders_visible_feedback_and_safe_retry_controls(): void
     {
         $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN]);
