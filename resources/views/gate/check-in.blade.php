@@ -1151,6 +1151,7 @@
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M4 8v10h14M8 6l2-3h4l2 3h4v12M10 10a3 3 0 0 0 4 4"/></svg>
                     <strong id="cameraHelpTitle">Camera unavailable</strong>
                     <span id="cameraHelpMessage">Check camera access and try again.</span>
+                    <details id="cameraTechnicalDetails" hidden style="max-width:100%;font-size:11px;color:#cbd5e1;overflow-wrap:anywhere"><summary>Technical details</summary><span id="cameraTechnicalMessage"></span></details>
                     <button type="button" class="btn-orange" onclick="startScanner()"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 14-2l1 6M4 12l1 6a8 8 0 0 0 14-2"/></svg> Retry Camera</button>
                 </div>
             </div>
@@ -2594,6 +2595,9 @@
 
         if (box) box.hidden = true;
         document.getElementById('cameraRecovery').hidden = true;
+        document.getElementById('cameraTechnicalDetails').hidden = true;
+        document.getElementById('cameraTechnicalDetails').open = false;
+        document.getElementById('cameraTechnicalMessage').textContent = '';
         updateScannerButtons();
     }
 
@@ -2697,14 +2701,15 @@
         };
     }
 
-    function cameraStartupCandidates() {
-        // Do not enumerate cameras before the first permission request.
-        // Soft facing-mode constraints work even when device labels are hidden.
-        const facing = gatePreferences.camera === 'front' ? 'user' : 'environment';
-        return [
-            {camera:{facingMode:{ideal:facing}}, config:{fps:12, disableFlip:false}},
-            {camera:{facingMode:{ideal:facing}}, config:{fps:8, disableFlip:false}},
-        ];
+    function preferredCameraFacing() {
+        return gatePreferences.camera === 'front' ? 'user' : 'environment';
+    }
+
+    async function fallbackCameraId() {
+        const devices = await Html5Qrcode.getCameras();
+        if (!devices?.length) throw new DOMException('No camera found', 'NotFoundError');
+        const preferred = preferredCameraFacing() === 'user' ? /front|user|facetime/i : /back|rear|environment/i;
+        return (devices.find(device => preferred.test(device.label || '')) || devices[0]).id;
     }
 
     function canRetryCamera(error) {
@@ -2775,16 +2780,19 @@
         setScannerStatus('warning', 'Starting camera...');
 
         try {
-            const candidates = cameraStartupCandidates();
             const width = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
             const qrSize = width <= 390 ? 200 : width <= 600 ? 225 : 250;
             let started = false;
-            for (const [index, candidate] of candidates.entries()) {
+            for (let index = 0; index < 2; index++) {
                 if (document.hidden || document.getElementById('gateTabScan').hidden || cameraStopRequested) break;
-                html5QrCode = new Html5Qrcode('reader', {verbose:false});
                 try {
-                    await html5QrCode.start(candidate.camera,
-                        index === 0 ? {...candidate.config, qrbox:{width:qrSize,height:qrSize}} : candidate.config,
+                    // html5-qrcode accepts a string-valued facingMode or a device ID.
+                    // The nested ideal object is not accepted by its camera-selector API.
+                    const camera = index === 0 ? {facingMode:preferredCameraFacing()} : await fallbackCameraId();
+                    if (document.hidden || document.getElementById('gateTabScan').hidden || cameraStopRequested) break;
+                    html5QrCode = new Html5Qrcode('reader', {verbose:false});
+                    const config = index === 0 ? {fps:12, disableFlip:false, qrbox:{width:qrSize,height:qrSize}} : {fps:8, disableFlip:false};
+                    await html5QrCode.start(camera, config,
                         async (decodedText) => {
                     const now = Date.now();
 
@@ -2822,8 +2830,8 @@
                 } catch (error) {
                     console.warn('Camera attempt '+(index+1)+' failed:',error);
                     await clearScannerReader();
-                    if (index === candidates.length-1 || !canRetryCamera(error)) throw error;
-                    setScannerStatus('warning','Retrying camera with compatible settings...');
+                    if (index === 1 || !canRetryCamera(error)) throw error;
+                    setScannerStatus('warning','Retrying with a detected camera...');
                 }
             }
             if (!started) return;
@@ -2845,6 +2853,11 @@
 
             setScannerStatus('error', details.status);
             showCameraHelp(details.title, details.message);
+            const technical = document.getElementById('cameraTechnicalMessage');
+            // Display bounded browser error text only; do not include credentials or scanner URLs.
+            const raw = String(error?.message || error || '').replace(/https?:\/\/\S+/gi, '[URL]').slice(0, 300);
+            technical.textContent = [error?.name, raw].filter(Boolean).join(': ');
+            document.getElementById('cameraTechnicalDetails').hidden = !technical.textContent;
 
             await clearScannerReader();
         } finally {
