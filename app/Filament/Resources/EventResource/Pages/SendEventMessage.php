@@ -366,28 +366,29 @@ class SendEventMessage extends Page
 
     protected function failedWhatsappSmsRecipients(): \Illuminate\Support\Collection
     {
-        $failedLogs = $this->latestFailedWhatsappInvitationLogs()
-            ->keyBy('invitee_id');
+        $recipients = app(\App\Services\SmsInvitationRecipientsService::class);
+        $shared = app(\App\Services\SharedInviteePhoneService::class);
+        $sharedPhones = array_fill_keys(array_keys($shared->groups($this->record)), true);
+        $status = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+        $failedLogs = $this->latestFailedWhatsappInvitationLogs()->keyBy('invitee_id');
 
-        if ($failedLogs->isEmpty()) {
-            return collect();
-        }
-
-        return $this->eligibleInviteesQuery()
-            ->whereIn('id', $failedLogs->keys()->all())
-            ->where('card_status', \App\Models\Invitee::CARD_STATUS_ACTIVE)
-            ->where('whatsapp_status', 'failed')
-            ->whereDoesntHave('smsLogs', function (Builder $query): void {
-                $query->where('event_id', $this->record->id)
-                    ->whereIn('sms_type', ['invitation', 'invitation_card'])
-                    ->whereIn('status', ['queued', 'pending', 'sending', 'sent', 'logged', 'accepted', 'delivered']);
+        return $recipients->candidateQuery($this->record)
+            ->whereRaw('('.$status->expression().") = 'failed'")
+            ->whereRaw('NOT ('.$status->inFlightExpression().')')
+            ->where(function (Builder $query): void {
+                $query->whereNull('whatsapp_status')->orWhereNotIn('whatsapp_status', ['pending', 'queued', 'sending', 'processing']);
             })
             ->get()
+            ->filter(fn ($invitee) => ! isset($sharedPhones[$shared->normalize($invitee->phone)])
+                && $recipients->eligible($invitee, $recipients::SCOPE_FAILED_WHATSAPP))
             ->map(function ($invitee) use ($failedLogs) {
-                $invitee->setRelation('failedWhatsappLog', $failedLogs->get($invitee->id));
-
+                $log = $failedLogs->get($invitee->id);
+                if ($log && $invitee->invitation_phone_changed_at && $log->id <= (int) $invitee->invitation_message_reset_log_id) {
+                    $log = null;
+                }
+                $invitee->setRelation('failedWhatsappLog', $log);
                 return $invitee;
-            });
+            })->values();
     }
 
     public function getFailedWhatsappSmsEligibleCountProperty(): int
@@ -403,64 +404,29 @@ class SendEventMessage extends Page
     public function sendFailedWhatsappSms(): void
     {
         $this->authorizeInvitationSending();
-        $queued = 0;
-        $skipped = 0;
+        $recipients = app(\App\Services\SmsInvitationRecipientsService::class);
+        $sender = app(\App\Services\InviteeInvitationService::class);
+        $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
 
         foreach ($this->failedWhatsappSmsRecipients() as $invitee) {
-            // An atomic, short-lived claim protects against rapid double-clicks
-            // and concurrent administrative fallback actions.
-            $claim = Cache::lock(
-                'whatsapp-sms-fallback-'.$this->record->id.'-'.$invitee->id,
-                600
-            );
-
-            if (! $claim->get()) {
-                $skipped++;
-                continue;
-            }
-
-            $dispatched = false;
             try {
-                // Re-evaluate the latest WhatsApp status before dispatch.
-                $latest = MessageLog::query()
-                    ->where('event_id', $this->record->id)
-                    ->where('invitee_id', $invitee->id)
-                    ->where('channel', MessageLog::CHANNEL_WHATSAPP)
-                    ->whereIn('type', ['invitation', 'event_invitation', 'whatsapp_invitation'])
-                    ->latest('id')
-                    ->first();
-
-                if (! $latest || $latest->status !== MessageLog::STATUS_FAILED
-                    || $invitee->fresh()?->whatsapp_status !== 'failed'
-                    || $invitee->smsLogs()
-                        ->where('event_id', $this->record->id)
-                        ->whereIn('sms_type', ['invitation', 'invitation_card'])
-                        ->whereIn('status', ['queued', 'pending', 'sending', 'sent', 'logged', 'accepted', 'delivered'])
-                        ->exists()) {
-                    $skipped++;
+                $invitee->refresh();
+                if (! $recipients->eligible($invitee, $recipients::SCOPE_FAILED_WHATSAPP)) {
+                    $counts['skipped']++;
                     continue;
                 }
-
-                SendInvitationSmsJob::dispatch(
-                    eventId: $this->record->id,
-                    inviteeId: $invitee->id,
-                );
-                $dispatched = true;
-                $queued++;
-            } finally {
-                // Only retain the temporary claim after a successful dispatch.
-                // Failed or skipped attempts must remain recoverable.
-                if (! $dispatched) {
-                    $claim->release();
-                }
+                $result = $sender->send($this->record, $invitee, 'sms');
+                $status = $result['status'] ?? 'failed';
+                $counts[array_key_exists($status, $counts) ? $status : 'failed']++;
+            } catch (Throwable $error) {
+                report($error);
+                $counts['failed']++;
             }
         }
 
-        Notification::make()
-            ->title('WhatsApp fallback SMS queued')
-            ->body($queued.' invitation SMS job(s) queued. '.$skipped.' skipped. SMS delivery is not yet confirmed.')
-            ->color($queued > 0 ? 'success' : 'warning')
-            ->send();
+        Notification::make()->title('WhatsApp fallback SMS requests processed')
+            ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Delivery is not yet confirmed.")
+            ->color($counts['failed'] > 0 || $counts['queued'] === 0 ? 'warning' : 'success')->send();
     }
 
     public function sendRsvpReminderSms(): void
