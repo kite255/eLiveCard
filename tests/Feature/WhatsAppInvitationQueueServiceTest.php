@@ -167,4 +167,39 @@ class WhatsAppInvitationQueueServiceTest extends TestCase
             $source
         );
     }
+
+    public function test_event_retry_uses_current_template_for_historical_failure_once(): void
+    {
+        Queue::fake();
+        config()->set('queue.default', 'sync');
+        [$invitee, $previous] = $this->fixture();
+        $invitee->forceFill(['short_code' => 'abc123', 'card_status' => Invitee::CARD_STATUS_ACTIVE])->save();
+        $current = $previous->replicate();
+        $current->name = 'Current invitation';
+        $current->whatsapp_template_name = 'current_invitation';
+        $current->save();
+        $event = $invitee->event;
+        $this->mock(\App\Services\InviteeInvitationService::class, function ($mock) use ($current) {
+            $mock->shouldReceive('template')->andReturn($current);
+        });
+
+        DB::table('whatsapp_template_sends')->insert([
+            'event_id' => $event->id,
+            'invitee_id' => $invitee->id,
+            'message_template_id' => $previous->id,
+            'phone_generation' => (int) $invitee->invitation_phone_generation,
+            'status' => 'failed',
+            'attempts' => 1,
+            'last_attempt_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $service = app(\App\Services\WhatsAppFailedRetryService::class);
+        $this->assertSame(1, $service->retry($event)['queued']);
+        $this->assertSame(0, $service->retry($event)['queued']);
+        $this->assertSame('failed', $this->claimQuery($invitee, $previous)->first()->status);
+        $this->assertSame('pending', $this->claimQuery($invitee, $current)->first()->status);
+        Queue::assertPushed(SendInvitationWhatsAppJob::class, 1);
+    }
 }
