@@ -1454,30 +1454,12 @@ class InviteesRelationManager extends RelationManager
                         ->visible(fn (): bool => $this->canSendMessagesForOwner())
                         ->label('Retry Failed WhatsApp')
                         ->icon('heroicon-o-arrow-path')
-                        ->color('gray')
-                        ->modalHeading('Retry Failed WhatsApp Messages')
-                        ->modalDescription('Retry only failed attempts for the WhatsApp template configured in Event Settings. Accepted messages will not be resent.')
+                        ->color('warning')
+                        ->modalHeading('Retry Failed WhatsApp Invitations')
+                        ->modalDescription(fn (): string => $this->failedWhatsAppRetryQuery($this->toolbarTargetIds('filtered'))->count().' failed candidates in the current filtered results. Only confirmed failed attempts with no active or accepted invitation will be retried using the current template.')
                         ->modalSubmitActionLabel('Retry Failed')
                         ->requiresConfirmation()
-                        ->action(function (): void {
-                            $templateId = (int) (app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp')?->id ?? 0);
-                            $template = $templateId > 0 ? $this->messageTemplateById($templateId, 'whatsapp') : null;
-
-                            if (! $template || $template->type !== MessageTemplate::TYPE_INVITATION) {
-                                $this->brandedNotification()->title('WhatsApp invitation template not configured')
-                                    ->body('Configure an active WhatsApp template in Event Settings.')
-                                    ->danger()->send();
-                                return;
-                            }
-
-                            $this->sendEventMessagesFromToolbar(
-                                channel: 'whatsapp',
-                                templateType: $template->type,
-                                recipientScope: 'retry_failed',
-                                actionTitle: 'Failed WhatsApp messages retried',
-                                messageTemplateId: $template->id,
-                            );
-                        }),
+                        ->action(fn () => $this->retryFailedWhatsAppInvitations($this->toolbarTargetIds('filtered'))),
 
                 Tables\Actions\Action::make('generate_missing_cards')
                     ->label('Generate Missing Cards')
@@ -3309,6 +3291,41 @@ class InviteesRelationManager extends RelationManager
                 ->accepted()
                 ->required(),
         ];
+    }
+
+    protected function failedWhatsAppRetryQuery(?array $targetIds = null): Builder
+    {
+        $status = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+        return Invitee::query()
+            ->where('event_id', $this->getOwnerRecord()->id)
+            ->where('card_status', Invitee::CARD_STATUS_ACTIVE)
+            ->whereNotNull('phone')->where('phone', '!=', '')
+            ->whereNotNull('short_code')->where('short_code', '!=', '')
+            ->when($targetIds !== null, fn (Builder $query) => $query->whereKey($targetIds))
+            ->whereRaw('('.$status->expression().") = 'failed'")
+            ->whereRaw('NOT ('.$status->inFlightExpression().')')
+            ->whereRaw('NOT ('.$status->submittedExpression().')');
+    }
+
+    protected function retryFailedWhatsAppInvitations(?array $targetIds = null): void
+    {
+        abort_unless($this->canSendMessagesForOwner(), 403);
+        $event = $this->getOwnerRecord();
+        $service = app(\App\Services\WhatsAppFailedInvitationRetryService::class);
+        $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
+        $this->failedWhatsAppRetryQuery($targetIds)->chunkById(200, function ($invitees) use ($event, $service, &$counts): void {
+            foreach ($invitees as $invitee) {
+                if (! $this->generatedCardFileExists($invitee)) {
+                    $counts['skipped']++;
+                    continue;
+                }
+                $result = $service->queue($event, $invitee);
+                $counts[array_key_exists($result, $counts) ? $result : 'failed']++;
+            }
+        });
+        $this->brandedNotification()->title('WhatsApp retry requests processed')
+            ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Delivery is not confirmed.")
+            ->color($counts['failed'] > 0 || $counts['queued'] === 0 ? 'warning' : 'success')->persistent()->send();
     }
 
     protected function sendEventMessagesFromToolbar(
