@@ -93,36 +93,47 @@ class InviteeInvitationService
         $invitee->loadMissing(['event', 'cardType']);
 
         if ($channel === MessageTemplate::CHANNEL_SMS) {
-            if (! app(SmsService::class)->isTanzanianMobileNumber($invitee->phone)) {
-                return $this->result('skipped', 'SMS is Tanzania-only. Use WhatsApp for this international contact.');
+            try {
+                return Cache::lock('direct-invitation-sms-'.$event->id.'-'.$invitee->id, 90)
+                    ->block(1, function () use ($event, $invitee, $template): array {
+                        $invitee->refresh()->loadMissing(['event', 'cardType']);
+                        if ((int) $invitee->event_id !== (int) $event->id
+                            || $invitee->card_status !== Invitee::CARD_STATUS_ACTIVE
+                            || blank($invitee->phone) || blank($invitee->short_code)) {
+                            return $this->result('skipped', 'Invitation is no longer eligible.');
+                        }
+                        if (! app(SmsService::class)->isTanzanianMobileNumber($invitee->phone)) {
+                            return $this->result('skipped', 'SMS is Tanzania-only. Use WhatsApp for this international contact.');
+                        }
+            
+                        if ($this->smsInvitationInFlight($invitee)
+                            || ($invitee->last_message_channel === 'sms'
+                                && in_array($invitee->last_message_status, ['queued', 'pending', 'sending', 'processing'], true)
+                                && $invitee->sms_status === Invitee::SMS_STATUS_PENDING)) {
+                            return $this->result('skipped', 'An invitation SMS is already queued or processing.');
+                        }
+            
+                        $exclusion = app(SmsInvitationRecipientsService::class)->exclusionReason($invitee);
+                        if ($exclusion !== null) {
+                            return $this->result('skipped', $exclusion);
+                        }
+            
+                        $message = EliveMessagePlaceholders::render((string) $template->content, $invitee);
+            
+                        if (trim($message) === '' || preg_match('/#[A-Z_]+#/', $message)) {
+                            return $this->result('failed', 'SMS template contains an empty message or unresolved placeholder.');
+                        }
+            
+                        $this->queueSmsWithState($event, $invitee, $message, false);
+            
+                        return $this->result('queued', 'Invitation SMS queued for delivery. This does not mean it was delivered.');
+                    });
+            } catch (\Illuminate\Contracts\Cache\LockTimeoutException $exception) {
+                return $this->result('skipped', 'This invitation is already being processed.');
+            } catch (Throwable $error) {
+                report($error);
+                return $this->result('failed', 'Could not queue SMS invitation.');
             }
-
-            $exclusion = app(SmsInvitationRecipientsService::class)->exclusionReason($invitee);
-            if ($exclusion !== null) {
-                return $this->result('skipped', $exclusion);
-            }
-
-            $message = EliveMessagePlaceholders::render((string) $template->content, $invitee);
-
-            if (trim($message) === '' || preg_match('/#[A-Z_]+#/', $message)) {
-                return $this->result('failed', 'SMS template contains an empty message or unresolved placeholder.');
-            }
-
-            SendInvitationSmsJob::dispatch(
-                eventId: (int) $event->id,
-                inviteeId: (int) $invitee->id,
-                customMessage: $message,
-                phoneGeneration: (int) $invitee->invitation_phone_generation,
-            );
-
-            $invitee->forceFill([
-                'last_message_channel' => 'sms',
-                'last_message_status' => 'queued',
-                'message_status' => 'queued',
-                'sms_status' => Invitee::SMS_STATUS_PENDING,
-            ])->save();
-
-            return $this->result('queued', 'Invitation SMS queued for delivery. This does not mean it was delivered.');
         }
 
         if ($channel !== MessageTemplate::CHANNEL_WHATSAPP || ! Schema::hasTable('whatsapp_template_sends')) {
@@ -238,7 +249,10 @@ class InviteeInvitationService
                                 return $this->result('skipped', $exclusion);
                             }
                         } else {
-                            if ($this->smsInvitationInFlight($invitee)) {
+                            if ($this->smsInvitationInFlight($invitee)
+                                || ($invitee->last_message_channel === 'sms'
+                                    && in_array($invitee->last_message_status, ['queued', 'pending', 'sending', 'processing'], true)
+                                    && $invitee->sms_status === Invitee::SMS_STATUS_PENDING)) {
                                 return $this->result('skipped', 'An invitation SMS is already queued or processing.');
                             }
 
@@ -412,7 +426,7 @@ class InviteeInvitationService
             ->block(3, function () use ($event, $invitee, $template, $reason): array {
                 $invitee->refresh()->loadMissing(['event', 'cardType']);
 
-                if ($invitee->card_status !== Invitee::CARD_STATUS_ACTIVE) {
+                if ((int) $invitee->event_id !== (int) $event->id || $invitee->card_status !== Invitee::CARD_STATUS_ACTIVE || blank($invitee->phone) || blank($invitee->short_code)) {
                     return $this->result('skipped', 'Invitation card is no longer active.');
                 }
 
@@ -453,20 +467,7 @@ class InviteeInvitationService
                 );
 
                 try {
-                    SendInvitationSmsJob::dispatch(
-                        eventId: (int) $event->id,
-                        inviteeId: (int) $invitee->id,
-                        customMessage: $message,
-                        forceResend: true,
-                        phoneGeneration: (int) $invitee->invitation_phone_generation,
-                    );
-
-                    $invitee->forceFill([
-                        'last_message_channel' => 'sms',
-                        'last_message_status' => 'queued',
-                        'message_status' => 'queued',
-                        'sms_status' => Invitee::SMS_STATUS_PENDING,
-                    ])->save();
+                    $this->queueSmsWithState($event, $invitee, $message, true);
                 } catch (Throwable $error) {
                     report($error);
 
@@ -475,6 +476,33 @@ class InviteeInvitationService
 
                 return $this->result('queued', 'Force resend queued. This may incur another SMS charge and does not confirm delivery.');
             });
+    }
+
+    private function queueSmsWithState(Event $event, Invitee $invitee, string $message, bool $forceResend): void
+    {
+        // Publish the pending state before dispatch; a fast worker must never
+        // have its completed status overwritten by the HTTP request.
+        DB::transaction(function () use ($event, $invitee, $message, $forceResend): void {
+            $invitee->forceFill([
+                'last_message_channel' => 'sms',
+                'last_message_status' => 'queued',
+                'message_status' => 'queued',
+                'sms_status' => Invitee::SMS_STATUS_PENDING,
+            ])->save();
+
+            $job = new SendInvitationSmsJob(
+                eventId: (int) $event->id,
+                inviteeId: (int) $invitee->id,
+                customMessage: $message,
+                forceResend: $forceResend,
+                phoneGeneration: (int) $invitee->invitation_phone_generation,
+            );
+            if (config('queue.default') === 'database') {
+                dispatch($job->onConnection('database')->beforeCommit());
+            } else {
+                dispatch($job->afterCommit());
+            }
+        });
     }
 
     private function smsInvitationInFlight(Invitee $invitee): bool
