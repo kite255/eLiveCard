@@ -1086,6 +1086,12 @@
         .gate-switch input:checked + .gate-switch-track { background:#213B73; }
         .gate-switch input:checked + .gate-switch-track::after { transform:translateX(18px); }
         .gate-switch input:focus-visible + .gate-switch-track { outline:2px solid #FD9618; outline-offset:3px; }
+        .gate-scan-layout { align-items:start; }
+        .gate-camera-note { font-size:12px; color:var(--muted); margin:10px 0 0; }
+        .gate-camera-panel .actions:has(> button[hidden]):not(:has(> button:not([hidden]))) { display:none; }
+        .gate-camera-panel .actions:has(> button:not([hidden])) { margin-top:12px; }
+        .camera-recovery { overflow:auto; }
+        .camera-recovery span { max-width:280px; }
     </style>
 </head>
 <body>
@@ -1141,10 +1147,10 @@
             <label class="camera-choice" id="gateCameraChoiceRow" hidden>Camera <select id="gateCameraChoice" aria-label="Scanner camera"><option value="auto">Automatic (rear preferred)</option><option value="rear">Rear camera</option><option value="front">Front camera</option></select></label>
             <div class="camera-preview">
                 <div id="reader"></div>
-                <div id="cameraRecovery" class="camera-recovery" hidden>
+                <div id="cameraRecovery" class="camera-recovery" role="status" aria-live="polite" hidden>
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M4 8v10h14M8 6l2-3h4l2 3h4v12M10 10a3 3 0 0 0 4 4"/></svg>
-                    <strong>Camera unavailable</strong>
-                    <span>Check camera access and try again.</span>
+                    <strong id="cameraHelpTitle">Camera unavailable</strong>
+                    <span id="cameraHelpMessage">Check camera access and try again.</span>
                     <button type="button" class="btn-orange" onclick="startScanner()"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 14-2l1 6M4 12l1 6a8 8 0 0 0 14-2"/></svg> Retry Camera</button>
                 </div>
             </div>
@@ -1155,14 +1161,7 @@
             </div>
 
 
-            <div id="cameraHelp" class="camera-help" role="alert" aria-live="assertive">
-                <strong id="cameraHelpTitle">Camera unavailable</strong>
-                <div id="cameraHelpMessage">
-                    Allow camera access in the browser, close other camera applications, and try again.
-                </div>
-
-                <p>Manual search remains available.</p>
-            </div>
+            <p id="cameraHelp" class="gate-camera-note" hidden>Manual search remains available.</p>
 
             <div class="actions">
                 <button
@@ -1177,6 +1176,7 @@
                 <button
                     type="button"
                     id="stopScannerButton"
+                    hidden
                     class="btn-light"
                     onclick="stopScanner()"
                     disabled
@@ -1686,14 +1686,18 @@
     function updateScannerButtons() {
         const startButton = document.getElementById('startScannerButton');
         const stopButton = document.getElementById('stopScannerButton');
+        const failed = !document.getElementById('cameraRecovery').hidden;
+        document.getElementById('scannerStatus').hidden = failed;
         document.getElementById('gateCameraChoice').disabled = scannerStarting || scannerStopping;
 
         if (startButton) {
+            startButton.hidden = failed || scannerRunning || scannerStopping;
             startButton.disabled = scannerRunning || scannerStarting || scannerStopping;
             startButton.innerText = scannerStarting ? 'Starting...' : 'Start Scanner';
         }
 
         if (stopButton) {
+            stopButton.hidden = failed || (!scannerRunning && !scannerStopping);
             stopButton.disabled = !scannerRunning || scannerStopping;
             stopButton.innerText = scannerStopping ? 'Stopping...' : 'Stop Scanner';
         }
@@ -2588,8 +2592,9 @@
     function hideCameraHelp() {
         const box = document.getElementById('cameraHelp');
 
-        box?.classList.remove('active');
+        if (box) box.hidden = true;
         document.getElementById('cameraRecovery').hidden = true;
+        updateScannerButtons();
     }
 
     function showCameraHelp(title, message) {
@@ -2605,8 +2610,9 @@
             messageEl.innerText = message || 'Could not start the camera.';
         }
 
-        box?.classList.add('active');
+        if (box) box.hidden = false;
         document.getElementById('cameraRecovery').hidden = false;
+        updateScannerButtons();
     }
 
     function getCameraErrorDetails(error) {
@@ -2615,20 +2621,20 @@
 
         if (
             name === 'NotAllowedError' ||
-            name === 'PermissionDeniedError' ||
+            name === 'PermissionDeniedError' || rawMessage.includes('notallowederror') ||
             rawMessage.includes('permission') ||
             rawMessage.includes('denied')
         ) {
             return {
                 title: 'Camera Permission Required',
                 status: 'Camera permission was denied.',
-                message: 'Allow camera access for this page in the browser settings, then press Start Scanner.',
+                message: 'Allow camera access for this page in the browser settings, then press Retry Camera.',
             };
         }
 
         if (
             name === 'NotFoundError' ||
-            name === 'DevicesNotFoundError' ||
+            name === 'DevicesNotFoundError' || rawMessage.includes('notfounderror') ||
             rawMessage.includes('not found') ||
             rawMessage.includes('no camera')
         ) {
@@ -2648,7 +2654,7 @@
             rawMessage.includes('trackstart')
         ) {
             return {
-                title: 'Camera Is Busy',
+                title: 'Camera could not be opened',
                 status: 'The camera could not be opened.',
                 message: 'Close other apps or tabs using the camera, then retry.',
             };
@@ -2666,7 +2672,7 @@
         }
 
         if (
-            name === 'SecurityError' ||
+            name === 'SecurityError' || rawMessage.includes('securityerror') ||
             !window.isSecureContext
         ) {
             return {
@@ -2676,18 +2682,18 @@
             };
         }
 
-        if (name === 'AbortError') {
+        if (name === 'AbortError' || rawMessage.includes('aborterror')) {
             return {
                 title: 'Camera Startup Interrupted',
                 status: 'Camera startup was interrupted.',
-                message: 'Reload the page or press Start Scanner again.',
+                message: 'Press Retry Camera to try again.',
             };
         }
 
         return {
-            title: 'Camera Error',
+            title: 'Camera unavailable',
             status: 'Camera could not be started.',
-            message: 'Check browser camera permission, close other camera applications, or use manual search.',
+            message: 'Check camera permission, close other camera apps, then retry.',
         };
     }
 
@@ -2737,7 +2743,6 @@
 
             setScannerStatus('error', 'Scanner library failed to load.');
             showCameraHelp('Scanner Unavailable', message);
-            showResult('error', 'Scanner Unavailable', message);
 
             return;
         }
@@ -2747,7 +2752,6 @@
 
             setScannerStatus('error', 'Camera access is not supported.');
             showCameraHelp('Camera Not Supported', message);
-            showResult('error', 'Camera Not Supported', message);
 
             return;
         }
@@ -2760,7 +2764,6 @@
 
                 setScannerStatus('error', message);
                 showCameraHelp('Secure Connection Required', message);
-                showResult('error', 'Secure Connection Required', message);
 
                 return;
             }
@@ -2842,7 +2845,6 @@
 
             setScannerStatus('error', details.status);
             showCameraHelp(details.title, details.message);
-            showResult('error', details.title, details.message);
 
             await clearScannerReader();
         } finally {
