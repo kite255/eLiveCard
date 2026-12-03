@@ -30,7 +30,8 @@ class RegisterWhatsAppTemplates extends Command
                 'whatsapp_buttons' => [
                     'Nitahudhuria' => 'rsvp_attending',
                     'Sitahudhuria' => 'rsvp_not_attending',
-                    'RAMANI' => '#LOCATION_LINK#',
+                    'RAMANI' => config('whatsapp_templates.invitation.buttons.2') === 'QUICK_REPLY'
+                        ? 'location' : '#LOCATION_LINK#',
                 ],
             ],
             'contribution' => [
