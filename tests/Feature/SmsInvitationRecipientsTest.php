@@ -81,10 +81,11 @@ class SmsInvitationRecipientsTest extends TestCase
         $this->assertFalse($recipients->eligible($invitee, 'whatsapp_unconfirmed'));
 
         $invitee->forceFill(['whatsapp_status' => 'read'])->save();
-        $this->assertFalse($recipients->eligible($invitee->fresh(), 'failed_whatsapp'));
+        // A legacy status without a receipt must not override confirmed invitation evidence.
+        $this->assertTrue($recipients->eligible($invitee->fresh(), 'failed_whatsapp'));
     }
 
-    public function test_whatsapp_unconfirmed_requires_waiting_period_and_excludes_failed(): void
+    public function test_whatsapp_sent_has_no_waiting_period_and_includes_delivered_and_read(): void
     {
         $invitee = $this->invitee();
         $this->whatsappTracking($invitee, 'submitted', now()->subDays(2)->toDateTimeString());
@@ -93,7 +94,15 @@ class SmsInvitationRecipientsTest extends TestCase
         $this->assertTrue($recipients->eligible($invitee, 'whatsapp_unconfirmed'));
         DB::table('whatsapp_template_sends')->where('invitee_id', $invitee->id)
             ->update(['updated_at' => now()]);
-        $this->assertFalse($recipients->eligible($invitee, 'whatsapp_unconfirmed'));
+        $this->assertTrue($recipients->eligible($invitee, 'whatsapp_unconfirmed'));
+        foreach (['sent', 'delivered', 'read'] as $status) {
+            DB::table('whatsapp_template_sends')->where('invitee_id', $invitee->id)->update(['status' => $status]);
+            $this->assertTrue($recipients->eligible($invitee->fresh(), 'whatsapp_unconfirmed'));
+        }
+        foreach (['pending', 'sending', 'failed', 'unverified'] as $status) {
+            DB::table('whatsapp_template_sends')->where('invitee_id', $invitee->id)->update(['status' => $status]);
+            $this->assertFalse($recipients->eligible($invitee->fresh(), 'whatsapp_unconfirmed'));
+        }
     }
 
     public function test_sent_sms_without_logs_is_not_requeued_as_fallback(): void
