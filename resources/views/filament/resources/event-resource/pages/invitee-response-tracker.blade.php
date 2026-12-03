@@ -810,6 +810,7 @@
                             <td>
                                 @if ($canSendMessages)
                                     <div class="rsvp-actions">
+                                        @if ($this->canResendInvitee($invitee, 'sms'))
                                         <button
                                             type="button"
                                             class="rsvp-action"
@@ -822,7 +823,9 @@
                                         >
                                             <x-filament::icon icon="heroicon-o-chat-bubble-left" />
                                         </button>
+                                        @endif
 
+                                        @if ($this->canResendInvitee($invitee, 'whatsapp'))
                                         <button
                                             type="button"
                                             class="rsvp-action"
@@ -835,6 +838,7 @@
                                         >
                                             <x-filament::icon icon="heroicon-o-device-phone-mobile" />
                                         </button>
+                                        @endif
                                     </div>
                                 @else
                                     <span class="text-xs text-gray-400">Restricted</span>
