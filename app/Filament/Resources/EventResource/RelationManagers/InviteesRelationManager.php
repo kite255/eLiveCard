@@ -413,7 +413,7 @@ class InviteesRelationManager extends RelationManager
                     ->selectRaw('CASE WHEN '.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->inFlightExpression().' THEN 1 ELSE 0 END AS whatsapp_in_flight')
                     ->selectRaw('CASE WHEN '.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->submittedExpression().' THEN 1 ELSE 0 END AS whatsapp_ever_submitted')
                     ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->timestampExpression().') AS report_whatsapp_status_at')
-                    ->with(['cardType', 'latestGeneratedCard'])
+                    ->with(['cardType', 'latestGeneratedCard', 'latestPersonalMessage'])
             )
             ->columns([
                 Tables\Columns\TextColumn::make('name')
@@ -743,15 +743,17 @@ class InviteesRelationManager extends RelationManager
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
 
-                Tables\Columns\TextColumn::make('last_reply_message')
-                    ->label('Reply')
+                Tables\Columns\TextColumn::make('latestPersonalMessage.message')
+                    ->label('Message')
                     ->limit(55)
                     ->wrap()
                     ->placeholder('-')
-                    ->tooltip(fn (?string $state): ?string => $state),
+                    ->description(fn (Invitee $record): ?string => $record->latestPersonalMessage?->created_at?->format('d M Y H:i'))
+                    ->tooltip(fn (?string $state): ?string => $state)
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('last_reply_at')
-                    ->label('Reply At')
+                    ->label('Last Interaction At')
                     ->dateTime('d M Y H:i')
                     ->placeholder('-')
                     ->sortable()
@@ -965,12 +967,12 @@ class InviteesRelationManager extends RelationManager
                     ),
 
                 Tables\Filters\TernaryFilter::make('invitee_reply')
-                    ->label('Reply')
-                    ->trueLabel('Has Reply')
-                    ->falseLabel('No Reply')
+                    ->label('Personal Message')
+                    ->trueLabel('Has Message')
+                    ->falseLabel('No Message')
                     ->queries(
-                        true: fn (Builder $query): Builder => $query->whereNotNull('last_reply_message')->where('last_reply_message', '!=', ''),
-                        false: fn (Builder $query): Builder => $query->where(fn (Builder $q) => $q->whereNull('last_reply_message')->orWhere('last_reply_message', '')),
+                        true: fn (Builder $query): Builder => $query->whereHas('latestPersonalMessage'),
+                        false: fn (Builder $query): Builder => $query->whereDoesntHave('latestPersonalMessage'),
                     ),
             ])
             ->filtersLayout(Tables\Enums\FiltersLayout::AboveContentCollapsible)
@@ -1836,7 +1838,7 @@ class InviteesRelationManager extends RelationManager
                                 && $user
                                 && ((method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin())
                                     || (method_exists($user, 'isEventAdmin') && $user->isEventAdmin()))
-                                && filled($record->last_reply_message);
+                                && $record->latestPersonalMessage !== null;
                         })
                         ->modalHeading(fn (Invitee $record): string => 'Reply to '.$record->name)
                         ->modalDescription('Send a personal WhatsApp reply from the admin panel. Free-form replies require an inbound message within the last 24 hours. This does not resend an invitation.')
@@ -1844,10 +1846,10 @@ class InviteesRelationManager extends RelationManager
                         ->form([
                             Forms\Components\Placeholder::make('incoming_whatsapp_reply')
                                 ->label('Invitee message')
-                                ->content(fn (Invitee $record): string => (string) ($record->last_reply_message ?: 'No message')),
+                                ->content(fn (Invitee $record): string => (string) ($record->latestPersonalMessage?->message ?: 'No message')),
                             Forms\Components\Placeholder::make('incoming_whatsapp_time')
                                 ->label('Received')
-                                ->content(fn (Invitee $record): string => $record->last_reply_at?->format('d M Y H:i') ?? 'Unknown'),
+                                ->content(fn (Invitee $record): string => $record->latestPersonalMessage?->created_at?->format('d M Y H:i') ?? 'Unknown'),
                             Forms\Components\Textarea::make('reply')
                                 ->label('Your reply')
                                 ->required()
