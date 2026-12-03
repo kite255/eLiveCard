@@ -14,6 +14,23 @@ class WhatsAppRegistryIntegrationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_quick_reply_contract_and_location_payload_parser(): void
+    {
+        config()->set('whatsapp_templates.invitation.buttons', ['QUICK_REPLY', 'QUICK_REPLY', 'QUICK_REPLY']);
+        config()->set('whatsapp_templates.invitation.url', null);
+        $definition = config('whatsapp_templates.invitation');
+        $template = ['status' => 'APPROVED', 'components' => [
+            ['type' => 'HEADER', 'format' => 'IMAGE'],
+            ['type' => 'BODY', 'text' => '{{1}} {{2}} {{3}} {{4}} {{5}}'],
+            ['type' => 'BUTTONS', 'buttons' => array_map(fn ($type) => ['type' => $type], $definition['buttons'])],
+        ]];
+        $this->assertSame('Compatible', app(\App\Console\Commands\VerifyWhatsAppTemplates::class)->checkComponents($template, $definition));
+        $controller = app(\App\Http\Controllers\WhatsAppWebhookController::class);
+        $parser = new \ReflectionMethod($controller, 'parseReplyPayload');
+        $this->assertSame(['action' => 'location', 'short_code' => 'ABC123'], $parser->invoke($controller, 'location:ABC123'));
+        $this->assertSame(['action' => 'rsvp_attending', 'short_code' => 'ABC123'], $parser->invoke($controller, 'rsvp_attending:ABC123'));
+    }
+
     public function test_registration_is_idempotent_and_preserves_existing_templates(): void
     {
         $this->app->instance('env', 'staging');

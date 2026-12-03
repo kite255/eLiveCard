@@ -175,11 +175,23 @@ class WhatsAppApiCloudService
                 ],
             ],
 
-            $this->urlButtonComponent(
-                index: 2,
-                value: (string) $invitee->short_code,
-            ),
         ];
+
+        $definition = config('whatsapp_templates.invitation');
+        $quickReplyLocation = ($definition['buttons'][2] ?? null) === 'QUICK_REPLY'
+            && $messageTemplate->whatsapp_template_name === ($definition['name'] ?? null)
+            && $languageCode === ($definition['language'] ?? null);
+
+        if ($quickReplyLocation) {
+            foreach (['rsvp_attending', 'rsvp_not_attending', 'location'] as $index => $action) {
+                $components[] = $this->quickReplyButtonComponent(
+                    index: $index,
+                    payload: $action.':'.$invitee->short_code,
+                );
+            }
+        } else {
+            $components[] = $this->urlButtonComponent(index: 2, value: (string) $invitee->short_code);
+        }
 
         return $this->sendTemplate(
             phone: (string) $invitee->phone,
