@@ -977,7 +977,7 @@ class Invitee extends Model
      */
     public function latestPersonalMessage(): \Illuminate\Database\Eloquent\Relations\HasOne
     {
-        return $this->hasOne(MessageLog::class)->ofMany('id', 'max', function ($query): void {
+        return $this->hasOne(MessageLog::class)->ofMany(['id' => 'max'], function ($query): void {
             $query->where('channel', 'whatsapp')
                 ->where('type', 'message_reply')
                 ->where('status', 'replied')
