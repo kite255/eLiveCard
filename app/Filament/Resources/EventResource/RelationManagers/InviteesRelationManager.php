@@ -744,7 +744,7 @@ class InviteesRelationManager extends RelationManager
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('latestPersonalMessage.message')
-                    ->label('Message')
+                    ->label('Message/ Reply')
                     ->limit(55)
                     ->wrap()
                     ->placeholder('-')
