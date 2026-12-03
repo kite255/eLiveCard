@@ -1047,6 +1047,7 @@
                     Allow camera access in the browser, close other camera applications, and try again.
                 </div>
 
+                <details id="cameraTechnicalDetails" hidden><summary>Technical details</summary><span id="cameraTechnicalMessage"></span></details>
                 <ul class="camera-help-list">
                     <li>Use HTTPS on the live website.</li>
                     <li>Allow camera permission for this page.</li>
@@ -2057,6 +2058,9 @@
         const box = document.getElementById('cameraHelp');
 
         box?.classList.remove('active');
+        document.getElementById('cameraTechnicalDetails').hidden = true;
+        document.getElementById('cameraTechnicalDetails').open = false;
+        document.getElementById('cameraTechnicalMessage').textContent = '';
     }
 
     function showCameraHelp(title, message) {
@@ -2081,7 +2085,7 @@
 
         if (
             name === 'NotAllowedError' ||
-            name === 'PermissionDeniedError' ||
+            name === 'PermissionDeniedError' || rawMessage.includes('notallowederror') ||
             rawMessage.includes('permission') ||
             rawMessage.includes('denied')
         ) {
@@ -2094,7 +2098,7 @@
 
         if (
             name === 'NotFoundError' ||
-            name === 'DevicesNotFoundError' ||
+            name === 'DevicesNotFoundError' || rawMessage.includes('notfounderror') ||
             rawMessage.includes('not found') ||
             rawMessage.includes('no camera')
         ) {
@@ -2156,39 +2160,14 @@
         };
     }
 
-    async function getPreferredCameraConfig() {
-        if (!navigator.mediaDevices?.getUserMedia) {
-            throw new DOMException(
-                'This browser does not support camera access.',
-                'NotSupportedError'
-            );
-        }
+    async function fallbackCameraId() {
+        const devices = await Html5Qrcode.getCameras();
+        if (!devices?.length) throw new DOMException('No camera found', 'NotFoundError');
+        return (devices.find(device => /back|rear|environment/i.test(device.label || '')) || devices[0]).id;
+    }
 
-        try {
-            const devices = await Html5Qrcode.getCameras();
-
-            if (Array.isArray(devices) && devices.length > 0) {
-                const rearCamera = devices.find((device) => {
-                    const label = String(device.label || '').toLowerCase();
-
-                    return (
-                        label.includes('back') ||
-                        label.includes('rear') ||
-                        label.includes('environment')
-                    );
-                });
-
-                return rearCamera?.id || devices[0].id;
-            }
-        } catch (error) {
-            console.warn('Camera enumeration warning:', error);
-        }
-
-        return {
-            facingMode: {
-                ideal: 'environment',
-            },
-        };
+    function canRetryCamera(error) {
+        return !['Camera Permission Required','Secure Connection Required','No Camera Found'].includes(getCameraErrorDetails(error).title);
     }
 
     async function clearScannerReader() {
@@ -2255,12 +2234,6 @@
         setScannerStatus('warning', 'Starting camera...');
 
         try {
-            if (!html5QrCode) {
-                html5QrCode = new Html5Qrcode('reader', {
-                    verbose: false,
-                });
-            }
-
             const viewportWidth = Math.max(
                 document.documentElement.clientWidth || 0,
                 window.innerWidth || 0
@@ -2272,20 +2245,16 @@
                     ? 225
                     : 250;
 
-            const cameraConfig = await getPreferredCameraConfig();
-
-            await html5QrCode.start(
-                cameraConfig,
-                {
-                    fps: 12,
-                    qrbox: {
-                        width: qrSize,
-                        height: qrSize,
-                    },
-                    aspectRatio: 1,
-                    disableFlip: false,
-                    rememberLastUsedCamera: true,
-                },
+            let started = false;
+            for (let index = 0; index < 2; index++) {
+                if (document.hidden || document.getElementById('gateTabScan').hidden) break;
+                try {
+                    const camera = index === 0 ? {facingMode:'environment'} : await fallbackCameraId();
+                    if (document.hidden || document.getElementById('gateTabScan').hidden) break;
+                    html5QrCode = new Html5Qrcode('reader', {verbose:false});
+                    await html5QrCode.start(camera, index === 0 ? {
+                        fps:12, qrbox:{width:qrSize,height:qrSize}, disableFlip:false
+                    } : {fps:8,disableFlip:false},
                 async (decodedText) => {
                     const now = Date.now();
 
@@ -2313,7 +2282,21 @@
                 () => {
                     // Frame-level decode failures are normal while scanning.
                 }
-            );
+                    );
+                    started = true;
+                    break;
+                } catch (error) {
+                    console.warn('Camera attempt '+(index+1)+' failed:',error);
+                    await clearScannerReader();
+                    if (index === 1 || !canRetryCamera(error)) throw error;
+                    setScannerStatus('warning','Retrying with a detected camera...');
+                }
+            }
+            if (!started) return;
+            if (document.hidden || document.getElementById('gateTabScan').hidden) {
+                try { await html5QrCode.stop(); } finally { await clearScannerReader(); }
+                return;
+            }
 
             scannerRunning = true;
             scanLocked = false;
@@ -2329,6 +2312,10 @@
             setScannerStatus('error', details.status);
             showCameraHelp(details.title, details.message);
             showResult('error', details.title, details.message);
+            const technical = document.getElementById('cameraTechnicalMessage');
+            const raw = String(error?.message || error || '').replace(/https?:\/\/\S+/gi, '[URL]').slice(0,300);
+            technical.textContent = [error?.name,raw].filter(Boolean).join(': ');
+            document.getElementById('cameraTechnicalDetails').hidden = !technical.textContent;
 
             await clearScannerReader();
         } finally {
