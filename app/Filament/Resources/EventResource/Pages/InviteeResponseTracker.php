@@ -462,11 +462,44 @@ class InviteeResponseTracker extends Page
         return $user && $user->canSendMessages() && $user->canAccessEvent($this->record);
     }
 
+    public function canResendInvitee(Invitee $invitee, string $channel): bool
+    {
+        if (! $this->canResendInvitations() || (int) $invitee->event_id !== (int) $this->record->id
+            || $invitee->card_status !== Invitee::CARD_STATUS_ACTIVE
+            || blank($invitee->phone) || blank($invitee->short_code)) {
+            return false;
+        }
+
+        if ($channel === 'sms') {
+            return app(\App\Services\SmsService::class)->isTanzanianMobileNumber($invitee->phone)
+                && in_array(app(\App\Services\InvitationSmsDeliveryStatusService::class)->forInvitee($invitee)['label'], ['Submitted', 'Delivered'], true);
+        }
+
+        if ($channel !== 'whatsapp') {
+            return false;
+        }
+
+        $status = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+
+        return filled(\App\Support\WhatsAppPhone::normalize((string) $invitee->phone))
+            && Invitee::query()->whereKey($invitee->id)
+                ->whereRaw('('.$status->expression().") IN ('submitted','sent','delivered','read')")
+                ->whereRaw($status->submittedExpression())
+                ->whereRaw('NOT ('.$status->inFlightExpression().')')
+                ->exists();
+    }
+
     protected function resendInvitation(int $inviteeId, string $channel): void
     {
         abort_unless($this->canResendInvitations(), 403);
 
         $invitee = $this->findInviteeForCurrentEvent($inviteeId);
+        if (! $this->canResendInvitee($invitee, $channel)) {
+            Notification::make()->title('Invitation not eligible for resend')
+                ->body('Check the current invitation delivery status before resending.')->warning()->send();
+            return;
+        }
+
         $result = app(InviteeInvitationService::class)->sendImmediately(
             $this->record,
             $invitee,
