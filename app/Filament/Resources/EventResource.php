@@ -414,6 +414,22 @@ class EventResource extends Resource
                             ->inline(false)
                             ->live(),
 
+                        Forms\Components\Select::make('cover_image_position')
+                            ->label('Cover photo position')
+                            ->options(Event::coverImagePositions())
+                            ->default('center')
+                            ->required()
+                            ->live()
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient'))
+                            ->helperText('Choose which vertical part of the cropped cover photo stays in view.'),
+
+                        Forms\Components\Toggle::make('show_hero_message')
+                            ->label('Show banner message')
+                            ->default(true)
+                            ->inline(false)
+                            ->live()
+                            ->helperText('Show the automatic welcome or appreciation sentence. Your detailed Welcome Message remains separate.'),
+
                         Forms\Components\Toggle::make('show_cover_gradient')
                             ->label('Enable gradient overlay')
                             ->default(true)
@@ -456,6 +472,8 @@ class EventResource extends Resource
                             ->columnSpanFull()
                             ->content(function (Forms\Get $get, ?Event $record) {
                                 $appearance = InvitationCoverPreview::appearance([
+                                    'show_hero_message' => $get('show_hero_message'),
+                                    'cover_image_position' => $get('cover_image_position'),
                                     'show_cover_image' => $get('show_cover_image'),
                                     'show_cover_gradient' => $get('show_cover_gradient'),
                                     'cover_gradient_color' => $get('cover_gradient_color'),
