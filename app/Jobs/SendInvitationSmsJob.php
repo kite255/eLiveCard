@@ -49,8 +49,10 @@ class SendInvitationSmsJob implements ShouldQueue
     {
         return [
             (new WithoutOverlapping(
-                'send-invitation-sms-'.$this->eventId.'-'.$this->inviteeId
+                'direct-invitation-sms-'.$this->eventId.'-'.$this->inviteeId
             ))
+                ->withPrefix('')
+                ->shared()
                 ->releaseAfter(10)
                 ->expireAfter(180),
         ];
