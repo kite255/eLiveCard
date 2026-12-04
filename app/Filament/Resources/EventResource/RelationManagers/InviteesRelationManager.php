@@ -1231,13 +1231,12 @@ class InviteesRelationManager extends RelationManager
                     ->modalDescription('Send SMS invitations to eligible invitees in the current filtered results. Shared phone numbers are skipped.')
                     ->modalSubmitActionLabel('Send SMS')
                     ->form([
-                        Forms\Components\Select::make('recipient_scope')
+                        Forms\Components\Radio::make('recipient_scope')
                             ->label('Send To')
                             ->options([
                                 \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT => 'Not Yet Sent SMS',
                                 \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP => 'Failed WhatsApp',
-                                \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_SMS => 'Failed SMS',
-                                \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE => 'All Active Invitees — Unsent SMS Only',
+                                \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_SENT => 'WhatsApp Sent',
                             ])
                             ->default(\App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT)
                             ->required()
@@ -1255,8 +1254,7 @@ class InviteesRelationManager extends RelationManager
                         abort_unless(in_array($scope, [
                             \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT,
                             \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP,
-                            \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_SMS,
-                            \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE,
+                            \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_SENT,
                         ], true), 422);
 
                         $this->sendSmsInvitationsFromToolbar($scope, 'skip', $this->toolbarTargetIds('filtered'));
@@ -1481,7 +1479,7 @@ class InviteesRelationManager extends RelationManager
                         }),
 
                 Tables\Actions\Action::make('generate_missing_cards')
-                    ->label('Generate Cards')
+                    ->label('Generate Missing Cards')
                     ->visible(fn (): bool => $this->canGenerateCardsForOwner())
                     ->icon('heroicon-o-sparkles')
                     ->color('warning')
@@ -3216,8 +3214,7 @@ class InviteesRelationManager extends RelationManager
         if (! in_array($scope, [
             \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT,
             \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP,
-            \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_SMS,
-            \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE,
+            \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_SENT,
         ], true)) {
             return 0;
         }
