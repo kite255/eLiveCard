@@ -5,7 +5,6 @@ namespace App\Filament\Resources\EventResource\Pages;
 use App\Filament\Resources\EventResource;
 use App\Models\Event;
 use App\Models\Invitee;
-use App\Services\InviteeConversationService;
 use App\Services\InviteeInvitationService;
 use Filament\Actions;
 use Filament\Notifications\Notification;
@@ -380,68 +379,40 @@ class InviteeResponseTracker extends Page
 
     public function replyWhatsApp(int $inviteeId): void
     {
+        $user = auth()->user();
+        abort_unless($this->canResendInvitations() && $user
+            && ($user->isSuperAdmin() || $user->isEventAdmin()), 403);
+
+        $invitee = $this->findInviteeForCurrentEvent($inviteeId);
         $message = trim((string) ($this->whatsappMessages[$inviteeId] ?? ''));
 
-        if ($message === '') {
-            Notification::make()
-                ->title('Message is required')
-                ->body('Please write a WhatsApp reply before saving.')
-                ->danger()
-                ->send();
-
+        try {
+            app(\App\Services\InviteeWhatsAppReplyService::class)->send($invitee, $message, (int) $user->id);
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            Notification::make()->title('WhatsApp reply not sent')
+                ->body(collect($error->errors())->flatten()->first() ?? 'Check the reply and messaging window.')
+                ->danger()->send();
+            return;
+        } catch (Throwable $error) {
+            report($error);
+            Notification::make()->title('WhatsApp reply not confirmed')
+                ->body('Check configuration and message history before retrying.')->danger()->send();
             return;
         }
 
-        $invitee = $this->findInviteeForCurrentEvent($inviteeId);
-
-        app(InviteeConversationService::class)
-            ->saveOutgoingWhatsAppReply(
-                invitee: $invitee,
-                message: $message,
-                status: 'sent'
-            );
-
         $this->whatsappMessages[$inviteeId] = '';
         $this->dispatch('$refresh');
-
-        Notification::make()
-            ->title('WhatsApp reply saved')
-            ->body('The reply has been recorded. Real WhatsApp API sending can be connected next.')
-            ->success()
-            ->send();
+        Notification::make()->title('WhatsApp reply accepted')
+            ->body('Provider acceptance does not confirm delivery.')->success()->send();
     }
 
     public function replySms(int $inviteeId): void
     {
-        $message = trim((string) ($this->smsMessages[$inviteeId] ?? ''));
-
-        if ($message === '') {
-            Notification::make()
-                ->title('Message is required')
-                ->body('Please write an SMS reply before saving.')
-                ->danger()
-                ->send();
-
-            return;
-        }
-
-        $invitee = $this->findInviteeForCurrentEvent($inviteeId);
-
-        app(InviteeConversationService::class)
-            ->saveOutgoingSmsReply(
-                invitee: $invitee,
-                message: $message,
-                status: 'sent'
-            );
-
-        $this->smsMessages[$inviteeId] = '';
-        $this->dispatch('$refresh');
-
-        Notification::make()
-            ->title('SMS reply saved')
-            ->body('The reply has been recorded. Real SMS API sending can be connected next.')
-            ->success()
-            ->send();
+        abort_unless($this->canResendInvitations(), 403);
+        // No simulated success: personal SMS replies need an explicitly
+        // approved sending workflow before this action can submit messages.
+        Notification::make()->title('Personal SMS reply unavailable')
+            ->body('Use the invitation SMS actions. No reply was sent.')->warning()->send();
     }
 
     public function resendSmsInvitation(int $inviteeId): void
