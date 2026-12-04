@@ -31,7 +31,9 @@
                 </div>
             </section>
 
-            @php($navigation = $completed ? array_diff_key($sections, array_flip(['gallery','wishes'])) : $sections)
+            @php
+                $navigation = $completed ? array_diff_key($sections, array_flip(['gallery','wishes'])) : $sections;
+            @endphp
             @if ($navigation)
                 <nav class="flex flex-wrap gap-2" aria-label="Preview sections">
                     @foreach ($navigation as $key => $label)
