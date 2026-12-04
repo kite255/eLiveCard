@@ -22,8 +22,11 @@
                     <p class="mt-2 text-sm">{{ $dateLabel }}</p>
                 @endif
                 <p class="mt-2 text-sm">{{ $message }}</p>
-                @if (filled($venue))
+                @if (filled($venue) || filled($venueAddress ?? null))
                     <p class="mt-3 text-sm">{{ $venue }}</p>
+                    @if (filled($venueAddress ?? null) && $venueAddress !== $venue)
+                        <p class="text-xs">{{ $venueAddress }}</p>
+                    @endif
                 @endif
             </div>
         </div>
