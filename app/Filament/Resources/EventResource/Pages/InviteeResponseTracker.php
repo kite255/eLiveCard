@@ -13,7 +13,6 @@ use Filament\Resources\Pages\Page;
 use Filament\Support\Enums\MaxWidth;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Log;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 class InviteeResponseTracker extends Page
@@ -80,10 +79,10 @@ class InviteeResponseTracker extends Page
                 ])),
 
             Actions\Action::make('export')
-                ->label('Export Responses')
+                ->label('Export Responses (Excel)')
                 ->icon('heroicon-o-arrow-down-tray')
                 ->color('gray')
-                ->action(fn (): StreamedResponse => $this->exportResponses()),
+                ->action(fn () => $this->exportResponses()),
 
             Actions\Action::make('refresh')
                 ->label('Refresh')
@@ -488,71 +487,17 @@ class InviteeResponseTracker extends Page
         $notification->send();
     }
 
-    public function exportResponses(): StreamedResponse
+    public function exportResponses(): \Symfony\Component\HttpFoundation\BinaryFileResponse
     {
+        abort_unless(auth()->user()?->canManageEvent($this->record), 403);
+
         $fileName = 'invitee-responses-'
-            .str($this->record->name ?? $this->record->title ?? 'event')
-                ->slug()
-            .'-'
-            .now()->format('Y-m-d-His')
-            .'.csv';
+            .str($this->record->name ?? $this->record->title ?? 'event')->slug()
+            .'-'.now()->format('Y-m-d-His').'.xlsx';
 
-        $invitees = $this->invitees;
-
-        return response()->streamDownload(
-            function () use ($invitees): void {
-                $handle = fopen('php://output', 'wb');
-
-                if ($handle === false) {
-                    throw new \RuntimeException('Unable to open export stream.');
-                }
-
-                fputcsv($handle, [
-                    'Guest Name',
-                    'Phone',
-                    'SMS Status',
-                    'WhatsApp Status',
-                    'Opened',
-                    'Views',
-                    'Last Opened',
-                    'RSVP Status',
-                    'Confirmed Guests',
-                    'Allowed Guests',
-                    'RSVP Date',
-                    'Comment',
-                    'Serial Number',
-                    'Short Code',
-                ]);
-
-                foreach ($invitees as $invitee) {
-                    fputcsv($handle, [
-                        $invitee->name,
-                        $invitee->phone,
-                        $invitee->sms_status
-                            ?? $invitee->invitation_sms_status
-                            ?? 'not_sent',
-                        $invitee->last_message_channel === 'whatsapp'
-                            ? ($invitee->last_message_status ?? 'sent')
-                            : 'not_sent',
-                        filled($invitee->first_opened_at) ? 'Yes' : 'No',
-                        (int) ($invitee->open_count ?? 0),
-                        optional($invitee->last_opened_at)?->format('Y-m-d H:i:s'),
-                        $invitee->rsvp_status ?: 'pending',
-                        (int) ($invitee->confirmed_guests ?? 0),
-                        (int) ($invitee->allowed_guests ?? 1),
-                        optional($invitee->rsvp_confirmed_at)?->format('Y-m-d H:i:s'),
-                        $invitee->last_reply_message,
-                        $invitee->serial_number,
-                        $invitee->short_code,
-                    ]);
-                }
-
-                fclose($handle);
-            },
+        return \Maatwebsite\Excel\Facades\Excel::download(
+            new \App\Exports\EventRsvpExport((int) $this->record->id, $this->invitees->modelKeys()),
             $fileName,
-            [
-                'Content-Type' => 'text/csv; charset=UTF-8',
-            ],
         );
     }
 
