@@ -150,6 +150,7 @@
 
     $showCoverGradient = $event?->shouldShowCoverGradient() ?? true;
     $gradientColor = $event?->effectiveCoverGradientColor() ?? \App\Models\Event::DEFAULT_COVER_GRADIENT_COLOR;
+    $gradientAlphas = $event?->coverGradientAlphaStops() ?? [0.10, 0.56, 0.94];
     $hasCover = $showCoverImage && filled($coverImageUrl);
     $hasGradientCover = $hasCover && $showCoverGradient;
     $customGradientRgb = $gradientColor !== \App\Models\Event::DEFAULT_COVER_GRADIENT_COLOR
@@ -365,12 +366,21 @@
             position: absolute;
             inset: 0;
             z-index: -1;
-            background: linear-gradient(180deg, rgba(var(--hero-gradient-top, 15, 23, 42), .10) 0%, rgba(var(--hero-gradient-top, 15, 23, 42), .56) 40%, rgba(var(--hero-gradient-bottom, 12, 23, 44), .94) 100%);
+            background: linear-gradient(180deg, rgba(var(--hero-gradient-top, 15, 23, 42), var(--hero-alpha-top, .10)) 0%, rgba(var(--hero-gradient-top, 15, 23, 42), var(--hero-alpha-middle, .56)) 40%, rgba(var(--hero-gradient-bottom, 12, 23, 44), var(--hero-alpha-bottom, .94)) 100%);
             pointer-events: none;
         }
 
         .hero-card.has-cover .hero-heading {
             text-shadow: 0 1px 5px rgba(0, 0, 0, .35);
+        }
+
+        /* At lighter settings give the text a localized shadow, without dimming the photo itself. */
+        .hero-card.has-cover.low-opacity {
+            text-shadow: 0 1px 3px #000, 0 0 7px rgba(0, 0, 0, .9);
+        }
+
+        .hero-card.has-cover.low-opacity .hero-heading {
+            text-shadow: inherit;
         }
 
         .hero-card.has-cover .hero-heading,
@@ -520,8 +530,8 @@
             <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}" class="max-h-56 w-full object-contain" referrerpolicy="no-referrer" fetchpriority="high">
         </div>
     @endif
-    <section id="event-hero" class="hero-card rounded-2xl p-4 text-white {{ $hasGradientCover ? 'has-cover' : '' }}"
-        @if ($hasGradientCover && $customGradientRgb !== null) style="--hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }};" @endif>
+    <section id="event-hero" class="hero-card rounded-2xl p-4 text-white {{ $hasGradientCover ? 'has-cover' : '' }} {{ $hasGradientCover && $gradientAlphas[2] < 0.75 ? 'low-opacity' : '' }}"
+        @if ($hasGradientCover) style="--hero-alpha-top: {{ $gradientAlphas[0] }}; --hero-alpha-middle: {{ $gradientAlphas[1] }}; --hero-alpha-bottom: {{ $gradientAlphas[2] }}; @if ($customGradientRgb !== null) --hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }}; @endif" @endif>
         @if ($hasGradientCover)
             <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="" class="hero-cover" referrerpolicy="no-referrer" fetchpriority="high">
         @endif
