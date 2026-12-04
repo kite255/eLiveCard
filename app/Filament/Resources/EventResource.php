@@ -399,7 +399,30 @@ class EventResource extends Resource
                         Forms\Components\Toggle::make('show_cover_image')
                             ->label('Show Cover Photo')
                             ->default(true)
-                            ->inline(false),
+                            ->inline(false)
+                            ->live(),
+
+                        Forms\Components\Toggle::make('show_cover_gradient')
+                            ->label('Enable gradient overlay')
+                            ->default(true)
+                            ->inline(false)
+                            ->live()
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image'))
+                            ->helperText('Place the event title and details over the cover photo.'),
+
+                        Forms\Components\ColorPicker::make('cover_gradient_color')
+                            ->label('Gradient colour')
+                            ->hex()
+                            ->rules(['nullable', 'regex:/^#[0-9a-fA-F]{6}$/D'])
+                            ->default(Event::DEFAULT_COVER_GRADIENT_COLOR)
+                            ->nullable()
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient'))
+                            ->hintAction(
+                                Forms\Components\Actions\Action::make('resetGradientColour')
+                                    ->label('Reset')
+                                    ->action(fn (Forms\Set $set) => $set('cover_gradient_color', Event::DEFAULT_COVER_GRADIENT_COLOR))
+                            )
+                            ->helperText('Light colours are darkened automatically for readable white text. Clear or reset to restore the original gradient.'),
 
                         Forms\Components\Toggle::make('show_program')
                             ->label('Show Program')
