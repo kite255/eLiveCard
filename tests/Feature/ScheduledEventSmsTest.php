@@ -359,4 +359,35 @@ class ScheduledEventSmsTest extends TestCase
         $this->assertDatabaseHas('events', ['id' => $event->id]);
         $this->assertDatabaseHas('scheduled_event_sms', ['id' => $schedule->id]);
     }
+
+    public function test_normal_reminders_cannot_bypass_historical_failed_or_rejected_attempts(): void
+    {
+        $event = $this->event();
+        $failed = $this->guest($event, 'Ambiguous', '0712345678');
+        $rejected = $this->guest($event, 'Rejected', '0712345679');
+        $new = $this->guest($event, 'New', '0712345680');
+        $this->priorSms($failed, 'failed');
+        $this->priorSms($rejected, 'rejected');
+        $service = app(ScheduledEventSmsService::class);
+        $claims = app(ScheduledSmsDeliveryEvidence::class);
+
+        $this->assertFalse($claims->claim($failed, 'rsvp_pending_reminder'));
+        $this->assertFalse($claims->claim($rejected, 'rsvp_pending_reminder'));
+        $this->assertSame(['recipients' => 1, 'segments' => 1], $service->preview(
+            $this->owner($event), $event, 'rsvp_pending_reminder', 'pending_rsvp', 'Hello',
+        ));
+        $this->assertSame(['recipients' => 1, 'segments' => 1], $service->preview(
+            $this->owner($event), $event, 'rsvp_pending_reminder', 'pending_rsvp', 'Hello', resend: true,
+        ));
+        $this->assertTrue($claims->claim($new, 'rsvp_pending_reminder'));
+    }
+
+    public function test_normal_thank_you_cannot_bypass_historical_delivery_failure(): void
+    {
+        $event = $this->event();
+        $guest = $this->guest($event, 'Guest', '0712345678');
+        $this->priorSms($guest, 'undelivered', 'thank_you_sms');
+        $this->assertFalse(app(ScheduledSmsDeliveryEvidence::class)->claimThankYou($guest));
+        $this->assertNotNull(app(\App\Services\ScheduledSmsResendPolicy::class)->candidate($guest, 'thank_you'));
+    }
 }
