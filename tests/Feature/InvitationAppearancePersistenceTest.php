@@ -70,4 +70,21 @@ class InvitationAppearancePersistenceTest extends TestCase
         $this->assertFalse($preview['showGradient']);
         $this->assertTrue(InvitationCoverPreview::appearance([])['showHeroMessage']);
     }
+
+    public function test_cover_framing_persists_and_preserves_existing_vertical_position(): void
+    {
+        $event = $this->makeEvent(['cover_image_position' => 'top']);
+        $this->assertSame('center top', $event->effectiveCoverImageObjectPosition());
+        $this->assertSame('cover', $event->effectiveCoverImageFit());
+
+        $event->update(['cover_image_horizontal_position' => 'right', 'cover_image_fit' => 'contain']);
+        $event->update(['title' => 'New title']);
+        $event->refresh();
+        $this->assertSame('right top', $event->effectiveCoverImageObjectPosition());
+        $this->assertSame('contain', $event->cover_image_fit);
+
+        $event->update(['cover_image_horizontal_position' => null, 'cover_image_fit' => null]);
+        $this->assertSame('center', $event->fresh()->cover_image_horizontal_position);
+        $this->assertSame('cover', $event->fresh()->cover_image_fit);
+    }
 }
