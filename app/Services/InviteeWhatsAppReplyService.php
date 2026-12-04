@@ -104,6 +104,18 @@ class InviteeWhatsAppReplyService
                 userId: $adminId,
             );
 
+            // Preserve provider acceptance even if saving the secondary history fails.
+            try {
+                \App\Models\InviteeConversation::query()->firstOrCreate(
+                    ['event_id' => $invitee->event_id, 'invitee_id' => $invitee->id,
+                        'channel' => 'whatsapp', 'direction' => 'outgoing', 'provider_message_id' => (string) $messageId],
+                    ['sent_by' => $adminId, 'to_phone' => $phone, 'message' => $message,
+                        'status' => 'sent', 'sent_at' => now()],
+                );
+            } catch (\Throwable $historyError) {
+                report($historyError);
+            }
+
             return $log;
         } catch (ValidationException $e) {
             throw $e;
