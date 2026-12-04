@@ -48,4 +48,34 @@ class InvitationCoverPreviewTest extends TestCase
         $this->assertSame('04 December 2026', InvitationCoverPreview::dateLabel('2026-12-04', '16:00', true));
         $this->assertSame('04 December 2026 · 04:00 PM', InvitationCoverPreview::dateLabel('2026-12-04', '16:00', false));
     }
+    public function test_completed_preview_excludes_rsvp_and_countdown(): void
+    {
+        $page = InvitationCoverPreview::pageSections([
+            'status' => Event::STATUS_COMPLETED,
+            'event_date' => now()->addDay()->toDateString(),
+            'start_time' => '16:00',
+        ]);
+
+        $this->assertTrue($page['completed']);
+        $this->assertArrayNotHasKey('rsvp', $page['sections']);
+        $this->assertNull($page['countdown']);
+        $this->assertArrayHasKey('gallery', $page['sections']);
+    }
+
+    public function test_preview_sections_follow_unsaved_visibility_settings(): void
+    {
+        $page = InvitationCoverPreview::pageSections([
+            'status' => Event::STATUS_ACTIVE,
+            'show_wishes' => false,
+            'show_photo_upload' => false,
+            'show_love_story' => true,
+            'love_story_en' => 'Sample story',
+            'show_program' => true,
+            'program' => "Arrival\nDinner",
+            'show_organizer_contact' => false,
+        ]);
+
+        $this->assertSame(['rsvp', 'story', 'program'], array_keys($page['sections']));
+        $this->assertSame(['Arrival', 'Dinner'], $page['programItems']);
+    }
 }
