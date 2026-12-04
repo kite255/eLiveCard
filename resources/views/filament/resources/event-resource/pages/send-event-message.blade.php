@@ -221,22 +221,18 @@
                         <div class="mt-3 grid gap-3 md:grid-cols-2">
                             <button
                                 type="button"
-                                wire:click="sendSmsInvitations"
-                                @disabled($this->unsentEligibleSmsInviteesCount === 0)
-                                class="rounded-2xl px-4 py-5 text-center text-sm font-bold shadow-sm ring-1 transition
-                                    {{ $this->unsentEligibleSmsInviteesCount === 0
-                                        ? 'cursor-not-allowed bg-gray-100 text-gray-400 ring-gray-200'
-                                        : 'bg-green-600 text-white ring-green-600 hover:bg-green-700' }}"
+                                wire:click="mountAction('sendSmsInvitations')"
+                                class="rounded-2xl bg-[#213B73] px-4 py-5 text-center text-sm font-bold text-white shadow-sm ring-1 ring-[#213B73] transition hover:bg-[#1D356A]"
                             >
                                 <div class="text-base">Send SMS</div>
                                 <div class="mt-1 text-xs font-medium opacity-80">
-                                    {{ number_format($this->unsentEligibleSmsInviteesCount) }} ready
+                                    Choose recipients
                                 </div>
                             </button>
 
                             <button
                                 type="button"
-                                wire:click="sendWhatsappInvitations"
+                                wire:click="mountAction('sendWhatsappInvitations')"
                                 class="rounded-2xl bg-[#213B73] px-4 py-5 text-center text-sm font-bold text-white shadow-sm ring-1 ring-[#213B73] transition hover:bg-[#1D356A]"
                             >
                                 <div class="text-base">Send WhatsApp</div>
