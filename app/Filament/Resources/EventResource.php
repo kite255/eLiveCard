@@ -308,6 +308,7 @@ class EventResource extends Resource
                             ->columnSpanFull(),
 
                         Forms\Components\TextInput::make('google_maps_link')
+                            ->live(onBlur: true)
                             ->label('Google Maps Link')
                             ->url()
                             ->maxLength(2048)
@@ -511,6 +512,9 @@ class EventResource extends Resource
                                     'welcomeMessage' => $get('welcome_message'),
                                     'dressCode' => $get('dress_code'),
                                     'venueAddress' => $get('venue_address'),
+                                    'directionsAvailable' => ! $completed && is_string($get('google_maps_link'))
+                                        && filter_var($get('google_maps_link'), FILTER_VALIDATE_URL)
+                                        && in_array(parse_url($get('google_maps_link'), PHP_URL_SCHEME), ['http', 'https'], true),
                                     ...$appearance,
                                     'imageUrl' => $appearance['showCover'] ? InvitationCoverPreview::imageUrl($get('cover_image'), $record) : null,
                                     'eventTitle' => $get('title') ?: 'Event name',
