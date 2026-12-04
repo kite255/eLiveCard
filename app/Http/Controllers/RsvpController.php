@@ -41,10 +41,12 @@ class RsvpController extends Controller
 
         $status = (string) $validated['rsvp_status'];
         $allowedGuests = $this->allowedGuests($invitee);
-        $guestInput = $request->validate([
-            'confirmed_guests' => ['nullable', 'integer', 'min:1', 'max:'.$allowedGuests],
-        ]);
-        $selectedGuests = (int) ($guestInput['confirmed_guests'] ?? $allowedGuests);
+        // RSVP is an invitation-level response, not a guest-count selector.
+        $selectedGuests = $allowedGuests;
+        if ($invitee->rsvp_status === Invitee::RSVP_ATTENDING
+            && (int) $invitee->confirmed_guests > 0) {
+            $selectedGuests = min($allowedGuests, (int) $invitee->confirmed_guests);
+        }
 
         $confirmedGuests = match ($status) {
             Invitee::RSVP_ATTENDING, 'attending' => $selectedGuests,
@@ -71,7 +73,23 @@ class RsvpController extends Controller
             ?: $token;
 
         if (request()->routeIs('invitee.rsvp')) {
-            return back()->with('success', $message);
+            $language = $request->input('lang') === 'sw' ? 'sw' : 'en';
+            $message = match ($status) {
+                'attending' => $language === 'sw'
+                    ? 'Asante kwa kuthibitisha kuwa utahudhuria.'
+                    : 'Thank you for confirming your attendance.',
+                'not_attending' => $language === 'sw'
+                    ? 'Asante. Jibu lako limehifadhiwa.'
+                    : 'Thank you. Your response has been recorded.',
+                default => $language === 'sw'
+                    ? 'Unaweza kuthibitisha baadaye.'
+                    : 'You can confirm your attendance later.',
+            };
+
+            return redirect()->to(route('invitee.page', [
+                'shortCode' => $invitee->short_code,
+                'lang' => $language,
+            ]).'#rsvp')->with('success', $message);
         }
 
         return redirect()
