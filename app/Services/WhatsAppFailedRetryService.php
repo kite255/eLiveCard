@@ -11,6 +11,28 @@ use Throwable;
 
 class WhatsAppFailedRetryService
 {
+    public function eligibleQuery(Event $event): \Illuminate\Database\Eloquent\Builder
+    {
+        $status = app(InvitationWhatsAppDeliveryStatusService::class);
+        return Invitee::query()->where('event_id', $event->id)
+            ->where('card_status', Invitee::CARD_STATUS_ACTIVE)
+            ->whereNotNull('short_code')->where('short_code', '!=', '')
+            ->whereNotNull('phone')->where('phone', '!=', '')
+            ->whereRaw('('.$status->expression().") = 'failed'")
+            ->whereRaw('NOT ('.$status->inFlightExpression().')')
+            ->whereRaw('NOT ('.$status->submittedExpression().')')
+            ->whereNotExists(function ($query): void {
+                $query->selectRaw('1')->from('whatsapp_template_sends as s')
+                    ->join('message_templates as t', 't.id', '=', 's.message_template_id')
+                    ->whereColumn('s.event_id', 'invitees.event_id')
+                    ->whereColumn('s.invitee_id', 'invitees.id')
+                    ->whereColumn('s.phone_generation', 'invitees.invitation_phone_generation')
+                    ->where('t.channel', MessageTemplate::CHANNEL_WHATSAPP)
+                    ->where('t.type', MessageTemplate::TYPE_INVITATION)
+                    ->where('s.status', '!=', 'failed');
+            });
+    }
+
     public function retry(Event $event, ?int $inviteeId = null): array
     {
         $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
@@ -21,12 +43,8 @@ class WhatsAppFailedRetryService
         }
 
         $status = app(InvitationWhatsAppDeliveryStatusService::class);
-        Invitee::query()->where('event_id', $event->id)
+        $this->eligibleQuery($event)
             ->when($inviteeId !== null, fn ($query) => $query->whereKey($inviteeId))
-            ->where('card_status', Invitee::CARD_STATUS_ACTIVE)
-            ->whereRaw('('.$status->expression().") = 'failed'")
-            ->whereRaw('NOT ('.$status->inFlightExpression().')')
-            ->whereRaw('NOT ('.$status->submittedExpression().')')
             ->chunkById(100, function ($invitees) use ($event, $template, $status, &$counts): void {
                 foreach ($invitees as $invitee) {
                     try {
