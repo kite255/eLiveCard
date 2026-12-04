@@ -7,6 +7,7 @@ use App\Http\Controllers\GateVerifyController;
 use App\Http\Controllers\InviteeLocationController;
 use App\Http\Controllers\InviteeMediaController;
 use App\Http\Controllers\InviteePageController;
+use App\Http\Controllers\InviteeCalendarController;
 use App\Http\Controllers\PublicCardController;
 use App\Http\Controllers\PublicEventController;
 use App\Http\Controllers\PublicRsvpReportController;
@@ -92,6 +93,11 @@ Route::get('/i/{shortCode}', [InviteePageController::class, 'show'])
     ->where('shortCode', '[A-Za-z0-9]+')
     ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('invitee.page');
+
+Route::get('/i/{shortCode}/calendar', InviteeCalendarController::class)
+    ->where('shortCode', '[A-Za-z0-9]+')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
+    ->name('invitee.calendar');
 
 Route::post('/i/{shortCode}/rsvp', [RsvpController::class, 'submit'])
     ->where('shortCode', '[A-Za-z0-9]+')
