@@ -372,6 +372,18 @@
             pointer-events: none;
         }
 
+        .hero-action {
+            display: inline-flex; align-items: center; justify-content: center; gap: .375rem;
+            flex: 1 1 0; min-width: 0; min-height: 44px; padding: .5rem .625rem;
+            border: 1px solid rgba(255,255,255,.55); border-radius: .625rem;
+            color: #fff; background: rgba(12,23,44,.35); font-size: .75rem; font-weight: 600;
+            text-align: center;
+        }
+        .hero-action:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+        .hero-card.has-cover { padding-top: 5rem; }
+        .calendar-dialog { width: min(92vw, 400px); max-height: 85dvh; margin: auto; border: 0; border-radius: 1rem; padding: 1rem; color: #213B73; background: white; }
+        .calendar-dialog::backdrop { background: rgba(15,23,42,.55); }
+
         .hero-card.has-cover .hero-heading {
             text-shadow: 0 1px 5px rgba(0, 0, 0, .35);
         }
@@ -544,26 +556,31 @@
                 <span>{{ $eventDate ? $formattedDate : '' }}{{ $eventDate && !$eventCompleted && $eventTime ? ' · ' : '' }}{{ !$eventCompleted && $eventTime ? $formattedTime : '' }}</span>
             </div>
         @endif
-        @if ($hasVenue || (!$eventCompleted && $hasDirections))
-            <div class="mt-2 flex flex-wrap items-center gap-2">
-                @if ($hasVenue)
+        @if ($hasVenue)
+            <div class="mt-2 flex items-center gap-2">
                     <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
                     <div class="min-w-0 flex-1 text-sm">
                         @if (filled($venue))<p class="font-medium break-words">{{ $venue }}</p>@endif
                         @if (filled($venueAddress) && $venueAddress !== $venue)<p class="text-xs text-white/80 break-words">{{ $venueAddress }}</p>@endif
                     </div>
-                @endif
-                @if (!$eventCompleted && $hasDirections)
-                    <a href="{{ route('invitee.location', $invitee->short_code) }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-[#FD9618] px-3 text-xs font-semibold text-[#213B73]">{{ $language === 'sw' ? 'Maelekezo' : 'Directions' }}</a>
-                @endif
+
             </div>
         @endif
-        @if (\App\Support\InvitationCalendar::available($event))
-            <div class="mt-2 flex {{ $hasGradientCover ? 'justify-start' : 'justify-center' }}">
-                <a href="{{ route('invitee.calendar', $invitee->short_code) }}" class="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-white/40 px-3 text-xs font-semibold text-white">
-                    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v5m-2.5-2.5h5"/></svg>
-                    {{ $language === 'sw' ? 'Ongeza kwenye kalenda' : 'Add to calendar' }}
-                </a>
+        @php($calendarAvailable = \App\Support\InvitationCalendar::available($event))
+        @if ((!$eventCompleted && $hasDirections) || $calendarAvailable)
+            <div class="mt-3 flex flex-wrap gap-2">
+                @if (!$eventCompleted && $hasDirections)
+                    <a href="{{ route('invitee.location', $invitee->short_code) }}" target="_blank" rel="noopener noreferrer" class="hero-action">
+                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                        {{ $language === 'sw' ? 'Maelekezo' : 'Directions' }}
+                    </a>
+                @endif
+                @if ($calendarAvailable)
+                    <button type="button" class="hero-action" id="calendar-open" aria-haspopup="dialog" aria-controls="calendar-options">
+                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v5m-2.5-2.5h5"/></svg>
+                        {{ $language === 'sw' ? 'Ongeza kwenye kalenda' : 'Add to calendar' }}
+                    </button>
+                @endif
             </div>
         @endif
         @if ($showHeroMessage)
@@ -572,6 +589,9 @@
         </p>
         @endif
     </section>
+    @if ($calendarAvailable)
+        @include('invitees.partials.calendar-options', ['providerUrls' => \App\Support\InvitationCalendar::providerUrls($event)])
+    @endif
     @if ($eventCompleted && (($showPhotoUpload ?? false) || ($showWishes ?? false)))
         <nav class="mt-3 flex gap-2" aria-label="{{ $language === 'sw' ? 'Kumbukumbu' : 'Memories' }}">
             @if ($showPhotoUpload ?? false)
@@ -646,11 +666,11 @@
         $navigation = array_diff_key($sections, array_flip(['details', 'countdown', ...($eventCompleted ? ['rsvp', 'gallery', 'wishes'] : [])]));
     @endphp
     @if ($navigation)
-    <nav aria-label="{{ $language === 'sw' ? 'Sehemu za mwaliko' : 'Invitation sections' }}" class="mt-3 grid gap-2" style="grid-template-columns:repeat({{ min(3, count($navigation)) }}, minmax(0, 1fr))">
+    <nav aria-label="{{ $language === 'sw' ? 'Sehemu za mwaliko' : 'Invitation sections' }}" class="mt-3 flex flex-wrap gap-2">
         @foreach ($navigation as $key => $label)
             <a href="{{ request()->fullUrlWithQuery(['section' => $key]) }}#{{ $key }}"
                 @if ($activeSection === $key) aria-current="page" @endif
-                class="flex min-h-[44px] min-w-0 items-center justify-center break-words rounded-xl px-2 py-2 text-center text-sm font-semibold {{ $activeSection === $key ? 'bg-[#213B73] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200' }}">
+                style="flex:1 1 calc((100% - 1rem) / 3)" class="flex min-h-[44px] min-w-0 items-center justify-center break-words rounded-xl px-2 py-2 text-center text-sm font-semibold {{ $activeSection === $key ? 'bg-[#213B73] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200' }}">
                 {{ $label }}
             </a>
         @endforeach
