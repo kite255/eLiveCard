@@ -18,7 +18,7 @@
     $eventEndTime = $event?->end_time ?? null;
 
     $formattedDate = $eventDate
-        ? Carbon::parse($eventDate)->format('d M Y')
+        ? Carbon::parse($eventDate)->locale($language)->translatedFormat('d F Y')
         : ($language === 'sw' ? 'Tarehe itatolewa' : 'Date will be shared');
 
     $formattedTime = $eventTime
@@ -397,6 +397,10 @@
             line-height: 1.25;
         }
 
+        .invitation-summary { list-style: none; }
+        .invitation-summary::-webkit-details-marker { display: none; }
+        details[open] > .invitation-summary .summary-chevron { transform: rotate(180deg); }
+
         @media (max-width: 390px) {
             .details-grid {
                 grid-template-columns: 1fr;
@@ -411,7 +415,7 @@
 
 <body>
 <header class="sticky top-0 z-40 border-b border-white/10 bg-[#213B73] shadow-sm">
-    <div class="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+    <div class="page-shell safe-x flex items-center justify-between gap-3 py-2.5">
         <a href="#top" class="flex items-center">
             <img
                 src="{{ $logoUrl }}"
@@ -450,17 +454,22 @@
 </header>
 
 <main id="top" class="page-shell safe-x pb-10 pt-3">
+    @if ($showCoverImage && $coverImageUrl)
+        <div class="mb-3 overflow-hidden rounded-2xl bg-white">
+            <img src="{{ $coverImageUrl }}" alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}" class="max-h-56 w-full object-contain">
+        </div>
+    @endif
     <section class="hero-card rounded-2xl p-4 text-white">
-        <h1 class="text-center text-xl font-semibold leading-tight">{{ $eventName }}</h1>
-        <p class="mt-1 text-center text-sm text-white/80">
-            {{ $eventCompleted ? ($language === 'sw' ? 'Asante kwa kuwa sehemu ya tukio letu.' : 'Thank you for being part of our celebration.') : ($eventInProgress ? ($language === 'sw' ? 'Karibu kwenye tukio letu.' : 'Welcome to our celebration.') : ($language === 'sw' ? 'Tunatarajia kusherehekea pamoja nawe.' : 'We look forward to celebrating with you.')) }}
-        </p>
+        <h1 class="text-center text-2xl font-semibold leading-tight">{{ $eventName }}</h1>
         @if ($eventDate || (!$eventCompleted && $eventTime))
-            <div class="mt-4 flex items-center gap-2 text-sm">
+            <div class="mt-2 flex flex-wrap items-center justify-center gap-2 text-sm">
                 <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>
                 <span>{{ $eventDate ? $formattedDate : '' }}{{ $eventDate && !$eventCompleted && $eventTime ? ' · ' : '' }}{{ !$eventCompleted && $eventTime ? $formattedTime : '' }}</span>
             </div>
         @endif
+        <p class="mt-1 text-center text-sm text-white/80">
+            {{ $eventCompleted ? ($language === 'sw' ? 'Asante kwa kuwa sehemu ya tukio letu.' : 'Thank you for being part of our celebration.') : ($eventInProgress ? ($language === 'sw' ? 'Karibu kwenye tukio letu.' : 'Welcome to our celebration.') : ($language === 'sw' ? 'Tunatarajia kusherehekea pamoja nawe.' : 'We look forward to celebrating with you.')) }}
+        </p>
         @if ($hasVenue || (!$eventCompleted && $hasDirections))
             <div class="mt-3 flex flex-wrap items-center gap-2">
                 @if ($hasVenue)
@@ -488,13 +497,15 @@
     @endif
 
     <section id="invitation" class="soft-card mt-3 rounded-2xl p-4">
-        <h2 class="section-title">
-            {{ $language === 'sw' ? 'Mwaliko wako' : 'Your invitation' }}
-        </h2>
-
-        <p class="mt-1 text-sm muted">
-            {{ $t['hello'] }}, {{ $invitee->name }}
-        </p>
+        <div class="flex items-center gap-3">
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[#213B73]">
+                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7a2 2 0 0 1 2-2Z"/><path d="M15 5v3m0 3v2m0 3v3"/></svg>
+            </div>
+            <div class="min-w-0">
+                <h2 class="section-title">{{ $language === 'sw' ? 'Mwaliko wako' : 'Your invitation' }}</h2>
+                <p class="mt-1 text-sm muted break-words">{{ $t['hello'] }}, {{ \Illuminate\Support\Str::ucfirst($invitee->name) }}</p>
+            </div>
+        </div>
 
         @if ($generatedCardUrl)
             <div class="mt-3 flex gap-2">
@@ -502,12 +513,13 @@
                 href="{{ $publicCardUrl ?: $generatedCardUrl }}"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="btn min-w-0 flex-1 bg-[#213B73] text-white"
+                class="btn min-w-0 flex-[2] gap-2 bg-[#213B73] text-white"
             >
-                {{ $eventInProgress ? ($language === 'sw' ? 'Fungua kadi kwa ajili ya kuingia' : 'Open card for entry') : $t['view_invitation_card'] }}
+                {{ $eventInProgress ? ($language === 'sw' ? 'Fungua kadi kwa ajili ya kuingia' : 'Open card for entry') : ($language === 'sw' ? 'Fungua kadi' : 'View card') }}
             </a>
             @if (filled($invitee->serial_number))
-                <a href="{{ route('public.card.download', $invitee->serial_number) }}" class="btn shrink-0 ring-1 ring-slate-200 text-[#213B73]">
+                <a href="{{ route('public.card.download', $invitee->serial_number) }}" class="btn flex-1 gap-2 ring-1 ring-slate-200 text-[#213B73]">
+                    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
                     {{ $language === 'sw' ? 'Pakua' : 'Save' }}
                 </a>
             @endif
@@ -588,30 +600,9 @@
     </div>
     @endif
 
-    @if (
-        ($showCoverImage && $coverImageUrl)
-        || filled($event?->welcome_message)
-    )
-        <section class="soft-card mt-4 overflow-hidden rounded-[28px]">
-            @if ($showCoverImage && $coverImageUrl)
-                <img
-                    src="{{ $coverImageUrl }}"
-                    alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}"
-                    class="h-44 w-full object-cover sm:h-56"
-                >
-            @endif
-
-            @if (filled($event?->welcome_message))
-                <div class="px-5 py-4">
-                    <p class="text-xs font-black uppercase tracking-[0.22em] text-[#FD9618]">
-                        {{ $t['welcome'] }}
-                    </p>
-
-                    <p class="mt-2 whitespace-pre-line text-sm font-semibold leading-6 text-slate-600">
-                        {{ $event->welcome_message }}
-                    </p>
-                </div>
-            @endif
+    @if (filled($event?->welcome_message))
+        <section class="soft-card mt-3 rounded-xl p-3">
+            <p class="whitespace-pre-line text-sm leading-6 text-slate-600">{{ $event->welcome_message }}</p>
         </section>
     @endif
 
@@ -679,7 +670,13 @@
     @endif
 
     <details id="details" class="soft-card mt-3 rounded-xl p-3 scroll-mt-20" @if(request()->query('section') === 'details') open @endif>
-        <summary class="cursor-pointer text-sm font-semibold text-[#213B73]">{{ $t['event_details'] }}</summary>
+        <summary class="invitation-summary cursor-pointer text-sm font-semibold text-[#213B73]">
+            <span class="flex items-center gap-2">
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
+                <span class="flex-1">{{ $t['event_details'] }}</span>
+                <svg class="summary-chevron h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </span>
+        </summary>
         <dl class="mt-3 divide-y divide-slate-100 text-sm">
             <div class="flex justify-between gap-3 py-2"><dt class="muted">{{ $t['card_type'] }}</dt><dd class="text-right font-medium">{{ $cardTypeName }}</dd></div>
             <div class="flex justify-between gap-3 py-2"><dt class="muted">{{ $t['allowed_guests'] }}</dt><dd class="font-medium">{{ $allowedGuests }}</dd></div>
