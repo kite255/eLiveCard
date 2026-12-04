@@ -191,9 +191,9 @@ class InviteeUploadResource extends Resource
                         Forms\Components\FileUpload::make('file_path')
                             ->label('Photo')
                             ->image()
-                            ->disk('public')
-                            ->directory(fn (Forms\Get $get): string => 'events/' . ($get('event_id') ?: 'unassigned') . '/invitee-uploads')
-                            ->visibility('public')
+                            ->disk(fn (?InviteeUpload $record): string => $record?->file_path ? $record->storageDisk() : 'local')
+                            ->directory(fn (Forms\Get $get, ?InviteeUpload $record): string => $record?->storageDisk() === 'public' ? 'events/' . ($get('event_id') ?: 'unassigned') . '/invitee-uploads' : 'invitee-media/events/' . ($get('event_id') ?: 'unassigned'))
+                            ->visibility('private')
                             ->imageEditor()
                             ->maxSize(5120)
                             ->columnSpanFull(),
