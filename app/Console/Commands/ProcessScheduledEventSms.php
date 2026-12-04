@@ -22,11 +22,11 @@ class ProcessScheduledEventSms extends Command
 
         $purposes = [...ScheduledSmsDeliveryEvidence::REMINDER_TYPES, 'custom_reminder', 'thank_you'];
         ScheduledEventSms::query()->whereIn('purpose', $purposes)
-            ->where('status', 'scheduled')->where('scheduled_at', '<=', now()->utc())
+            ->where('status', 'scheduled')->where('scheduled_at', '<=', now()->utc()->format('Y-m-d H:i:sP'))
             ->chunkById(50, function ($schedules): void {
                 foreach ($schedules as $schedule) {
                     ScheduledEventSms::query()->whereKey($schedule->id)
-                        ->where('status', 'scheduled')->where('scheduled_at', '<=', now()->utc())
+                        ->where('status', 'scheduled')->where('scheduled_at', '<=', now()->utc()->format('Y-m-d H:i:sP'))
                         ->update(['status' => 'processing', 'claimed_at' => now()]);
                 }
             });
