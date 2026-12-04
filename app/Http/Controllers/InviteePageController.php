@@ -94,6 +94,7 @@ class InviteePageController extends Controller
             ),
 
             'activeSection' => $activeSection,
+            'availableSections' => $availableSections,
             'approvedWishes' => $showWishes && $activeSection === 'wishes'
                 ? $this->approvedWishes($event?->id)
                 : collect(),
