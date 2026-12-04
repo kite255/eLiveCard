@@ -63,7 +63,7 @@ class InviteePageController extends Controller
             : ($event->isActive() && $event->starts_at?->lte(now()) ? 'details' : 'rsvp');
 
         $requestedSection = $request->query('section', $defaultSection);
-        $availableSections = ['rsvp', 'details'];
+        $availableSections = $event->isCompleted() ? ['details'] : ['rsvp', 'details'];
         if ($this->shouldShowCountdown($event) && ! $event->isCompleted() && $event->starts_at?->isFuture() && filled($event->start_time)) {
             $availableSections[] = 'countdown';
         }
