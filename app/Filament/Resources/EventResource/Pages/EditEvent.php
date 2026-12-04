@@ -27,7 +27,13 @@ class EditEvent extends EditRecord
             Actions\DeleteAction::make()
                 ->label('Delete Event')
                 ->successNotificationTitle('eLive Card • Event deleted successfully')
-                ->before(function (): void {
+                ->before(function (Actions\DeleteAction $action): void {
+                    if ($reason = $this->record->scheduledSmsDeletionBlockReason()) {
+                        Notification::make()->warning()->title('Event cannot be deleted')
+                            ->body($reason)->persistent()->send();
+                        $action->halt();
+                    }
+
                     AuditLogService::deleted(
                         subject: $this->record,
                         eventId: $this->record->id,
