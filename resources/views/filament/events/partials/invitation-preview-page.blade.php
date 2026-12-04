@@ -114,7 +114,7 @@
                     </div>
                 </section>
             @endif
-            <footer class="py-3 text-center text-xs" style="color:#64748B">Powered by <strong style="color:#213B73">eLive Card</strong></footer>
+            @include('invitees.partials.company-footer', ['language' => 'en'])
         </div>
     </div>
 </div>
