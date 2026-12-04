@@ -6,6 +6,9 @@ use App\Models\Event;
 use App\Models\Invitee;
 use App\Models\ScheduledEventSms;
 use App\Models\User;
+use App\Support\EliveMessagePlaceholders;
+use App\Support\SmsSegmentEstimate;
+use Illuminate\Support\LazyCollection;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -87,6 +90,9 @@ class ScheduledEventSmsService
         if (! in_array($audience, ScheduledEventSms::AUDIENCES, true)) {
             $errors['audience'] = 'Choose a valid recipient audience.';
         }
+        if (! $this->audienceMatchesPurpose($purpose, $audience)) {
+            $errors['audience'] = 'Choose an audience appropriate to this message type.';
+        }
         if ($message === '' || mb_strlen($message) > 5000) {
             $errors['message'] = 'Enter a message of between 1 and 5000 characters.';
         }
@@ -116,10 +122,17 @@ class ScheduledEventSmsService
         };
     }
 
-    private function snapshotRecipients(ScheduledEventSms $schedule, Event $event, ?array $inviteeIds): void
+    private function audienceMatchesPurpose(string $purpose, string $audience): bool
     {
-        // A shared phone is ambiguous even when only one of its owners is
-        // selected. Do not send a personalized message to that number.
+        return match ($purpose) {
+            'rsvp_pending_reminder' => $audience === 'pending_rsvp',
+            'attending_reminder', 'event_day_reminder' => $audience === 'attending',
+            default => in_array($audience, ScheduledEventSms::AUDIENCES, true),
+        };
+    }
+
+    private function eligibleRecipients(Event $event, string $purpose, string $audience, ?array $inviteeIds): LazyCollection
+    {
         $phones = [];
         Invitee::query()->where('event_id', $event->id)->whereNotNull('phone')
             ->select(['id', 'phone'])->chunkById(500, function ($rows) use (&$phones): void {
@@ -131,31 +144,74 @@ class ScheduledEventSmsService
                 }
             });
 
-        $query = $this->audienceQuery($event, $schedule->audience);
+        $query = $this->audienceQuery($event, $audience)
+            ->with(['event', 'cardType']);
         if ($inviteeIds !== null) {
             $query->whereIntegerInRaw('id', $inviteeIds);
         }
 
-        $query->chunkById(200, function ($rows) use ($schedule, $phones): void {
-            foreach ($rows as $invitee) {
-                if (! $this->sms->isTanzanianMobileNumber($invitee->phone)) {
-                    continue;
-                }
-                $phone = $this->sms->formatPhone($invitee->phone);
-                if (($phones[$phone] ?? 0) !== 1) {
-                    continue;
-                }
-                $schedule->recipients()->create([
-                    'invitee_id' => $invitee->id,
-                    'phone_snapshot' => $phone,
-                    'phone_generation' => (int) $invitee->invitation_phone_generation,
-                    'status' => 'pending',
-                ]);
-            }
+        // Exclude known standard-message attempts. Worker claims remain
+        // authoritative if another sender processes a recipient concurrently.
+        if (in_array($purpose, ScheduledSmsDeliveryEvidence::REMINDER_TYPES, true)) {
+            $query->whereNotExists(function ($claim) use ($purpose): void {
+                $claim->selectRaw('1')->from('event_reminder_sms_claims')
+                    ->whereColumn('event_reminder_sms_claims.event_id', 'invitees.event_id')
+                    ->whereColumn('event_reminder_sms_claims.invitee_id', 'invitees.id')
+                    ->where('purpose', $purpose);
+            });
+        } elseif ($purpose === 'thank_you') {
+            $query->whereNotExists(function ($claim): void {
+                $claim->selectRaw('1')->from('automatic_thank_you_sends')
+                    ->whereColumn('automatic_thank_you_sends.event_id', 'invitees.event_id')
+                    ->whereColumn('automatic_thank_you_sends.invitee_id', 'invitees.id')
+                    ->where('channel', 'sms');
+            });
+        }
+        if ($purpose !== 'custom_reminder') {
+            $types = $purpose === 'thank_you' ? ['thank_you', 'thank_you_sms'] : [$purpose];
+            $query->whereDoesntHave('smsLogs', function ($logs) use ($types): void {
+                $logs->whereColumn('sms_logs.event_id', 'invitees.event_id')
+                    ->whereIn('sms_type', $types)
+                    ->whereIn('status', ['pending', 'queued', 'sending', 'accepted', 'logged', 'sent', 'delivered', 'unknown']);
+            });
+        }
+
+        return $query->lazyById(200)->filter(function (Invitee $invitee) use ($phones): bool {
+            return $this->sms->isTanzanianMobileNumber($invitee->phone)
+                && ($phones[$this->sms->formatPhone($invitee->phone)] ?? 0) === 1;
         });
+    }
+
+    public function preview(User $actor, Event $event, string $purpose, string $audience, string $message, ?array $inviteeIds = null): array
+    {
+        $this->authorize($actor, $event);
+        if (! in_array($purpose, ScheduledEventSms::PURPOSES, true) || ! $this->audienceMatchesPurpose($purpose, $audience)) {
+            return ['recipients' => 0, 'segments' => 0];
+        }
+
+        $count = 0;
+        $segments = 0;
+        foreach ($this->eligibleRecipients($event, $purpose, $audience, $inviteeIds) as $invitee) {
+            $count++;
+            $segments += SmsSegmentEstimate::count(trim(EliveMessagePlaceholders::render($message, $invitee)));
+        }
+
+        return ['recipients' => $count, 'segments' => $segments];
+    }
+
+    private function snapshotRecipients(ScheduledEventSms $schedule, Event $event, ?array $inviteeIds): void
+    {
+        foreach ($this->eligibleRecipients($event, $schedule->purpose, $schedule->audience, $inviteeIds) as $invitee) {
+            $schedule->recipients()->create([
+                'invitee_id' => $invitee->id,
+                'phone_snapshot' => $this->sms->formatPhone($invitee->phone),
+                'phone_generation' => (int) $invitee->invitation_phone_generation,
+                'status' => 'pending',
+            ]);
+        }
 
         if (! $schedule->recipients()->exists()) {
-            throw ValidationException::withMessages(['audience' => 'No eligible recipients with unshared Tanzanian mobile numbers.']);
+            throw ValidationException::withMessages(['audience' => 'No eligible recipients with unshared Tanzanian mobile numbers and no conflicting delivery attempts.']);
         }
     }
 
