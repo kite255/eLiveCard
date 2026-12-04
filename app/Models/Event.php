@@ -40,6 +40,8 @@ class Event extends Model
         'program',
         'organizer_phone',
         'show_cover_image',
+        'show_hero_message',
+        'cover_image_position',
         'show_cover_gradient',
         'cover_gradient_color',
         'cover_gradient_opacity',
@@ -110,6 +112,7 @@ class Event extends Model
 
         // Invitee digital page toggles
         'show_cover_image' => 'boolean',
+        'show_hero_message' => 'boolean',
         'show_cover_gradient' => 'boolean',
         'cover_gradient_opacity' => 'integer',
         'show_love_story' => 'boolean',
@@ -1306,6 +1309,25 @@ class Event extends Model
     public function effectiveCoverGradientColor(): string
     {
         return self::normalizeCoverGradientColor($this->cover_gradient_color);
+    }
+
+    public function shouldShowHeroMessage(): bool
+    {
+        return (bool) ($this->show_hero_message ?? true);
+    }
+
+    public static function coverImagePositions(): array
+    {
+        return ['top' => 'Top', 'center' => 'Centre', 'bottom' => 'Bottom'];
+    }
+
+    public function effectiveCoverImagePosition(): string
+    {
+        $position = $this->cover_image_position;
+
+        return is_string($position) && array_key_exists($position, self::coverImagePositions())
+            ? $position
+            : 'center';
     }
 
     public function shouldShowCoverImage(): bool
