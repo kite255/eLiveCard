@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Invitee;
+use App\Support\PrivateInvitationAccess;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -122,10 +123,7 @@ class RsvpController extends Controller
             })
             ->firstOrFail();
 
-        abort_unless($invitee->event && $invitee->event->status !== 'cancelled', 403);
-        abort_unless(blank($invitee->card_status) || in_array($invitee->card_status, [
-            Invitee::CARD_STATUS_ACTIVE, Invitee::CARD_STATUS_USED, 'sent', 'generated',
-        ], true), 403);
+        abort_unless(PrivateInvitationAccess::allows($invitee), 403);
 
         return $invitee;
     }
