@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Event;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Throwable;
 
@@ -41,9 +42,19 @@ final class InvitationCoverPreview
             : null;
     }
 
+    public static function guestDisplayName(?string $name): string
+    {
+        $name = trim((string) $name);
+
+        // Preserve deliberately mixed-case spelling; normalize all-caps names for display only.
+        return $name === Str::upper($name) ? Str::title(Str::lower($name)) : Str::ucfirst($name);
+    }
+
     public static function appearance(array $state): array
     {
         $event = new Event([
+            'show_hero_message' => $state['show_hero_message'] ?? true,
+            'cover_image_position' => $state['cover_image_position'] ?? 'center',
             'show_cover_image' => (bool) ($state['show_cover_image'] ?? true),
             'show_cover_gradient' => (bool) ($state['show_cover_gradient'] ?? true),
             'cover_gradient_color' => $state['cover_gradient_color'] ?? null,
@@ -57,6 +68,8 @@ final class InvitationCoverPreview
         $bottom = $color === Event::DEFAULT_COVER_GRADIENT_COLOR ? '12, 23, 44' : $rgb;
 
         return [
+            'showHeroMessage' => $event->shouldShowHeroMessage(),
+            'coverPosition' => $event->effectiveCoverImagePosition(),
             'showCover' => $event->shouldShowCoverImage(),
             'showGradient' => $event->shouldShowCoverGradient(),
             'gradient' => "linear-gradient(180deg, rgba($top, {$alphas[0]}) 0%, rgba($top, {$alphas[1]}) 40%, rgba($bottom, {$alphas[2]}) 100%)",
@@ -114,7 +127,7 @@ final class InvitationCoverPreview
             $sections['gallery'] = 'Gallery';
         }
         if ($enabled('show_organizer_contact') && $phone !== '') {
-            $sections['contact'] = 'Organizer Contact';
+            $sections['contact'] = 'Contact';
         }
 
         return [
