@@ -63,6 +63,17 @@ class GenerateInviteeCardJob implements ShouldQueue
             return;
         }
 
+        if (in_array($invitee->card_status, ['blocked', 'cancelled'], true)) {
+            AuditLogService::record(
+                action: 'card_generation.inactive_invitation_skipped',
+                subject: $invitee,
+                eventId: $invitee->event_id,
+                description: 'Card generation skipped because the invitation is blocked or cancelled.',
+            );
+
+            return;
+        }
+
         /*
         |--------------------------------------------------------------------------
         | Important Rule
@@ -424,8 +435,10 @@ class GenerateInviteeCardJob implements ShouldQueue
 
         $generatedCard = $invitee->latestGeneratedCard;
 
-        if ($generatedCard) {
-            $generatedCard->markAsFailed();
+        if ($generatedCard && in_array($generatedCard->status, [GeneratedCard::STATUS_PENDING, GeneratedCard::STATUS_GENERATING], true)) {
+            GeneratedCard::query()->whereKey($generatedCard->id)
+                ->whereIn('status', [GeneratedCard::STATUS_PENDING, GeneratedCard::STATUS_GENERATING])
+                ->update(['status' => GeneratedCard::STATUS_FAILED]);
         }
 
         AuditLogService::record(
