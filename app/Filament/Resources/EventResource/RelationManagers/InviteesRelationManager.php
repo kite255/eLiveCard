@@ -1952,6 +1952,44 @@ class InviteesRelationManager extends RelationManager
 
                     // Show Resend instead of Send after the current phone's invitation
                     // has been submitted. Explicit confirmation authorizes an audited resend.
+                    Tables\Actions\Action::make('retry_failed_whatsapp_invitation')
+                        ->label('Retry Failed WhatsApp')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner()
+                            && $record->card_status === Invitee::CARD_STATUS_ACTIVE
+                            && filled($record->short_code)
+                            && filled(WhatsAppPhone::normalize((string) $record->phone))
+                            && ! (bool) $record->whatsapp_in_flight
+                            && ! (bool) $record->whatsapp_ever_submitted
+                            && $this->displayWhatsAppStatus($record) === 'failed')
+                        ->requiresConfirmation()
+                        ->modalHeading(fn (Invitee $record): string => 'Retry WhatsApp invitation for '.$record->name.'?')
+                        ->modalDescription('Retry only this invitation using the active invitation template. Pending, accepted and uncertain submissions are excluded.')
+                        ->modalSubmitActionLabel('Retry WhatsApp')
+                        ->action(function (Invitee $record): void {
+                            abort_unless($this->canSendMessagesForOwner()
+                                && (int) $record->event_id === (int) $this->getOwnerRecord()->id, 403);
+                            if (! $this->generatedCardFileExists($record)) {
+                                $this->brandedNotification()->title('Invitation card unavailable')
+                                    ->body('Generate the invitation card before retrying WhatsApp.')->warning()->send();
+                                return;
+                            }
+                            $result = app(\App\Services\WhatsAppFailedRetryService::class)
+                                ->retry($this->getOwnerRecord(), (int) $record->id);
+
+                            $notification = $this->brandedNotification();
+                            if (isset($result['error'])) {
+                                $notification->title('WhatsApp retry unavailable')->body($result['error'])->danger()->send();
+                            } elseif ($result['queued'] === 1) {
+                                $notification->title('WhatsApp retry queued')
+                                    ->body('Only this invitee was queued. Delivery is not yet confirmed.')->success()->send();
+                            } else {
+                                $notification->title('WhatsApp retry not queued')
+                                    ->body('The invitation is no longer eligible or the request failed. Check its current status.')->warning()->send();
+                            }
+                        }),
+
                     $this->resendInvitationAction('whatsapp'),
                     $this->resendInvitationAction('sms'),
 
