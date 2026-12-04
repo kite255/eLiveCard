@@ -72,12 +72,6 @@
         default => 'background:#FFF7ED;color:#C2410C;border-color:#FED7AA;',
     };
 
-    $guestSummaryLabel = match ($rsvpStatus) {
-        'attending', 'confirmed' => max(1, $confirmedGuests ?: $allowedGuests).' confirmed',
-        'not_attending', 'declined' => '0 confirmed',
-        default => 'Not confirmed',
-    };
-
     $tableNumber = $invitee->table_number ?? null;
 
     $serialNumber = $invitee->serial_number
@@ -599,65 +593,44 @@
         </section>
     @endif
 
-    <section id="rsvp" class="soft-card mt-4 rounded-[28px] p-5">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-                <p class="text-xs font-black uppercase tracking-[0.22em] text-[#FD9618]">
-                    RSVP
-                </p>
+    <section id="rsvp" class="soft-card mt-4 rounded-[28px] p-5 scroll-mt-24">
+        @php
+            $hasResponse = $isAttending || in_array($rsvpStatus, ['not_attending', 'declined'], true);
+        @endphp
+        <h2 class="section-title">
+            {{ $hasResponse
+                ? ($isAttending ? $t['attendance_confirmed'] : ($language === 'sw' ? 'Hutahudhuria' : 'Unable to attend'))
+                : $t['confirm_attendance'] }}
+        </h2>
 
-                <h2 class="section-title mt-1">
-                    {{ $t['confirm_attendance'] }}
-                </h2>
-
-                <p class="mt-1 text-sm leading-6 muted">
-                    {{ $t['confirm_or_decline'] }}
-                </p>
-            </div>
-
-            <span
-                class="w-fit shrink-0 rounded-full border px-3 py-1 text-[11px] font-black"
-                style="{{ $rsvpColorClass }}"
-            >
-                {{ $rsvpLabel }}
-            </span>
-        </div>
-
-        <form
-            method="POST"
-            action="{{ route('invitee.rsvp', $invitee->short_code) }}"
-            class="mt-5"
-        >
-            @csrf
-
-            <input
-                type="hidden"
-                name="lang"
-                value="{{ $language }}"
-            >
-
-            <button
-                type="submit"
-                name="status"
-                value="attending"
-                class="btn w-full bg-[#213B73] text-white"
-            >
+        @if ($hasResponse)
+            <p class="mt-2 text-sm leading-6 muted" role="status">
                 {{ $isAttending
-                    ? $t['attendance_confirmed']
-                    : $t['confirm_button']
-                }}
-            </button>
+                    ? ($language === 'sw' ? 'Asante kwa kuthibitisha kuwa utahudhuria.' : 'Thank you for confirming your attendance.')
+                    : ($language === 'sw' ? 'Asante. Jibu lako limehifadhiwa.' : 'Thank you. Your response has been recorded.') }}
+            </p>
+            <details class="mt-4">
+                <summary class="cursor-pointer text-sm font-semibold text-[#213B73]">
+                    {{ $language === 'sw' ? 'Badili jibu lako' : 'Change response' }}
+                </summary>
+        @endif
 
-            <button
-                type="submit"
-                name="status"
-                value="not_attending"
-                formnovalidate
-                class="btn mt-3 w-full bg-white text-red-700 ring-1 ring-red-200"
-            >
+        <form method="POST" action="{{ route('invitee.rsvp', $invitee->short_code) }}" class="mt-4">
+            @csrf
+            <input type="hidden" name="lang" value="{{ $language }}">
+            <button type="submit" name="status" value="attending"
+                class="btn w-full bg-[#213B73] text-white">
+                {{ $t['confirm_button'] }}
+            </button>
+            <button type="submit" name="status" value="not_attending"
+                class="btn mt-2 w-full bg-white text-red-700 ring-1 ring-red-200">
                 {{ $t['decline_button'] }}
             </button>
         </form>
+
+        @if ($hasResponse)
+            </details>
+        @endif
     </section>
 
     <section class="soft-card mt-4 rounded-[28px] p-5">
