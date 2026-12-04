@@ -407,7 +407,7 @@ class InviteeInvitationService
             return $this->result('failed', 'No active SMS invitation template is configured.');
         }
 
-        return Cache::lock('force-sms-invitation-'.$event->id.'-'.$invitee->id, 30)
+        return Cache::lock('direct-invitation-sms-'.$event->id.'-'.$invitee->id, 90)
             ->block(3, function () use ($event, $invitee, $template, $reason): array {
                 $invitee->refresh()->loadMissing(['event', 'cardType']);
 
@@ -420,8 +420,9 @@ class InviteeInvitationService
                 }
 
                 // A force resend must not bypass an in-flight invitation.
-                if ($invitee->last_message_channel === 'sms'
-                    && in_array((string) $invitee->last_message_status, ['queued', 'pending', 'sending', 'processing'], true)) {
+                if (($invitee->last_message_channel === 'sms'
+                    && in_array((string) $invitee->last_message_status, ['queued', 'pending', 'sending', 'processing'], true))
+                    || $this->smsInvitationInFlight($invitee)) {
                     return $this->result('skipped', 'An SMS is already queued or processing. Resolve it before forcing a resend.');
                 }
 
