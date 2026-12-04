@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Invitee;
+use App\Support\PrivateInvitationAccess;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Response;
 
@@ -18,6 +19,8 @@ class InviteeLocationController extends Controller
         if (! $invitee || ! $invitee->event) {
             return response('Location not found.', 404);
         }
+
+        abort_unless(PrivateInvitationAccess::allows($invitee), 403);
 
         $event = $invitee->event;
 
