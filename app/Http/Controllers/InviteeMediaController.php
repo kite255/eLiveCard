@@ -38,8 +38,7 @@ class InviteeMediaController extends Controller
     {
         abort_unless($photo->isPhoto() && $photo->hasStoredFile(), 404);
 
-        // Existing uploads remain readable until the storage migration is validated.
-        $disk = Storage::disk('public');
+        $disk = Storage::disk($photo->storageDisk());
         $mime = $disk->mimeType($photo->file_path);
         abort_unless(in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true), 404);
 
