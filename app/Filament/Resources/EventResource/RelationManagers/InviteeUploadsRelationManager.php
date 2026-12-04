@@ -339,7 +339,7 @@ class InviteeUploadsRelationManager extends RelationManager
                     ->icon('heroicon-o-arrow-top-right-on-square')
                     ->color('gray')
                     ->url(fn (InviteeUpload $record): ?string => filled($record->file_path)
-                        ? Storage::disk('public')->url($record->file_path)
+                        ? route('admin.invitee-media', ['photo' => $record->id])
                         : null)
                     ->openUrlInNewTab()
                     ->visible(fn (InviteeUpload $record): bool =>
