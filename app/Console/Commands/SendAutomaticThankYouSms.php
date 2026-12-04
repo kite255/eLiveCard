@@ -83,6 +83,16 @@ class SendAutomaticThankYouSms extends Command
                                 continue;
                             }
 
+                            if (config('scheduled_sms.enabled', false)) {
+                                try {
+                                    $body = $renderer->render((string) $template->content, $invitee);
+                                    $policy->sendCustomMessage($invitee, $body, 'thank_you');
+                                } catch (Throwable $exception) {
+                                    report($exception);
+                                }
+                                continue;
+                            }
+
                             $claimed = DB::table('automatic_thank_you_sends')->insertOrIgnore([
                                 'event_id' => $event->id,
                                 'invitee_id' => $invitee->id,

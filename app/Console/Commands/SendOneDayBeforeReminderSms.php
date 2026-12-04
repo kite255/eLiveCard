@@ -47,10 +47,22 @@ class SendOneDayBeforeReminderSms extends Command
                 ->where('rsvp_status', Invitee::RSVP_STATUS_ATTENDING)
                 ->whereNotNull('phone')
                 ->where('phone', '!=', '')
-                ->where(function ($query) {
-                    $query
-                        ->whereNull('reminder_sms_status')
-                        ->orWhere('reminder_sms_status', '!=', Invitee::SMS_STATUS_SENT);
+                ->when(config('scheduled_sms.enabled', false), function ($query): void {
+                    $query->whereNotExists(function ($claim): void {
+                        $claim->selectRaw('1')->from('event_reminder_sms_claims')
+                            ->whereColumn('event_reminder_sms_claims.event_id', 'invitees.event_id')
+                            ->whereColumn('event_reminder_sms_claims.invitee_id', 'invitees.id')
+                            ->where('purpose', 'attending_reminder');
+                    })->whereDoesntHave('smsLogs', function ($logs): void {
+                        $logs->whereColumn('sms_logs.event_id', 'invitees.event_id')
+                            ->where('sms_type', 'attending_reminder')
+                            ->whereIn('status', ['pending', 'queued', 'sending', 'accepted', 'logged', 'sent', 'delivered', 'unknown']);
+                    });
+                }, function ($query): void {
+                    $query->where(function ($query): void {
+                        $query->whereNull('reminder_sms_status')
+                            ->orWhere('reminder_sms_status', '!=', Invitee::SMS_STATUS_SENT);
+                    });
                 })
                 ->get();
 

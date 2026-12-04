@@ -211,6 +211,12 @@ class ReminderSmsService
             return false;
         }
 
+        if (config('scheduled_sms.enabled', false)
+            && in_array($smsType, ScheduledSmsDeliveryEvidence::REMINDER_TYPES, true)
+            && ! app(ScheduledSmsDeliveryEvidence::class)->claim($invitee, $smsType)) {
+            return false;
+        }
+
         $smsLog = SmsLog::create([
             'event_id' => $invitee->event_id,
             'invitee_id' => $invitee->id,
