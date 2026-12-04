@@ -5,6 +5,10 @@
 
     $event = $event ?? $invitee->event ?? null;
 
+    $language = in_array(($language ?? 'en'), ['en', 'sw'], true)
+        ? $language
+        : 'en';
+
     $eventName = $event?->title
         ?? $event?->name
         ?? 'eLive Event';
@@ -15,11 +19,11 @@
 
     $formattedDate = $eventDate
         ? Carbon::parse($eventDate)->format('d M Y')
-        : 'Date will be shared';
+        : ($language === 'sw' ? 'Tarehe itatolewa' : 'Date will be shared');
 
     $formattedTime = $eventTime
         ? Carbon::parse($eventTime)->format('h:i A')
-        : 'Time will be shared';
+        : ($language === 'sw' ? 'Muda utatolewa' : 'Time will be shared');
 
     $formattedEndTime = $eventEndTime
         ? Carbon::parse($eventEndTime)->format('h:i A')
@@ -32,7 +36,7 @@
     $venue = $event?->venue_name
         ?? $event?->venue
         ?? $event?->location
-        ?? 'Venue will be shared';
+        ?? ($language === 'sw' ? 'Mahali patatajwa' : 'Venue will be shared');
 
     $venueAddress = $event?->venue_address ?? null;
     $hasVenue = filled($event?->venue_name) || filled($venueAddress);
@@ -174,9 +178,7 @@
     $eventInProgress = ($event?->isActive() ?? false) && $eventDateTime && $eventDateTime->lte(now());
     $hasCountdown = $showCountdown && !$eventCompleted && $eventDateTime?->isFuture() && filled($eventTime);
 
-    $language = in_array(($language ?? 'en'), ['en', 'sw'], true)
-        ? $language
-        : 'en';
+
 
     $loveStory = $loveStory
         ?? ($language === 'sw'
@@ -283,7 +285,7 @@
 <html lang="{{ $language }}">
 <head>
     <meta charset="UTF-8">
-    <title>{{ $eventName }} - Invitation</title>
+    <title>{{ $eventName }} - {{ $t['private_invitation'] }}</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#213B73">
     <meta name="robots" content="noindex,nofollow,noarchive">
@@ -544,7 +546,7 @@
             <div class="mt-3 overflow-hidden rounded-[24px] bg-slate-50 ring-1 ring-slate-200">
                 <img
                     src="{{ $generatedCardUrl }}"
-                    alt="Personalized invitation card for {{ $invitee->name }}"
+                    alt="{{ $language === 'sw' ? 'Kadi ya mwaliko ya' : 'Invitation card for' }} {{ $invitee->name }}"
                     class="h-auto w-full object-contain"
                     loading="lazy"
                 >
@@ -627,7 +629,7 @@
         @if ($errors->any())
             <div class="rounded-3xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
                 <p class="font-black">
-                    Please check the form and try again.
+                    {{ $language === 'sw' ? 'Tafadhali hakiki taarifa zako na ujaribu tena.' : 'Please check the form and try again.' }}
                 </p>
 
                 <ul class="mt-2 list-inside list-disc">
@@ -648,7 +650,7 @@
             @if ($showCoverImage && $coverImageUrl)
                 <img
                     src="{{ $coverImageUrl }}"
-                    alt="Cover image for {{ $eventName }}"
+                    alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}"
                     class="h-44 w-full object-cover sm:h-56"
                 >
             @endif
@@ -1018,7 +1020,7 @@
         const minutesEl = document.getElementById('countdownMinutes');
 
         if (!targetValue) {
-            message.textContent = 'Event date will be shared soon.';
+            message.textContent = @json($language === 'sw' ? 'Tarehe ya tukio itatolewa hivi karibuni.' : 'Event date will be shared soon.');
             return;
         }
 
@@ -1032,7 +1034,7 @@
             const distance = target - Date.now();
 
             if (Number.isNaN(target)) {
-                message.textContent = 'Event date will be shared soon.';
+                message.textContent = @json($language === 'sw' ? 'Tarehe ya tukio itatolewa hivi karibuni.' : 'Event date will be shared soon.');
                 return;
             }
 
@@ -1055,7 +1057,7 @@
             daysEl.textContent = twoDigits(days);
             hoursEl.textContent = twoDigits(hours);
             minutesEl.textContent = twoDigits(minutes);
-            message.textContent = 'We look forward to seeing you.';
+            message.textContent = @json($language === 'sw' ? 'Tunatarajia kukuona.' : 'We look forward to seeing you.');
         }
 
         updateCountdown();
