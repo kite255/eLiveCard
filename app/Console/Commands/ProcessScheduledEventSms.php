@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Jobs\SendScheduledEventSmsRecipient;
 use App\Models\ScheduledEventSms;
+use App\Services\ScheduledSmsDeliveryEvidence;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -11,7 +12,7 @@ class ProcessScheduledEventSms extends Command
 {
     protected $signature = 'sms:process-scheduled-events';
 
-    protected $description = 'Dispatch due custom event SMS recipients and reconcile campaign processing status.';
+    protected $description = 'Dispatch due event reminder SMS recipients and reconcile campaign processing status.';
 
     public function handle(): int
     {
@@ -19,9 +20,9 @@ class ProcessScheduledEventSms extends Command
             return self::SUCCESS;
         }
 
-        // Only custom reminders are eligible until the standard automatic
-        // reminder and thank-you paths use coordinated deduplication.
-        ScheduledEventSms::query()->where('purpose', 'custom_reminder')
+        // Thank-you dispatch remains disabled pending legacy manual reconciliation.
+        $purposes = [...ScheduledSmsDeliveryEvidence::REMINDER_TYPES, 'custom_reminder'];
+        ScheduledEventSms::query()->whereIn('purpose', $purposes)
             ->where('status', 'scheduled')->where('scheduled_at', '<=', now()->utc())
             ->chunkById(50, function ($schedules): void {
                 foreach ($schedules as $schedule) {
@@ -31,7 +32,7 @@ class ProcessScheduledEventSms extends Command
                 }
             });
 
-        ScheduledEventSms::query()->where('purpose', 'custom_reminder')
+        ScheduledEventSms::query()->whereIn('purpose', $purposes)
             ->where('status', 'processing')->chunkById(50, function ($schedules): void {
                 foreach ($schedules as $schedule) {
                     // A durable sending claim is never automatically released.
