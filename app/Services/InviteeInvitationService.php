@@ -112,6 +112,7 @@ class InviteeInvitationService
                 eventId: (int) $event->id,
                 inviteeId: (int) $invitee->id,
                 customMessage: $message,
+                phoneGeneration: (int) $invitee->invitation_phone_generation,
             );
 
             $invitee->forceFill([
@@ -452,6 +453,7 @@ class InviteeInvitationService
                         inviteeId: (int) $invitee->id,
                         customMessage: $message,
                         forceResend: true,
+                        phoneGeneration: (int) $invitee->invitation_phone_generation,
                     );
 
                     $invitee->forceFill([
