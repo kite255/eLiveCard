@@ -20,8 +20,7 @@ class ProcessScheduledEventSms extends Command
             return self::SUCCESS;
         }
 
-        // Thank-you dispatch remains disabled pending legacy manual reconciliation.
-        $purposes = [...ScheduledSmsDeliveryEvidence::REMINDER_TYPES, 'custom_reminder'];
+        $purposes = [...ScheduledSmsDeliveryEvidence::REMINDER_TYPES, 'custom_reminder', 'thank_you'];
         ScheduledEventSms::query()->whereIn('purpose', $purposes)
             ->where('status', 'scheduled')->where('scheduled_at', '<=', now()->utc())
             ->chunkById(50, function ($schedules): void {
