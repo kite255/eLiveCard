@@ -386,6 +386,32 @@ class InviteesRelationManager extends RelationManager
             ->selectRaw('('.$service->expression().') AS current_status')->first()?->current_status;
     }
 
+    protected function failedWhatsAppRetryCount(?array $ids = null): int
+    {
+        $event = $this->getOwnerRecord();
+        if (! app(\App\Services\InviteeInvitationService::class)->template($event, 'whatsapp')) {
+            return 0;
+        }
+        $count = 0;
+        app(\App\Services\WhatsAppFailedRetryService::class)->eligibleQuery($event)
+            ->when($ids !== null, fn ($query) => $query->whereKey($ids))
+            ->with('latestGeneratedCard')
+            ->chunkById(100, function ($records) use (&$count, $ids): void {
+                foreach ($records as $record) {
+                    if (filled(WhatsAppPhone::normalize((string) $record->phone))
+                        && ($ids === null || $this->generatedCardFileExists($record))) {
+                        $count++;
+                    }
+                }
+            });
+        return $count;
+    }
+
+    protected function selectedFailedWhatsAppRetryCount(): int
+    {
+        return $this->failedWhatsAppRetryCount($this->getSelectedTableRecords()->modelKeys());
+    }
+
     protected function refreshInviteeDelivery(Invitee $record): array
     {
         $record->refresh();
@@ -1432,8 +1458,8 @@ class InviteesRelationManager extends RelationManager
 
                 Tables\Actions\ActionGroup::make([
                     Tables\Actions\Action::make('retry_failed_whatsapp')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
-                        ->label('Retry Failed WhatsApp')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->failedWhatsAppRetryCount() > 0)
+                        ->label(fn (): string => 'Retry Failed WhatsApp ('.$this->failedWhatsAppRetryCount().')')
                         ->icon('heroicon-o-arrow-path')
                         ->color('gray')
                         ->modalHeading('Retry Failed WhatsApp Messages')
@@ -1990,7 +2016,8 @@ class InviteesRelationManager extends RelationManager
                             && filled(WhatsAppPhone::normalize((string) $record->phone))
                             && ! (bool) $record->whatsapp_in_flight
                             && ! (bool) $record->whatsapp_ever_submitted
-                            && $this->displayWhatsAppStatus($record) === 'failed')
+                            && $this->displayWhatsAppStatus($record) === 'failed'
+                            && $this->failedWhatsAppRetryCount([(int) $record->id]) > 0)
                         ->requiresConfirmation()
                         ->modalHeading(fn (Invitee $record): string => 'Retry WhatsApp invitation for '.$record->name.'?')
                         ->modalDescription('Retry only this invitation using the active invitation template. Pending, accepted and uncertain submissions are excluded.')
@@ -2474,13 +2501,13 @@ class InviteesRelationManager extends RelationManager
                         }),
 
                     Tables\Actions\BulkAction::make('retry_failed_selected_whatsapp')
-                        ->label('Retry Failed WhatsApp')
+                        ->label(fn (): string => 'Retry Failed WhatsApp ('.$this->selectedFailedWhatsAppRetryCount().')')
                         ->icon('heroicon-o-arrow-path')
                         ->color('warning')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->selectedFailedWhatsAppRetryCount() > 0)
                         ->requiresConfirmation()
                         ->modalHeading('Retry selected failed WhatsApp invitations')
-                        ->modalDescription(fn (): string => $this->getSelectedTableRecords()->count().' selected. Only eligible failed invitations with generated cards will be queued; accepted and uncertain submissions are excluded.')
+                        ->modalDescription(fn (): string => $this->getSelectedTableRecords()->count().' selected; '.$this->selectedFailedWhatsAppRetryCount().' eligible for retry. Eligibility is checked again before queueing. Additional charges may apply.')
                         ->deselectRecordsAfterCompletion()
                         ->action(function (Collection $records): void {
                             abort_unless($this->canSendMessagesForOwner(), 403);
