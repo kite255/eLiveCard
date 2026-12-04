@@ -1236,8 +1236,8 @@ class InviteesRelationManager extends RelationManager
                             ->options([
                                 \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT => 'Not Yet Sent SMS',
                                 \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP => 'Failed WhatsApp',
-                                \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED => 'WhatsApp Sent — Not Delivered (24h+)',
-                                \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE => 'All Active Invitees',
+                                \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_SMS => 'Failed SMS',
+                                \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE => 'All Active Invitees — Unsent SMS Only',
                             ])
                             ->default(\App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT)
                             ->required()
@@ -1255,7 +1255,7 @@ class InviteesRelationManager extends RelationManager
                         abort_unless(in_array($scope, [
                             \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT,
                             \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP,
-                            \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED,
+                            \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_SMS,
                             \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE,
                         ], true), 422);
 
@@ -2890,6 +2890,42 @@ class InviteesRelationManager extends RelationManager
                         ->requiresConfirmation()
                         ->deselectRecordsAfterCompletion()
                         ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'sms')),
+
+                    Tables\Actions\BulkAction::make('resend_selected_sms_invitations')
+                        ->label('Resend Selected SMS')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->modalHeading('Resend SMS Invitations')
+                        ->modalDescription(fn (): string => $this->getSelectedTableRecords()->count().' selected invitees. Only previously submitted invitation SMS for active cards will be resent. WhatsApp status does not restrict SMS. Additional SMS charges may apply.')
+                        ->modalSubmitActionLabel('Resend Selected SMS')
+                        ->requiresConfirmation()
+                        ->deselectRecordsAfterCompletion()
+                        ->action(function (Collection $records): void {
+                            abort_unless($this->canSendMessagesForOwner(), 403);
+                            $event = $this->getOwnerRecord();
+                            $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
+                            $sender = app(\App\Services\InviteeInvitationService::class);
+                            foreach ($records as $record) {
+                                if (! $record instanceof Invitee || (int) $record->event_id !== (int) $event->id
+                                    || ! $this->displayHasInvitationSubmission($record, 'sms')) {
+                                    $counts['skipped']++;
+                                    continue;
+                                }
+                                try {
+                                    $result = $sender->forceResendSms($event, $record, 'Selected SMS resend confirmed by administrator.');
+                                    $status = $result['status'] ?? 'failed';
+                                    $counts[array_key_exists($status, $counts) ? $status : 'failed']++;
+                                } catch (Throwable $error) {
+                                    report($error);
+                                    $counts['failed']++;
+                                }
+                            }
+                            $this->brandedNotification()->title('SMS resend requests processed')
+                                ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Queue acceptance does not confirm delivery.")
+                                ->color($counts['failed'] > 0 ? 'warning' : 'success')->persistent()->send();
+                            $this->dispatch('$refresh');
+                        }),
                 ]),
             ]);
     }
@@ -3180,7 +3216,7 @@ class InviteesRelationManager extends RelationManager
         if (! in_array($scope, [
             \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT,
             \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP,
-            \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED,
+            \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_SMS,
             \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE,
         ], true)) {
             return 0;
