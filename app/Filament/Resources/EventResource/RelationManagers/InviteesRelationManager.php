@@ -1422,14 +1422,14 @@ class InviteesRelationManager extends RelationManager
                     Tables\Actions\Action::make('compose_scheduled_reminder')
                         ->visible(fn (): bool => $this->canComposeInviteeSms())
                         ->label('Reminder')->icon('heroicon-o-bell')
-                        ->modalHeading('Compose Reminder SMS')->modalSubmitActionLabel('Submit SMS')
+                        ->modalHeading('Compose Reminder SMS')->modalSubmitActionLabel(fn (): string => \App\Filament\Support\ScheduledSmsResendFields::submitLabel((end($this->mountedTableActionsData) ?: [])))
                         ->form(fn (): array => $this->inviteeScheduledSmsFields(false, true))
                         ->action(fn (array $data) => $this->saveInviteeScheduledSms($data, false, $this->toolbarTargetIds((string) ($data['target_scope'] ?? '')))),
 
                     Tables\Actions\Action::make('compose_scheduled_thank_you')
                         ->visible(fn (): bool => $this->canComposeInviteeSms())
                         ->label('Thank You')->icon('heroicon-o-heart')
-                        ->modalHeading('Compose Thank You SMS')->modalSubmitActionLabel('Submit SMS')
+                        ->modalHeading('Compose Thank You SMS')->modalSubmitActionLabel(fn (): string => \App\Filament\Support\ScheduledSmsResendFields::submitLabel((end($this->mountedTableActionsData) ?: [])))
                         ->form(fn (): array => $this->inviteeScheduledSmsFields(true, true))
                         ->action(fn (array $data) => $this->saveInviteeScheduledSms($data, true, $this->toolbarTargetIds((string) ($data['target_scope'] ?? '')))),
 
@@ -1771,14 +1771,14 @@ class InviteesRelationManager extends RelationManager
                         ->label('Reminder SMS')->icon('heroicon-o-bell')
                         ->visible(fn (): bool => $this->canComposeInviteeSms())
                         ->form(fn (): array => $this->inviteeScheduledSmsFields(false, false))
-                        ->modalSubmitActionLabel('Submit SMS')
+                        ->modalSubmitActionLabel(fn (): string => \App\Filament\Support\ScheduledSmsResendFields::submitLabel((end($this->mountedTableActionsData) ?: [])))
                         ->action(fn (Invitee $record, array $data) => $this->saveInviteeScheduledSms($data, false, [$record->id])),
 
                     Tables\Actions\Action::make('compose_individual_thank_you')
                         ->label('Thank You SMS')->icon('heroicon-o-heart')
                         ->visible(fn (): bool => $this->canComposeInviteeSms())
                         ->form(fn (): array => $this->inviteeScheduledSmsFields(true, false))
-                        ->modalSubmitActionLabel('Submit SMS')
+                        ->modalSubmitActionLabel(fn (): string => \App\Filament\Support\ScheduledSmsResendFields::submitLabel((end($this->mountedTableActionsData) ?: [])))
                         ->action(fn (Invitee $record, array $data) => $this->saveInviteeScheduledSms($data, true, [$record->id])),
 
                     Tables\Actions\Action::make('edit_invitee')
@@ -2553,14 +2553,14 @@ class InviteesRelationManager extends RelationManager
                         ->label('Reminder SMS')->icon('heroicon-o-bell')
                         ->visible(fn (): bool => $this->canComposeInviteeSms())
                         ->form(fn (): array => $this->inviteeScheduledSmsFields(false, false))
-                        ->modalSubmitActionLabel('Submit SMS')
+                        ->modalSubmitActionLabel(fn (): string => \App\Filament\Support\ScheduledSmsResendFields::submitLabel(($this->mountedTableBulkActionData ?? [])))
                         ->action(fn (Collection $records, array $data) => $this->saveInviteeScheduledSms($data, false, $records->modelKeys())),
 
                     Tables\Actions\BulkAction::make('compose_selected_thank_you')
                         ->label('Thank You SMS')->icon('heroicon-o-heart')
                         ->visible(fn (): bool => $this->canComposeInviteeSms())
                         ->form(fn (): array => $this->inviteeScheduledSmsFields(true, false))
-                        ->modalSubmitActionLabel('Submit SMS')
+                        ->modalSubmitActionLabel(fn (): string => \App\Filament\Support\ScheduledSmsResendFields::submitLabel(($this->mountedTableBulkActionData ?? [])))
                         ->action(fn (Collection $records, array $data) => $this->saveInviteeScheduledSms($data, true, $records->modelKeys())),
 
                     Tables\Actions\BulkAction::make('send_selected_whatsapp_invitations')
