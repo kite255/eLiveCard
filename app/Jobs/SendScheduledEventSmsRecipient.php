@@ -8,6 +8,7 @@ use App\Models\ScheduledEventSms;
 use App\Models\ScheduledEventSmsRecipient;
 use App\Services\ScheduledEventSmsService;
 use App\Services\SmsService;
+use App\Services\ScheduledSmsDeliveryEvidence;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
@@ -58,9 +59,8 @@ class SendScheduledEventSmsRecipient implements ShouldQueue
                 return;
             }
 
-            // Standard reminder and thank-you types are deliberately disabled
-            // until their existing automatic send paths share a durable claim.
-            if (! in_array($schedule->purpose, ['custom_reminder', 'thank_you'], true)) {
+            // Standard reminders use the common claim inside SmsService.
+            if (! in_array($schedule->purpose, [...ScheduledSmsDeliveryEvidence::REMINDER_TYPES, 'custom_reminder', 'thank_you'], true)) {
                 $this->finish('skipped', 'Message type is not yet enabled for scheduled delivery.');
                 return;
             }
@@ -87,6 +87,14 @@ class SendScheduledEventSmsRecipient implements ShouldQueue
                 return;
             }
 
+            if (($schedule->purpose === 'rsvp_pending_reminder'
+                    && ! in_array($invitee->rsvp_status, [null, '', Invitee::RSVP_PENDING, Invitee::RSVP_MAYBE], true))
+                || (in_array($schedule->purpose, ['attending_reminder', 'event_day_reminder'], true)
+                    && $invitee->rsvp_status !== Invitee::RSVP_ATTENDING)) {
+                $this->finish('skipped', 'Recipient no longer matches the reminder type.');
+                return;
+            }
+
             if ($schedule->purpose === 'thank_you') {
                 // Share the existing automatic thank-you claim. Do not
                 // release it after an uncertain provider response.
@@ -105,6 +113,11 @@ class SendScheduledEventSmsRecipient implements ShouldQueue
             }
 
             $result = $sms->sendCustomMessage($invitee, $schedule->message, $schedule->purpose);
+
+            if (($result['status'] ?? '') === 'skipped') {
+                $this->finish('skipped', 'A prior reminder attempt already exists.');
+                return;
+            }
 
             if ($schedule->purpose === 'thank_you') {
                 DB::table('automatic_thank_you_sends')
