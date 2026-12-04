@@ -33,9 +33,9 @@
 
             @php($navigation = $completed ? array_diff_key($sections, array_flip(['gallery','wishes'])) : $sections)
             @if ($navigation)
-                <nav class="grid gap-2" style="grid-template-columns:repeat({{ min(3, count($navigation)) }}, minmax(0, 1fr))" aria-label="Preview sections">
+                <nav class="flex flex-wrap gap-2" aria-label="Preview sections">
                     @foreach ($navigation as $key => $label)
-                        <button type="button" x-on:click="section = @js($key)" x-bind:style="section === @js($key) ? 'background:#213B73;color:white' : 'background:white;color:#213B73'" class="min-h-[44px] min-w-0 break-words rounded-xl border px-2 py-2 text-sm font-semibold">{{ $label }}</button>
+                        <button type="button" x-on:click="section = @js($key)" x-bind:style="section === @js($key) ? 'background:#213B73;color:white;flex:1 1 calc((100% - 1rem) / 3)' : 'background:white;color:#213B73;flex:1 1 calc((100% - 1rem) / 3)'" class="min-h-[44px] min-w-0 break-words rounded-xl border px-2 py-2 text-sm font-semibold" style="flex:1 1 calc((100% - 1rem) / 3)">{{ $label }}</button>
                     @endforeach
                 </nav>
             @endif
