@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\GeneratedCard;
 use App\Models\Invitee;
+use App\Support\PrivateInvitationAccess;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -16,6 +17,8 @@ class PublicCardController extends Controller
             ->with(['event', 'cardType'])
             ->where('serial_number', $serialNumber)
             ->firstOrFail();
+
+        abort_unless(PrivateInvitationAccess::allows($invitee), 403);
 
         $cardPath = $this->resolveCardPath($invitee);
 
@@ -34,6 +37,8 @@ class PublicCardController extends Controller
         $invitee = Invitee::query()
             ->where('serial_number', $serialNumber)
             ->firstOrFail();
+
+        abort_unless(PrivateInvitationAccess::allows($invitee), 403);
 
         $cardPath = $this->resolveCardPath($invitee);
 
