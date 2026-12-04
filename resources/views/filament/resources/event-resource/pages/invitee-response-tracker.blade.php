@@ -592,7 +592,7 @@
                         <th>RSVP</th>
                         <th>Guests</th>
                         <th>RSVP Date</th>
-                        <th>Comment</th>
+                        <th>Message / Reply</th>
                         <th>Resend</th>
                     </tr>
                 </thead>
@@ -600,61 +600,18 @@
                 <tbody>
                     @forelse ($invitees as $invitee)
                         @php
-                            $conversationCollection = $invitee->relationLoaded('conversations')
-                                ? $invitee->conversations
-                                : collect();
+                            $smsStatus = $normalizeDeliveryStatus($invitee->invitation_sms_status ?: 'not_sent', 'sms');
+                            $whatsappStatus = $normalizeDeliveryStatus($invitee->tracker_whatsapp_status ?: 'unknown', 'whatsapp');
 
-                            $smsLog = $conversationCollection
-                                ->where('channel', 'sms')
-                                ->where('direction', 'outgoing')
-                                ->sortByDesc('created_at')
-                                ->first();
+                            $hasSms = $smsStatus !== 'not_sent';
+                            $hasWhatsapp = $whatsappStatus !== 'not_sent';
 
-                            $whatsappLog = $conversationCollection
-                                ->where('channel', 'whatsapp')
-                                ->where('direction', 'outgoing')
-                                ->sortByDesc('created_at')
-                                ->first();
-
-                            if (! $invitee->relationLoaded('conversations')) {
-                                $smsLog = $invitee->conversations()
-                                    ->where('channel', 'sms')
-                                    ->where('direction', 'outgoing')
-                                    ->latest()
-                                    ->first();
-
-                                $whatsappLog = $invitee->conversations()
-                                    ->where('channel', 'whatsapp')
-                                    ->where('direction', 'outgoing')
-                                    ->latest()
-                                    ->first();
-                            }
-
-                            $hasLegacySms = $legacySmsSent($invitee);
-                            $hasLegacyWhatsapp = $legacyWhatsappSent($invitee);
-
-                            $smsStatus = $smsLog
-                                ? $actualProviderStatus($smsLog, 'sms')
-                                : ($hasLegacySms
-                                    ? $normalizeDeliveryStatus(
-                                        $invitee->sms_status
-                                            ?? $invitee->invitation_sms_status
-                                            ?? 'sent',
-                                        'sms',
-                                    )
-                                    : 'not_sent');
-
-                            $whatsappStatus = $whatsappLog
-                                ? $actualProviderStatus($whatsappLog, 'whatsapp')
-                                : ($hasLegacyWhatsapp
-                                    ? $normalizeDeliveryStatus(
-                                        $invitee->last_message_status ?? 'sent',
-                                        'whatsapp',
-                                    )
-                                    : 'not_sent');
-
-                            $hasSms = filled($smsLog) || $hasLegacySms;
-                            $hasWhatsapp = filled($whatsappLog) || $hasLegacyWhatsapp;
+                            $smsTime = $invitee->invitation_sms_sent_at
+                                ? \Illuminate\Support\Carbon::parse($invitee->invitation_sms_sent_at)
+                                : null;
+                            $whatsappTime = $invitee->tracker_whatsapp_at
+                                ? \Illuminate\Support\Carbon::parse($invitee->tracker_whatsapp_at)
+                                : null;
 
                             $deliveryChannel = match (true) {
                                 $hasSms && $hasWhatsapp => 'multi',
@@ -663,37 +620,16 @@
                                 default => 'not_sent',
                             };
 
-                            $bestChannel = $deliveryPriority($whatsappStatus) >= $deliveryPriority($smsStatus)
-                                ? 'whatsapp'
-                                : 'sms';
-
-                            if (! $hasWhatsapp && $bestChannel === 'whatsapp') {
-                                $bestChannel = 'sms';
-                            }
-
-                            if (! $hasSms && $bestChannel === 'sms') {
-                                $bestChannel = 'whatsapp';
-                            }
-
+                            $bestChannel = $hasWhatsapp && (! $hasSms || $deliveryPriority($whatsappStatus) >= $deliveryPriority($smsStatus))
+                                ? 'whatsapp' : 'sms';
                             $deliveryStatus = $deliveryChannel === 'not_sent'
                                 ? 'not_sent'
                                 : ($bestChannel === 'whatsapp' ? $whatsappStatus : $smsStatus);
+                            $deliveryTime = $bestChannel === 'whatsapp' ? $whatsappTime : $smsTime;
 
-                            $bestLog = $bestChannel === 'whatsapp' ? $whatsappLog : $smsLog;
-
-                            $deliveryTime = $bestLog
-                                ? $actualProviderTime($bestLog, $deliveryStatus)
-                                : ($bestChannel === 'sms'
-                                    ? ($invitee->last_sms_sent_at ?? $invitee->sms_sent_at ?? $invitee->invitation_sms_sent_at)
-                                    : ($invitee->last_whatsapp_sent_at ?? null));
-
-                            $smsTime = $smsLog
-                                ? $actualProviderTime($smsLog, $smsStatus)
-                                : ($invitee->last_sms_sent_at ?? $invitee->sms_sent_at ?? $invitee->invitation_sms_sent_at);
-
-                            $whatsappTime = $whatsappLog
-                                ? $actualProviderTime($whatsappLog, $whatsappStatus)
-                                : ($invitee->last_whatsapp_sent_at ?? null);
+                            // Personal conversation history is independent from invitation delivery.
+                            $latestOutgoingReply = $invitee->conversations
+                                ->where('direction', 'outgoing')->sortByDesc('created_at')->first();
 
                             $hasOpenedInvitation = (bool) (
                                 $invitee->has_opened_invitation
@@ -804,6 +740,11 @@
                                 </div>
                                 @if ($invitee->last_reply_at)
                                     <div class="rsvp-meta">{{ $invitee->last_reply_at?->format('d M H:i') }}</div>
+                                @endif
+                                @if ($latestOutgoingReply)
+                                    <div class="rsvp-meta">Admin reply · {{ $latestOutgoingReply->created_at?->format('d M H:i') }}</div>
+                                    <div class="rsvp-comment" title="{{ $latestOutgoingReply->message }}">{{ $latestOutgoingReply->message }}</div>
+                                    <div class="rsvp-meta">{{ $formatStatus($latestOutgoingReply->status) }}</div>
                                 @endif
                             </td>
 
