@@ -102,3 +102,5 @@ User approved compact mobile-first viewer with correct event title, guest name, 
 ## Grouped invitation actions
 
 Consolidated private page actions into a shared responsive tile partial with primary, event details and engagement groups. Preserves server-derived available sections, card preparation state, existing calendar dialog, lifecycle filtering and section navigation. Empty groups omitted. Admin full preview uses the same tile partial with non-submitting controls. Dress code opens existing details; add photos links to existing gallery upload section. Countdown remains separate. Added rendering regression; run full suite before staging. No migration.
+
+User requested retaining the original Directions and Add to calendar buttons immediately below the hero. Restored the original markup in public page and admin hero preview, removed these actions from the grouped grid, and retained conditional visibility and calendar dialog. Event details group contains only configured program and dress code actions; omitted when empty.

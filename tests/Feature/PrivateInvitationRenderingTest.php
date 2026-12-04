@@ -76,7 +76,8 @@ class PrivateInvitationRenderingTest extends TestCase
         $this->get(route('invitee.page', ['shortCode' => $invitee->short_code, 'lang' => 'en']))
             ->assertOk()
             ->assertSee('id="primary-actions"', false)
-            ->assertSee('id="event-hero-actions"', false)
+            ->assertSeeInOrder(['id="event-hero-actions"', 'id="calendar-open"', 'id="invitation"', 'id="primary-actions"'], false)
+            ->assertDontSee('id="event-detail-actions"', false)
             ->assertSee('Your card is being prepared.')
             ->assertDontSee('id="engagement-actions"', false);
     }

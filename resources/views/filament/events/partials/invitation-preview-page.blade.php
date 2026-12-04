@@ -13,8 +13,6 @@
                 $primaryActions = [['label'=>'View card','icon'=>'view','primary'=>true], ['label'=>'Save card','icon'=>'download']];
                 foreach (['rsvp','contact'] as $key) if (isset($sections[$key]) && ($key !== 'rsvp' || !$completed)) $primaryActions[] = ['label'=>$sections[$key],'icon'=>$key,'section'=>$key];
                 $detailActions = [];
-                if ($directionsAvailable ?? false) $detailActions[] = ['label'=>'Directions','icon'=>'location'];
-                if ($calendarAvailable) $detailActions[] = ['label'=>'Add to calendar','icon'=>'calendar'];
                 if (isset($sections['program'])) $detailActions[] = ['label'=>$sections['program'],'icon'=>'program','section'=>'program'];
                 if (!$completed && filled($dressCode)) $detailActions[] = ['label'=>'Dress Code','icon'=>'dress','section'=>'details'];
                 $engagementActions = [];

@@ -558,8 +558,6 @@
             if (isset($sections[$key]) && ($key !== 'rsvp' || !$eventCompleted)) $primaryActions[] = $sectionAction($key);
         }
         $detailActions = [];
-        if (!$eventCompleted && $hasDirections) $detailActions[] = ['label' => $sw ? 'Maelekezo' : 'Directions', 'icon' => 'location', 'href' => route('invitee.location', $invitee->short_code), 'external' => true];
-        if ($calendarAvailable) $detailActions[] = ['label' => $sw ? 'Kalenda' : 'Add to calendar', 'icon' => 'calendar', 'calendar' => true];
         if (isset($sections['program'])) $detailActions[] = $sectionAction('program');
         if (!$eventCompleted && filled($dressCode)) $detailActions[] = $sectionAction('details', $t['dress_code'], 'dress');
         $engagementActions = [];
@@ -570,6 +568,22 @@
         }
         if (isset($sections['wishes'])) $engagementActions[] = $sectionAction('wishes');
     @endphp
+        @if ((!$eventCompleted && $hasDirections) || $calendarAvailable)
+            <div id="event-hero-actions" class="mt-2 flex flex-wrap gap-2">
+                @if (!$eventCompleted && $hasDirections)
+                    <a href="{{ route('invitee.location', $invitee->short_code) }}" target="_blank" rel="noopener noreferrer" class="hero-action">
+                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                        {{ $language === 'sw' ? 'Maelekezo' : 'Directions' }}
+                    </a>
+                @endif
+                @if ($calendarAvailable)
+                    <button type="button" class="hero-action" id="calendar-open" aria-haspopup="dialog" aria-controls="calendar-options">
+                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v5m-2.5-2.5h5"/></svg>
+                        {{ $language === 'sw' ? 'Ongeza kwenye kalenda' : 'Add to calendar' }}
+                    </button>
+                @endif
+            </div>
+        @endif
     <section id="invitation" class="soft-card mt-3 rounded-2xl p-3">
         <div class="flex items-center gap-2">
             <span class="text-[#213B73]">@include('invitees.partials.outline-icon', ['iconName' => 'ticket'])</span>
@@ -588,7 +602,7 @@
         @if ($detailActions)
             <div class="mt-3 border-t border-slate-100 pt-2">
                 <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ $sw ? 'Taarifa za tukio' : 'Event details' }}</h3>
-                @include('invitees.partials.action-grid', ['actions' => $detailActions, 'groupId' => 'event-hero-actions'])
+                @include('invitees.partials.action-grid', ['actions' => $detailActions, 'groupId' => 'event-detail-actions'])
             </div>
         @endif
         @if ($engagementActions)

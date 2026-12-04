@@ -32,3 +32,13 @@
                 @if ($showHeroMessage)<p class="mt-2 text-sm">{{ $message }}</p>@endif
             </div>
         </div>
+        @if (($directionsAvailable ?? false) || $calendarAvailable)
+            <div class="mt-2 flex gap-2">
+                @if ($directionsAvailable ?? false)
+                    <button type="button" disabled class="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1 rounded-xl border px-2 text-xs font-semibold" style="color:#213B73;border-color:#CBD5E1;background:white">@include('invitees.partials.outline-icon', ['iconName' => 'location']) Directions</button>
+                @endif
+                @if ($calendarAvailable)
+                    <button type="button" disabled class="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1 rounded-xl border px-2 text-xs font-semibold" style="color:#213B73;border-color:#CBD5E1;background:white">@include('invitees.partials.outline-icon', ['iconName' => 'calendar']) Add to calendar</button>
+                @endif
+            </div>
+        @endif
