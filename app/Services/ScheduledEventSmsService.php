@@ -75,6 +75,7 @@ class ScheduledEventSmsService
                 'created_by' => $actor->id,
                 'request_key' => $requestKey,
                 'purpose' => $purpose,
+                'send_mode' => $resendReason !== null ? ScheduledEventSms::MODE_RESEND : ScheduledEventSms::MODE_NORMAL,
                 'audience' => $audience,
                 'message' => $message,
                 'scheduled_at' => $scheduledAt->copy()->utc(),
@@ -279,6 +280,9 @@ class ScheduledEventSmsService
                 ->lockForUpdate()->findOrFail($scheduleId);
             if ($schedule->status !== 'scheduled') {
                 throw ValidationException::withMessages(['schedule' => 'Only pending schedules can be edited.']);
+            }
+            if ($schedule->send_mode === ScheduledEventSms::MODE_RESEND && $schedule->message !== $message) {
+                throw ValidationException::withMessages(['message' => 'Resend content was authorized when scheduled. Cancel and create a new resend to change the message.']);
             }
             $schedule->update(['scheduled_at' => $scheduledAt->copy()->utc(), 'message' => $message]);
         });
