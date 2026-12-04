@@ -89,14 +89,17 @@ Route::view('/terms', 'pages.terms')
 */
 Route::get('/i/{shortCode}', [InviteePageController::class, 'show'])
     ->where('shortCode', '[A-Za-z0-9]+')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('invitee.page');
 
 Route::post('/i/{shortCode}/rsvp', [RsvpController::class, 'submit'])
     ->where('shortCode', '[A-Za-z0-9]+')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('invitee.rsvp');
 
 Route::post('/i/{shortCode}/wish', [InviteePageController::class, 'storeWish'])
     ->where('shortCode', '[A-Za-z0-9]+')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('invitee.wish');
 
 Route::put(
@@ -105,10 +108,12 @@ Route::put(
 )
     ->where('shortCode', '[A-Za-z0-9]+')
     ->whereNumber('wish')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('invitee.wish.update');
 
 Route::post('/i/{shortCode}/photo', [InviteePageController::class, 'storePhoto'])
     ->where('shortCode', '[A-Za-z0-9]+')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('invitee.photo');
 
 Route::put(
@@ -117,6 +122,7 @@ Route::put(
 )
     ->where('shortCode', '[A-Za-z0-9]+')
     ->whereNumber('photo')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('invitee.photo.update');
 
 Route::delete(
@@ -125,6 +131,7 @@ Route::delete(
 )
     ->where('shortCode', '[A-Za-z0-9]+')
     ->whereNumber('photo')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('invitee.photo.delete');
 
 /*
@@ -145,6 +152,7 @@ Route::delete(
 */
 Route::get('/l/{shortCode}', InviteeLocationController::class)
     ->where('shortCode', '[A-Za-z0-9]+')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('invitee.location');
 
 /*
@@ -157,14 +165,17 @@ Route::get('/l/{shortCode}', InviteeLocationController::class)
 */
 Route::get('/rsvp/{token}', [RsvpController::class, 'show'])
     ->where('token', '[A-Za-z0-9]+')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('rsvp.show');
 
 Route::post('/rsvp/{token}', [RsvpController::class, 'submit'])
     ->where('token', '[A-Za-z0-9]+')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('rsvp.submit');
 
 Route::get('/rsvp/{token}/thank-you', [RsvpController::class, 'thankYou'])
     ->where('token', '[A-Za-z0-9]+')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('rsvp.thank-you');
 
 
@@ -205,10 +216,12 @@ Route::get(
 */
 Route::get('/card/{serialNumber}', [PublicCardController::class, 'show'])
     ->where('serialNumber', '[A-Za-z0-9\-]+')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('public.card.show');
 
 Route::get('/card/{serialNumber}/download', [PublicCardController::class, 'download'])
     ->where('serialNumber', '[A-Za-z0-9\-]+')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('public.card.download');
 
 /*
