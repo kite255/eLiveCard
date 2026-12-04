@@ -95,22 +95,13 @@ class SendScheduledEventSmsRecipient implements ShouldQueue
                 return;
             }
 
-            if ($schedule->purpose === 'thank_you'
-                && ! app(ScheduledSmsDeliveryEvidence::class)->claimThankYou($invitee)) {
-                $this->finish('skipped', 'Thank-you SMS already attempted.');
-                return;
-            }
-
             $result = $sms->sendCustomMessage($invitee, $schedule->message, $schedule->purpose);
 
             if (($result['status'] ?? '') === 'skipped') {
-                $this->finish('skipped', 'A prior reminder attempt already exists.');
+                $this->finish('skipped', 'A prior SMS attempt already exists.');
                 return;
             }
 
-            if ($schedule->purpose === 'thank_you') {
-                app(ScheduledSmsDeliveryEvidence::class)->finishThankYou($invitee, $result);
-            }
             // A negative outcome can be ambiguous after a provider timeout.
             // Never automatically release a sending claim for retry.
             $this->finish(
