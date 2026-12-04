@@ -346,101 +346,25 @@
             overflow-wrap: anywhere;
         }
 
-        .hero-cover {
-            position: absolute;
-            inset: 0;
-            width: 100%;
-            height: 100%;
-            object-fit: var(--hero-cover-fit, cover);
-            object-position: var(--hero-cover-position, center center);
-            z-index: -2;
+        .hero-card { padding: 0; }
+        .hero-photo { position: relative; overflow: hidden; background: var(--elive-blue); }
+        .hero-photo.is-framed { height: clamp(220px, 48vw, 310px); }
+        .hero-photo.is-framed .hero-cover { width: 100%; height: 100%; object-fit: var(--hero-cover-fit, cover); object-position: var(--hero-cover-position, center center); }
+        .hero-photo.is-original .hero-cover { display: block; width: 100%; height: auto; }
+        .hero-photo.has-gradient::after {
+            content: ""; position: absolute; inset: 0; pointer-events: none;
+            background: linear-gradient(180deg, rgba(var(--hero-gradient-top, 15, 23, 42), 0) 0%, rgba(var(--hero-gradient-top, 15, 23, 42), 0) 45%, rgba(var(--hero-gradient-bottom, 12, 23, 44), var(--hero-alpha-bottom, .94)) 100%);
         }
-
-        .hero-card.has-cover {
-            display: flex;
-            flex-direction: column;
-            justify-content: flex-end;
-            min-height: clamp(220px, 48vw, 310px);
-            background: var(--elive-blue);
-        }
-
-        .hero-card.has-cover::before {
-            content: "";
-            position: absolute;
-            inset: 0;
-            z-index: -1;
-            background: linear-gradient(180deg, rgba(var(--hero-gradient-top, 15, 23, 42), var(--hero-alpha-top, .10)) 0%, rgba(var(--hero-gradient-top, 15, 23, 42), var(--hero-alpha-middle, .56)) 40%, rgba(var(--hero-gradient-bottom, 12, 23, 44), var(--hero-alpha-bottom, .94)) 100%);
-            pointer-events: none;
-        }
-
+        .hero-info { padding: 1rem; text-align: center; }
         .hero-action {
             display: inline-flex; align-items: center; justify-content: center; gap: .375rem;
             flex: 1 1 0; min-width: 0; min-height: 44px; padding: .5rem .625rem;
-            border: 1px solid rgba(255,255,255,.55); border-radius: .625rem;
-            color: #fff; background: rgba(12,23,44,.35); font-size: .75rem; font-weight: 600;
-            text-align: center;
+            border: 1px solid #CBD5E1; border-radius: .75rem;
+            color: #213B73; background: white; font-size: .8125rem; font-weight: 600; text-align: center;
         }
-        .hero-action:focus-visible { outline: 2px solid white; outline-offset: 2px; }
-        .hero-card.has-cover { padding-top: 5rem; }
+        .hero-action:focus-visible { outline: 2px solid #213B73; outline-offset: 2px; }
         .calendar-dialog { width: min(92vw, 400px); max-height: 85dvh; margin: auto; border: 0; border-radius: 1rem; padding: 1rem; color: #213B73; background: white; }
         .calendar-dialog::backdrop { background: rgba(15,23,42,.55); }
-
-        .hero-card.has-cover .hero-heading {
-            text-shadow: 0 1px 5px rgba(0, 0, 0, .35);
-        }
-
-        /* At lighter settings give the text a localized shadow, without dimming the photo itself. */
-        .hero-card.has-cover.low-opacity {
-            text-shadow: 0 1px 3px #000, 0 0 7px rgba(0, 0, 0, .9);
-        }
-
-        .hero-card.has-cover.low-opacity .hero-heading {
-            text-shadow: inherit;
-        }
-
-        .hero-card.has-cover .hero-heading,
-        .hero-card.has-cover .hero-date,
-        .hero-card.has-cover .hero-message {
-            text-align: left;
-        }
-
-        .hero-card.has-cover .hero-date {
-            justify-content: flex-start;
-        }
-
-        .hero-card.has-cover .hero-message {
-            color: #fff;
-        }
-
-        @media (min-width: 640px) {
-            .hero-card.has-cover {
-                padding: 1.5rem;
-                min-height: 310px;
-            }
-        }
-
-        .hero-card.has-cover.has-original-cover {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr);
-            min-height: 0;
-            padding: 0;
-        }
-
-        .hero-card.has-cover.has-original-cover .hero-cover {
-            position: relative;
-            grid-area: 1 / 1;
-            align-self: start;
-            width: 100%;
-            height: auto;
-            object-fit: contain;
-        }
-
-        .hero-card.has-cover.has-original-cover .hero-original-content {
-            grid-area: 1 / 1;
-            align-self: end;
-            min-width: 0;
-            padding: 1rem;
-        }
 
         .btn {
             display: inline-flex;
@@ -563,39 +487,50 @@
 </header>
 
 <main id="top" class="page-shell safe-x pb-4 pt-3">
-    @if ($hasCover && !$showCoverGradient)
-        <div id="plain-event-cover" class="mb-3 overflow-hidden rounded-2xl bg-white">
-            <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}" class="{{ $coverFit === 'original' ? 'w-full h-auto' : 'max-h-56 w-full object-contain' }}" referrerpolicy="no-referrer" fetchpriority="high">
-        </div>
-    @endif
-    <section id="event-hero" class="hero-card rounded-2xl p-4 text-white {{ $hasGradientCover ? 'has-cover' : '' }} {{ $hasGradientCover && $coverFit === 'original' ? 'has-original-cover' : '' }} {{ $hasGradientCover && $gradientAlphas[2] < 0.75 ? 'low-opacity' : '' }}"
-        @if ($hasGradientCover) style="--hero-cover-fit: {{ $coverFit === 'original' ? 'contain' : $coverFit }}; --hero-cover-position: {{ $coverPosition }}; --hero-alpha-top: {{ $gradientAlphas[0] }}; --hero-alpha-middle: {{ $gradientAlphas[1] }}; --hero-alpha-bottom: {{ $gradientAlphas[2] }}; @if ($customGradientRgb !== null) --hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }}; @endif" @endif>
-        @if ($hasGradientCover)
-            <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="" class="hero-cover" referrerpolicy="no-referrer" fetchpriority="high">
-        @endif
-        @if ($hasGradientCover && $coverFit === 'original')<div class="hero-original-content">@endif
-        <h1 class="hero-heading text-center text-xl font-semibold leading-tight sm:text-2xl">{{ $eventName }}</h1>
-        @if ($eventDate || (!$eventCompleted && $eventTime))
-            <div class="hero-date mt-2 flex flex-wrap items-center justify-center gap-2 text-sm">
-                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>
-                <span>{{ $eventDate ? $formattedDate : '' }}{{ $eventDate && !$eventCompleted && $eventTime ? ' · ' : '' }}{{ !$eventCompleted && $eventTime ? $formattedTime : '' }}</span>
+    @php
+        [$heroEyebrow, $heroTitle] = \App\Support\InvitationCoverPreview::headingParts($eventName);
+    @endphp
+    <section id="event-hero" class="hero-card rounded-2xl text-white"
+        @if ($hasGradientCover) style="--hero-cover-fit: {{ $coverFit === 'original' ? 'contain' : $coverFit }}; --hero-cover-position: {{ $coverPosition }}; --hero-alpha-bottom: {{ $gradientAlphas[2] }}; @if ($customGradientRgb !== null) --hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }}; @endif" @endif>
+        @if ($hasCover)
+            <div id="plain-event-cover" class="hero-photo {{ $coverFit === 'original' ? 'is-original' : ($showCoverGradient ? 'is-framed' : '') }} {{ $showCoverGradient ? 'has-gradient' : 'bg-white' }}">
+                <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}" class="{{ $showCoverGradient ? 'hero-cover' : ($coverFit === 'original' ? 'w-full h-auto' : 'max-h-56 w-full object-contain') }}" referrerpolicy="no-referrer" fetchpriority="high">
             </div>
         @endif
-        @if ($hasVenue)
-            <div class="mt-2 flex items-center gap-2">
-                    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
-                    <div class="min-w-0 flex-1 text-sm">
+        @if ($hasGradientCover && $coverFit === 'original')<div class="hero-original-content">@endif
+        <div class="hero-info">
+            @if ($heroEyebrow !== '')
+                <p class="text-xs font-medium uppercase tracking-wide text-white/80">{{ $heroEyebrow }}</p>
+            @endif
+            <h1 class="hero-heading text-2xl font-semibold leading-tight break-words sm:text-3xl">{{ $heroTitle }}</h1>
+            @if ($eventDate || (!$eventCompleted && $eventTime))
+                <div class="hero-date mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
+                    @if ($eventDate)<span class="inline-flex items-center gap-1.5">@include('invitees.partials.outline-icon', ['iconName' => 'date']) {{ $formattedDate }}</span>@endif
+                    @if (!$eventCompleted && $eventTime)<span class="inline-flex items-center gap-1.5">@include('invitees.partials.outline-icon', ['iconName' => 'time']) {{ $formattedTime }}</span>@endif
+                </div>
+            @endif
+            @if ($hasVenue)
+                <div class="mt-2 flex items-center justify-center gap-2">
+                    @include('invitees.partials.outline-icon', ['iconName' => 'location'])
+                    <div class="min-w-0 text-sm text-center">
                         @if (filled($venue))<p class="font-medium break-words">{{ $venue }}</p>@endif
                         @if (filled($venueAddress) && $venueAddress !== $venue)<p class="text-xs text-white/80 break-words">{{ $venueAddress }}</p>@endif
                     </div>
-
-            </div>
+                </div>
+            @endif
+        @if ($showHeroMessage)
+        <p class="hero-message mt-2 text-center text-sm text-white/90">
+            {{ $eventCompleted ? ($language === 'sw' ? 'Asante kwa kuwa sehemu ya tukio letu.' : 'Thank you for being part of our celebration.') : ($eventInProgress ? ($language === 'sw' ? 'Karibu kwenye tukio letu.' : 'Welcome to our celebration.') : ($language === 'sw' ? 'Tunatarajia kusherehekea pamoja nawe.' : 'We look forward to celebrating with you.')) }}
+        </p>
         @endif
+        </div>
+        @if ($hasGradientCover && $coverFit === 'original')</div>@endif
+    </section>
         @php
             $calendarAvailable = \App\Support\InvitationCalendar::available($event);
         @endphp
         @if ((!$eventCompleted && $hasDirections) || $calendarAvailable)
-            <div class="mt-3 flex flex-wrap gap-2">
+            <div id="event-hero-actions" class="mt-2 flex flex-wrap gap-2">
                 @if (!$eventCompleted && $hasDirections)
                     <a href="{{ route('invitee.location', $invitee->short_code) }}" target="_blank" rel="noopener noreferrer" class="hero-action">
                         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
@@ -610,23 +545,16 @@
                 @endif
             </div>
         @endif
-        @if ($showHeroMessage)
-        <p class="hero-message mt-2 text-center text-sm text-white/90">
-            {{ $eventCompleted ? ($language === 'sw' ? 'Asante kwa kuwa sehemu ya tukio letu.' : 'Thank you for being part of our celebration.') : ($eventInProgress ? ($language === 'sw' ? 'Karibu kwenye tukio letu.' : 'Welcome to our celebration.') : ($language === 'sw' ? 'Tunatarajia kusherehekea pamoja nawe.' : 'We look forward to celebrating with you.')) }}
-        </p>
-        @endif
-        @if ($hasGradientCover && $coverFit === 'original')</div>@endif
-    </section>
     @if ($calendarAvailable)
         @include('invitees.partials.calendar-options', ['providerUrls' => \App\Support\InvitationCalendar::providerUrls($event)])
     @endif
     @if ($eventCompleted && (($showPhotoUpload ?? false) || ($showWishes ?? false)))
         <nav class="mt-3 flex gap-2" aria-label="{{ $language === 'sw' ? 'Kumbukumbu' : 'Memories' }}">
             @if ($showPhotoUpload ?? false)
-                <a href="{{ request()->fullUrlWithQuery(['section' => 'gallery']) }}#gallery" class="soft-card flex-1 rounded-xl p-3 text-center text-sm font-semibold text-[#213B73]">{{ $language === 'sw' ? 'Picha' : 'Photo gallery' }}</a>
+                <a href="{{ request()->fullUrlWithQuery(['section' => 'gallery']) }}#gallery" class="soft-card flex-1 rounded-xl p-3 text-center text-sm font-semibold text-[#213B73] inline-flex items-center justify-center gap-2">@include('invitees.partials.outline-icon', ['iconName' => 'gallery']) {{ $language === 'sw' ? 'Picha' : 'Photo gallery' }}</a>
             @endif
             @if ($showWishes ?? false)
-                <a href="{{ request()->fullUrlWithQuery(['section' => 'wishes']) }}#wishes" class="soft-card flex-1 rounded-xl p-3 text-center text-sm font-semibold text-[#213B73]">{{ $language === 'sw' ? 'Salamu' : 'Share wishes' }}</a>
+                <a href="{{ request()->fullUrlWithQuery(['section' => 'wishes']) }}#wishes" class="soft-card flex-1 rounded-xl p-3 text-center text-sm font-semibold text-[#213B73] inline-flex items-center justify-center gap-2">@include('invitees.partials.outline-icon', ['iconName' => 'wishes']) {{ $language === 'sw' ? 'Salamu' : 'Share wishes' }}</a>
             @endif
         </nav>
     @endif
@@ -698,8 +626,9 @@
         @foreach ($navigation as $key => $label)
             <a href="{{ request()->fullUrlWithQuery(['section' => $key]) }}#{{ $key }}"
                 @if ($activeSection === $key) aria-current="page" @endif
-                style="flex:1 1 calc((100% - 1rem) / 3)" class="flex min-h-[44px] min-w-0 items-center justify-center break-words rounded-xl px-2 py-2 text-center text-sm font-semibold {{ $activeSection === $key ? 'bg-[#213B73] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200' }}">
-                {{ $label }}
+                style="flex:1 1 calc((100% - 1rem) / 3)" class="flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 break-words rounded-xl px-2 py-2 text-center text-sm font-semibold {{ $activeSection === $key ? 'bg-[#213B73] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200' }}">
+                @include('invitees.partials.outline-icon', ['iconName' => $key])
+                <span class="min-w-0 break-words">{{ $label }}</span>
             </a>
         @endforeach
     </nav>

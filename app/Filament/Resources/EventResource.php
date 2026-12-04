@@ -468,7 +468,7 @@ class EventResource extends Resource
                             ->inline(false)
                             ->live()
                             ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image'))
-                            ->helperText('Place the event title and details over the cover photo.'),
+                            ->helperText('Apply a gradient to the lower part of the cover photo. Event details remain below the photo.'),
 
                         Forms\Components\ColorPicker::make('cover_gradient_color')
                             ->label('Gradient colour')
@@ -551,7 +551,8 @@ class EventResource extends Resource
                                     ...$appearance,
                                     'imageUrl' => $appearance['showCover'] ? InvitationCoverPreview::imageUrl($get('cover_image'), $record) : null,
                                     'eventTitle' => $get('title') ?: 'Event name',
-                                    'dateLabel' => InvitationCoverPreview::dateLabel($get('event_date'), $get('start_time'), $completed),
+                                    'dateLabel' => InvitationCoverPreview::dateLabel($get('event_date'), null, $completed),
+                                    'timeLabel' => InvitationCoverPreview::dateLabel(null, $get('start_time'), $completed),
                                     'venue' => $get('venue_name'),
                                     'message' => $completed ? 'Thank you for being part of our celebration.' : ($inProgress ? 'Welcome to our celebration.' : 'We look forward to celebrating with you.'),
                                 ]);

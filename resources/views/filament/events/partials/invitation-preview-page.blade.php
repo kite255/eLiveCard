@@ -12,10 +12,10 @@
             @if ($completed && (isset($sections['gallery']) || isset($sections['wishes'])))
                 <div class="flex gap-2">
                     @if (isset($sections['gallery']))
-                        <button type="button" x-on:click="section = 'gallery'" class="flex-1 rounded-xl border bg-white p-3 text-sm font-semibold" style="color:#213B73">Photo gallery</button>
+                        <button type="button" x-on:click="section = 'gallery'" class="flex-1 rounded-xl border bg-white p-3 text-sm font-semibold" style="color:#213B73"><span class="inline-flex items-center gap-2">@include('invitees.partials.outline-icon', ['iconName' => 'gallery']) Photo gallery</span></button>
                     @endif
                     @if (isset($sections['wishes']))
-                        <button type="button" x-on:click="section = 'wishes'" class="flex-1 rounded-xl border bg-white p-3 text-sm font-semibold" style="color:#213B73">Share wishes</button>
+                        <button type="button" x-on:click="section = 'wishes'" class="flex-1 rounded-xl border bg-white p-3 text-sm font-semibold" style="color:#213B73"><span class="inline-flex items-center gap-2">@include('invitees.partials.outline-icon', ['iconName' => 'wishes']) Share wishes</span></button>
                     @endif
                 </div>
             @endif
@@ -32,12 +32,12 @@
             </section>
 
             @php
-                $navigation = $completed ? array_diff_key($sections, array_flip(['gallery','wishes'])) : $sections;
+                $navigation = array_diff_key($sections, array_flip(['details', 'countdown', ...($completed ? ['rsvp', 'gallery', 'wishes'] : [])]));
             @endphp
             @if ($navigation)
                 <nav class="flex flex-wrap gap-2" aria-label="Preview sections">
                     @foreach ($navigation as $key => $label)
-                        <button type="button" x-on:click="section = @js($key)" x-bind:style="section === @js($key) ? 'background:#213B73;color:white;flex:1 1 calc((100% - 1rem) / 3)' : 'background:white;color:#213B73;flex:1 1 calc((100% - 1rem) / 3)'" class="min-h-[44px] min-w-0 break-words rounded-xl border px-2 py-2 text-sm font-semibold" style="flex:1 1 calc((100% - 1rem) / 3)">{{ $label }}</button>
+                        <button type="button" x-on:click="section = @js($key)" x-bind:style="section === @js($key) ? 'background:#213B73;color:white;flex:1 1 calc((100% - 1rem) / 3)' : 'background:white;color:#213B73;flex:1 1 calc((100% - 1rem) / 3)'" class="flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 break-words rounded-xl border px-2 py-2 text-sm font-semibold" style="flex:1 1 calc((100% - 1rem) / 3)">@include('invitees.partials.outline-icon', ['iconName' => $key]) <span class="min-w-0 break-words">{{ $label }}</span></button>
                     @endforeach
                 </nav>
             @endif

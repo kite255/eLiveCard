@@ -94,6 +94,16 @@ class PrivateInvitationRenderingTest extends TestCase
             ->assertDontSee('class="hero-original-content"', false);
     }
 
+    public function test_hero_actions_are_outside_photo_and_wedding_heading_is_split(): void
+    {
+        $this->withoutVite();
+        $invitee = $this->makeInvitee();
+        $invitee->event->update(['title' => 'The Wedding of A and B']);
+        $this->get(route('invitee.page', ['shortCode' => $invitee->short_code, 'lang' => 'en']))
+            ->assertOk()
+            ->assertSeeInOrder(['id="event-hero"', 'The Wedding of', 'A and B', '</section>', 'id="event-hero-actions"', 'id="calendar-open"'], false);
+    }
+
     public function test_completed_invitation_renders_without_calendar_action(): void
     {
         $this->withoutVite();

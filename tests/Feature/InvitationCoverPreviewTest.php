@@ -125,6 +125,13 @@ class InvitationCoverPreviewTest extends TestCase
         $this->assertSame('cover', InvitationCoverPreview::appearance([])['coverFit']);
     }
 
+    public function test_heading_parts_preserve_event_names_and_only_split_explicit_prefixes(): void
+    {
+        $this->assertSame(['The Wedding of', 'A and B'], InvitationCoverPreview::headingParts('The Wedding of A and B'));
+        $this->assertSame(['Harusi ya', 'A na B'], InvitationCoverPreview::headingParts('Harusi ya A na B'));
+        $this->assertSame(['', 'Graduation Celebration'], InvitationCoverPreview::headingParts('Graduation Celebration'));
+    }
+
     public function test_invalid_framing_values_cannot_inject_css(): void
     {
         $preview = InvitationCoverPreview::appearance([

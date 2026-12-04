@@ -1,48 +1,44 @@
-        @if ($imageUrl && !$showGradient)
-            <div x-show="!failed" class="mb-2 overflow-hidden rounded-xl bg-white">
-                <img src="{{ $imageUrl }}" alt="Event cover" referrerpolicy="no-referrer"
-                    x-on:error="failed = true" style="width:100%;{{ $coverFit === 'original' ? 'height:auto' : 'max-height:224px;object-fit:contain' }}">
-            </div>
-        @endif
-
-        <div class="relative isolate overflow-hidden rounded-xl p-4 text-white"
-            style="background:#213B73;overflow-wrap:anywhere;"
-            x-bind:style="{{ $imageUrl && $showGradient ? ($coverFit === 'original' ? "!failed ? 'display:grid;grid-template-columns:minmax(0,1fr);padding:0' : ''" : "!failed ? 'display:flex;flex-direction:column;justify-content:flex-end;min-height:220px;padding-top:5rem' : ''") : "''" }}">
-            @if ($imageUrl && $showGradient)
-                <img src="{{ $imageUrl }}" alt="" referrerpolicy="no-referrer"
-                    x-show="!failed" x-on:error="failed = true"
-                    style="{{ $coverFit === 'original' ? 'position:relative;grid-area:1/1;align-self:start;width:100%;height:auto;object-fit:contain' : 'position:absolute;inset:0;width:100%;height:100%;object-fit:'.$coverFit.';object-position:'.$coverObjectPosition }};z-index:-2">
-                <div x-show="!failed" aria-hidden="true"
-                    style="position:absolute;inset:0;z-index:-1;background:{{ $gradient }}"></div>
-            @endif
-            <div x-bind:style="{{ $imageUrl && $showGradient ? ($coverFit === 'original' ? "!failed ? 'text-align:left;grid-area:1/1;align-self:end;min-width:0;padding:1rem' : 'text-align:center'" : "!failed ? 'text-align:left' : 'text-align:center'") : "'text-align:center'" }}"
-                @if ($imageUrl && $showGradient && $lowOpacity) style="text-shadow:0 1px 3px #000,0 0 7px rgba(0,0,0,.9)" @endif>
-                <p class="text-xl font-semibold leading-tight">{{ $eventTitle }}</p>
-                @if (filled($dateLabel))
-                    <p class="mt-2 text-sm">{{ $dateLabel }}</p>
-                @endif
-                @if (filled($venue) || filled($venueAddress ?? null))
-                    <p class="mt-2 text-sm">{{ $venue }}</p>
-                    @if (filled($venueAddress ?? null) && $venueAddress !== $venue)
-                        <p class="text-xs">{{ $venueAddress }}</p>
+        @php
+            [$heroEyebrow, $heroTitle] = \App\Support\InvitationCoverPreview::headingParts($eventTitle);
+        @endphp
+        <div class="relative overflow-hidden rounded-xl text-white" style="background:#213B73;overflow-wrap:anywhere;">
+            @if ($imageUrl)
+                <div x-show="!failed" class="relative overflow-hidden" style="{{ $coverFit === 'original' ? '' : ($showGradient ? 'height:220px' : 'background:white') }}">
+                    <img src="{{ $imageUrl }}" alt="Event cover" referrerpolicy="no-referrer" x-on:error="failed = true"
+                        style="{{ $coverFit === 'original' ? 'display:block;width:100%;height:auto' : ($showGradient ? 'width:100%;height:100%;object-fit:'.$coverFit.';object-position:'.$coverObjectPosition : 'width:100%;max-height:224px;object-fit:contain') }}">
+                    @if ($showGradient)
+                        <div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;background:{{ $photoGradient }}"></div>
                     @endif
-                @endif
-                @if (($directionsAvailable ?? false) || $calendarAvailable)
-                    <div class="mt-3 flex gap-2">
-                        @if ($directionsAvailable ?? false)
-                            <button type="button" disabled class="flex flex-1 min-h-[44px] items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold" style="color:white;border-color:rgba(255,255,255,.55);background:rgba(12,23,44,.35)">
-                                <x-heroicon-o-map-pin class="h-4 w-4"/> Directions
-                            </button>
-                        @endif
-                        @if ($calendarAvailable)
-                            <button type="button" disabled class="flex flex-1 min-h-[44px] items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold" style="color:white;border-color:rgba(255,255,255,.55);background:rgba(12,23,44,.35)">
-                                <x-heroicon-o-calendar-days class="h-4 w-4"/> Add to calendar
-                            </button>
-                        @endif
+                </div>
+            @endif
+            <div class="p-4 text-center">
+                @if ($heroEyebrow !== '')<p class="text-xs font-medium uppercase tracking-wide text-white/80">{{ $heroEyebrow }}</p>@endif
+                <p class="text-2xl font-semibold leading-tight">{{ $heroTitle }}</p>
+                @if (filled($dateLabel) || filled($timeLabel ?? null))
+                    <div class="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
+                        @if (filled($dateLabel))<span class="inline-flex items-center gap-1.5">@include('invitees.partials.outline-icon', ['iconName' => 'date']) {{ $dateLabel }}</span>@endif
+                        @if (filled($timeLabel ?? null))<span class="inline-flex items-center gap-1.5">@include('invitees.partials.outline-icon', ['iconName' => 'time']) {{ $timeLabel }}</span>@endif
                     </div>
                 @endif
-                @if ($showHeroMessage)
-                    <p class="mt-2 text-sm">{{ $message }}</p>
+                @if (filled($venue) || filled($venueAddress ?? null))
+                    <div class="mt-2 flex items-center justify-center gap-2 text-sm">
+                        @include('invitees.partials.outline-icon', ['iconName' => 'location'])
+                        <div class="min-w-0">
+                            @if (filled($venue))<p class="font-medium">{{ $venue }}</p>@endif
+                            @if (filled($venueAddress ?? null) && $venueAddress !== $venue)<p class="text-xs text-white/80">{{ $venueAddress }}</p>@endif
+                        </div>
+                    </div>
                 @endif
+                @if ($showHeroMessage)<p class="mt-2 text-sm">{{ $message }}</p>@endif
             </div>
         </div>
+        @if (($directionsAvailable ?? false) || $calendarAvailable)
+            <div class="mt-2 flex gap-2">
+                @if ($directionsAvailable ?? false)
+                    <button type="button" disabled class="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1 rounded-xl border px-2 text-xs font-semibold" style="color:#213B73;border-color:#CBD5E1;background:white">@include('invitees.partials.outline-icon', ['iconName' => 'location']) Directions</button>
+                @endif
+                @if ($calendarAvailable)
+                    <button type="button" disabled class="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1 rounded-xl border px-2 text-xs font-semibold" style="color:#213B73;border-color:#CBD5E1;background:white">@include('invitees.partials.outline-icon', ['iconName' => 'calendar']) Add to calendar</button>
+                @endif
+            </div>
+        @endif

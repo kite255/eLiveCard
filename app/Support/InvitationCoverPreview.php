@@ -77,8 +77,19 @@ final class InvitationCoverPreview
             'showCover' => $event->shouldShowCoverImage(),
             'showGradient' => $event->shouldShowCoverGradient(),
             'gradient' => "linear-gradient(180deg, rgba($top, {$alphas[0]}) 0%, rgba($top, {$alphas[1]}) 40%, rgba($bottom, {$alphas[2]}) 100%)",
+            'photoGradient' => "linear-gradient(180deg, rgba($top, 0) 0%, rgba($top, 0) 45%, rgba($bottom, {$alphas[2]}) 100%)",
             'lowOpacity' => $alphas[2] < 0.75,
         ];
+    }
+
+    public static function headingParts(string $title): array
+    {
+        // Only separate explicit known prefixes; never infer names or alter stored titles.
+        if (preg_match('/^(The wedding of|Wedding of|Harusi ya)\s+(.+)$/iu', trim($title), $matches)) {
+            return [$matches[1], $matches[2]];
+        }
+
+        return ['', $title];
     }
 
     public static function dateLabel(mixed $date, mixed $time, bool $completed): string
