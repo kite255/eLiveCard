@@ -316,5 +316,14 @@ class ScheduledEventSmsTest extends TestCase
         app(ScheduledEventSmsService::class)->cancel($this->owner($event), $event, $schedule->id);
         $this->assertFalse(app(\App\Services\ScheduledSmsResendAuthorization::class)->consume($recipient));
         $this->assertSame('cancelled', $recipient->fresh()->status);
+        $this->assertDatabaseHas('scheduled_sms_resend_authorizations', [
+            'recipient_id' => $recipient->id, 'status' => 'cancelled',
+        ]);
+        $replacement = $this->resendCampaign($event);
+        $this->assertNotSame($schedule->id, $replacement->id);
+        $this->assertDatabaseCount('scheduled_sms_resend_authorizations', 2);
+        $this->assertDatabaseHas('scheduled_sms_resend_authorizations', [
+            'recipient_id' => $replacement->recipients()->firstOrFail()->id, 'status' => 'authorized',
+        ]);
     }
 }
