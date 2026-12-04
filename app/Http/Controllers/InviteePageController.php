@@ -96,7 +96,7 @@ class InviteePageController extends Controller
             'activeSection' => $activeSection,
             'availableSections' => $availableSections,
             'approvedWishes' => $showWishes && $activeSection === 'wishes'
-                ? $this->approvedWishes($event?->id)
+                ? $this->approvedWishes($event?->id, $invitee->id)
                 : collect(),
             'myWishes' => $showWishes && $activeSection === 'wishes'
                 ? $this->inviteeWishes($invitee)
@@ -719,11 +719,14 @@ class InviteePageController extends Controller
         }
 
         return InviteeUpload::query()
-            ->where('event_id', $invitee->event_id)
-            ->where('invitee_id', $invitee->id)
-            ->where('type', InviteeUpload::TYPE_WISH)
+            ->forEvent($invitee->event_id)
+            ->forInvitee($invitee->id)
+            ->wishes()
             ->latest('created_at')
-            ->get();
+            ->orderByDesc('id')
+            ->simplePaginate(10, ['*'], 'my_wishes_page')
+            ->appends(['section' => 'wishes', 'lang' => request()->query('lang')])
+            ->fragment('wishes');
     }
 
     protected function inviteePhotos(Invitee $invitee)
@@ -733,38 +736,41 @@ class InviteePageController extends Controller
         }
 
         return InviteeUpload::query()
-            ->where('event_id', $invitee->event_id)
-            ->where('invitee_id', $invitee->id)
-            ->where('type', InviteeUpload::TYPE_PHOTO)
+            ->forEvent($invitee->event_id)
+            ->forInvitee($invitee->id)
+            ->photos()
             ->whereNotNull('file_path')
             ->latest('created_at')
-            ->get()
-            ->filter(fn (InviteeUpload $photo): bool =>
-                $photo->hasStoredFile()
-            )
-            ->values();
+            ->orderByDesc('id')
+            ->simplePaginate(10, ['*'], 'my_photos_page')
+            ->appends(['section' => 'gallery', 'lang' => request()->query('lang')])
+            ->fragment('gallery');
     }
 
-    protected function approvedWishes(?int $eventId)
+    protected function approvedWishes(?int $eventId, ?int $excludeInviteeId = null)
     {
         if (! $eventId || ! $this->inviteeUploadsTableIsReady()) {
             return collect();
         }
 
-        return InviteeUpload::query()
+        $page = InviteeUpload::query()
             ->with('invitee:id,name')
             ->forEvent($eventId)
             ->wishes()
             ->approved()
+            ->when($excludeInviteeId, fn ($query) => $query->where('invitee_id', '!=', $excludeInviteeId))
             ->latest('approved_at')
             ->latest('created_at')
-            ->get()
-            ->each(function (InviteeUpload $wish): void {
-                $wish->setAttribute(
-                    'display_name',
-                    $wish->invitee?->name ?? 'Guest',
-                );
-            });
+            ->orderByDesc('id')
+            ->simplePaginate(15, ['*'], 'wishes_page')
+            ->appends(['section' => 'wishes', 'lang' => request()->query('lang')])
+            ->fragment('wishes');
+
+        $page->getCollection()->each(function (InviteeUpload $wish): void {
+            $wish->setAttribute('display_name', $wish->invitee?->name ?? 'Guest');
+        });
+
+        return $page;
     }
 
     protected function approvedPhotos(?int $eventId)
@@ -774,24 +780,16 @@ class InviteePageController extends Controller
         }
 
         return InviteeUpload::query()
-            ->with('invitee:id,name')
             ->forEvent($eventId)
             ->photos()
             ->approved()
             ->whereNotNull('file_path')
             ->latest('approved_at')
             ->latest('created_at')
-            ->get()
-            ->filter(fn (InviteeUpload $photo): bool =>
-                $photo->hasStoredFile()
-            )
-            ->each(function (InviteeUpload $photo): void {
-                $photo->setAttribute(
-                    'display_name',
-                    $photo->invitee?->name ?? 'Guest',
-                );
-            })
-            ->values();
+            ->orderByDesc('id')
+            ->simplePaginate(12, ['*'], 'gallery_page')
+            ->appends(['section' => 'gallery', 'lang' => request()->query('lang')])
+            ->fragment('gallery');
     }
 
     protected function allowedGuests(Invitee $invitee): int
