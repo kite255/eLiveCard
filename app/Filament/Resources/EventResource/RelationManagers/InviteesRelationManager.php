@@ -549,9 +549,7 @@ class InviteesRelationManager extends RelationManager
                         $others = app(\App\Services\SharedInviteePhoneService::class)->others($record);
                         $parts = array_filter([$record->phone, $record->email]);
                         if ($others !== []) {
-                            $names = implode(', ', array_slice(array_column($others, 'name'), 0, 3));
-                            $parts[] = 'Shared number ('.(count($others) + 1).' invitees): '.$names
-                                .(count($others) > 3 ? ' +'.(count($others) - 3).' more' : '');
+                            $parts[] = 'Shared number · '.(count($others) + 1).' invitees';
                         }
 
                         return implode(' • ', $parts) ?: null;
