@@ -58,7 +58,6 @@ class SendEventMessage extends Page
             ->where('event_id', $this->record->id)
             ->withCount([
                 'recipients',
-                'recipients as resend_count' => fn ($q) => $q->whereHas('resendAuthorization'),
                 'recipients as submitted_count' => fn ($q) => $q->where('status', 'submitted'),
                 'recipients as logged_count' => fn ($q) => $q->where('status', 'logged'),
                 'recipients as skipped_count' => fn ($q) => $q->where('status', 'skipped'),
@@ -83,8 +82,12 @@ class SendEventMessage extends Page
                 $schedule = $this->findScheduledMessage($arguments);
                 return ['message' => $schedule->message, 'scheduled_at' => $schedule->scheduled_at->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s')];
             })
-            ->form([
-                \Filament\Forms\Components\Textarea::make('message')->required()->maxLength(5000)->rows(5),
+            ->form(fn (array $arguments): array => [
+                \Filament\Forms\Components\Textarea::make('message')->required()->maxLength(5000)->rows(5)
+                    ->disabled($this->findScheduledMessage($arguments)->send_mode === 'resend')
+                    ->dehydrated()
+                    ->helperText($this->findScheduledMessage($arguments)->send_mode === 'resend'
+                        ? 'Cancel and create a new resend to change the authorized message.' : null),
                 \Filament\Forms\Components\DateTimePicker::make('scheduled_at')
                     ->label('Scheduled Date and Time (EAT)')->timezone('Africa/Dar_es_Salaam')
                     ->seconds(false)->required()->minDate(fn () => now()),
