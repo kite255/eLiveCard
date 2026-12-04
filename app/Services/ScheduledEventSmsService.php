@@ -46,9 +46,9 @@ class ScheduledEventSmsService
         $message = trim($message);
         $this->validateInput($event, $purpose, $audience, $message, $requestKey);
         if ($resendReason !== null && (! config('scheduled_sms.enabled', false) || ! $resendConfirmed
-            || mb_strlen(trim($resendReason)) < 10 || mb_strlen(trim($resendReason)) > 500
+            || mb_strlen(trim($resendReason)) > 500
             || ! in_array($purpose, [...ScheduledSmsDeliveryEvidence::REMINDER_TYPES, 'thank_you'], true))) {
-            throw ValidationException::withMessages(['resend_reason' => 'Confirm the resend, select a standard message type and provide a reason of 10–500 characters.']);
+            throw ValidationException::withMessages(['resend_reason' => 'Confirm the resend, select a standard message type and use a reason of at most 500 characters.']);
         }
 
         return DB::transaction(function () use ($actor, $event, $requestKey, $purpose, $audience, $message, $scheduledAt, $inviteeIds, $resendReason, $resendConfirmed): ScheduledEventSms {
