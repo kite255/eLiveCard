@@ -20,3 +20,10 @@ Status: persistence foundation only; no UI, dispatch or deployment yet.
 - Scheduling service and guarded processing command/job committed. Dispatch flag defaults off; command not registered in scheduler.
 - Scheduled thank-you recipient job now shares the existing automatic_thank_you_sends claim. Dispatcher still excludes thank-you until legacy manual actions, historical logs, log-driver semantics and regression tests are reconciled.
 - Remaining: standard reminder coordination, bounded queue dispatch, UI, tests, deletion compatibility and staging acceptance. No live sends.
+
+
+## Automatic reminder audit
+
+- Located SendRsvpPendingReminderSms, SendOneDayBeforeReminderSms and SendEventDayReminderSms. All use ReminderSmsService. RSVP and one-day reminders share reminder_sms_status, which may suppress a later distinct reminder.
+- Added ScheduledSmsDeliveryEvidence as a type-specific log lookup. It is not yet wired into live send paths and is not an atomic claim. Historical ambiguous failures and log-only evidence must be reconciled before enabling dispatch.
+- Next: durable common claim and integrate all standard reminder entry points, then tests. Keep existing automatic commands unchanged until that integration is verified.
