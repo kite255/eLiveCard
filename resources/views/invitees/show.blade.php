@@ -139,11 +139,8 @@
 
     $coverImageUrl = $coverImageUrl ?? null;
 
-    if (! $coverImageUrl && $event && filled($event->cover_image ?? null) && Storage::disk('public')->exists($event->cover_image)) {
-        $coverImageUrl = Storage::disk('public')->url(
-            $event->cover_image
-        );
-    }
+    // Use the event-specific cover resolved by the controller; never substitute a stock image.
+    $coverImageUrl = is_string($coverImageUrl) && filled($coverImageUrl) ? $coverImageUrl : null;
 
     $showCoverImage = (bool) (
         $showCoverImage
@@ -330,7 +327,63 @@
         }
 
         .hero-card {
+            position: relative;
+            isolation: isolate;
+            overflow: hidden;
             background: var(--elive-blue);
+            overflow-wrap: anywhere;
+        }
+
+        .hero-cover {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: center;
+            z-index: -2;
+        }
+
+        .hero-card.has-cover {
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            min-height: clamp(220px, 48vw, 310px);
+            background: var(--elive-blue);
+        }
+
+        .hero-card.has-cover::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: -1;
+            background: linear-gradient(180deg, rgba(15, 23, 42, .10) 0%, rgba(15, 23, 42, .56) 40%, rgba(12, 23, 44, .94) 100%);
+            pointer-events: none;
+        }
+
+        .hero-card.has-cover .hero-heading {
+            text-shadow: 0 1px 5px rgba(0, 0, 0, .35);
+        }
+
+        .hero-card.has-cover .hero-heading,
+        .hero-card.has-cover .hero-date,
+        .hero-card.has-cover .hero-message {
+            text-align: left;
+        }
+
+        .hero-card.has-cover .hero-date {
+            justify-content: flex-start;
+        }
+
+        .hero-card.has-cover .hero-message {
+            color: #fff;
+        }
+
+        @media (min-width: 640px) {
+            .hero-card.has-cover {
+                padding: 1.5rem;
+                min-height: 310px;
+            }
         }
 
         .btn {
@@ -454,20 +507,18 @@
 </header>
 
 <main id="top" class="page-shell safe-x pb-10 pt-3">
-    @if ($showCoverImage && $coverImageUrl)
-        <div class="mb-3 overflow-hidden rounded-2xl bg-white">
-            <img src="{{ $coverImageUrl }}" alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}" class="max-h-56 w-full object-contain">
-        </div>
-    @endif
-    <section class="hero-card rounded-2xl p-4 text-white">
-        <h1 class="text-center text-2xl font-semibold leading-tight">{{ $eventName }}</h1>
+    <section id="event-hero" class="hero-card rounded-2xl p-4 text-white {{ $showCoverImage && $coverImageUrl ? 'has-cover' : '' }}">
+        @if ($showCoverImage && $coverImageUrl)
+            <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="" class="hero-cover" referrerpolicy="no-referrer" fetchpriority="high">
+        @endif
+        <h1 class="hero-heading text-center text-2xl font-semibold leading-tight">{{ $eventName }}</h1>
         @if ($eventDate || (!$eventCompleted && $eventTime))
-            <div class="mt-2 flex flex-wrap items-center justify-center gap-2 text-sm">
+            <div class="hero-date mt-2 flex flex-wrap items-center justify-center gap-2 text-sm">
                 <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>
                 <span>{{ $eventDate ? $formattedDate : '' }}{{ $eventDate && !$eventCompleted && $eventTime ? ' · ' : '' }}{{ !$eventCompleted && $eventTime ? $formattedTime : '' }}</span>
             </div>
         @endif
-        <p class="mt-1 text-center text-sm text-white/80">
+        <p class="hero-message mt-2 text-center text-sm text-white/90">
             {{ $eventCompleted ? ($language === 'sw' ? 'Asante kwa kuwa sehemu ya tukio letu.' : 'Thank you for being part of our celebration.') : ($eventInProgress ? ($language === 'sw' ? 'Karibu kwenye tukio letu.' : 'Welcome to our celebration.') : ($language === 'sw' ? 'Tunatarajia kusherehekea pamoja nawe.' : 'We look forward to celebrating with you.')) }}
         </p>
         @if ($hasVenue || (!$eventCompleted && $hasDirections))
@@ -515,6 +566,7 @@
                 rel="noopener noreferrer"
                 class="btn min-w-0 flex-[2] gap-2 bg-[#213B73] text-white"
             >
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
                 {{ $eventInProgress ? ($language === 'sw' ? 'Fungua kadi kwa ajili ya kuingia' : 'Open card for entry') : ($language === 'sw' ? 'Fungua kadi' : 'View card') }}
             </a>
             @if (filled($invitee->serial_number))
@@ -878,6 +930,18 @@
 </main>
 
 <script>
+    (function () {
+        const cover = document.getElementById('event-hero-cover');
+        if (cover) {
+            const fallback = () => {
+                document.getElementById('event-hero').classList.remove('has-cover');
+                cover.remove();
+            };
+            cover.addEventListener('error', fallback, { once: true });
+            if (cover.complete && cover.naturalWidth === 0) fallback();
+        }
+    })();
+
     (function () {
         const countdownBox = document.getElementById('countdownBox');
         const message = document.getElementById('countdownMessage');
