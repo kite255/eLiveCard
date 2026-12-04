@@ -24,8 +24,10 @@ class InviteeLocationController extends Controller
 
         $event = $invitee->event;
 
-        if (filled($event->google_maps_link)) {
-            return redirect()->away($event->google_maps_link);
+        $mapUrl = $event->google_maps_link ?? $event->map_link;
+        if (is_string($mapUrl) && filter_var($mapUrl, FILTER_VALIDATE_URL)
+            && in_array(parse_url($mapUrl, PHP_URL_SCHEME), ['http', 'https'], true)) {
+            return redirect()->away($mapUrl);
         }
 
         $query = trim(($event->venue_name ?? '') . ' ' . ($event->venue_address ?? ''));
