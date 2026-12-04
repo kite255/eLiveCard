@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Invitee;
 use App\Models\SmsLog;
+use Illuminate\Support\Facades\DB;
 
 class ScheduledSmsDeliveryEvidence
 {
@@ -32,5 +33,24 @@ class ScheduledSmsDeliveryEvidence
                 'pending', 'queued', 'sending', 'accepted',
                 'logged', 'sent', 'delivered', 'unknown',
             ])->exists();
+    }
+
+    /**
+     * Claim before contacting the provider. Keep the claim even if the
+     * outcome is ambiguous: a second submission may charge twice.
+     */
+    public function claim(Invitee $invitee, string $purpose): bool
+    {
+        if ($this->hasPriorAttempt($invitee, $purpose)) {
+            return false;
+        }
+
+        return DB::table('event_reminder_sms_claims')->insertOrIgnore([
+            'event_id' => $invitee->event_id,
+            'invitee_id' => $invitee->id,
+            'purpose' => $purpose,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]) === 1;
     }
 }
