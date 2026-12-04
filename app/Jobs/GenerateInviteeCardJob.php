@@ -7,12 +7,13 @@ use App\Models\Invitee;
 use App\Services\AuditLogService;
 use App\Services\CardGenerationService;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Str;
 use Throwable;
 
-class GenerateInviteeCardJob implements ShouldQueue
+class GenerateInviteeCardJob implements ShouldQueue, ShouldBeUnique
 {
     use Queueable;
 
@@ -23,6 +24,16 @@ class GenerateInviteeCardJob implements ShouldQueue
     public int $timeout = 120;
 
     public int $backoff = 10;
+
+    // Keep one outstanding generation request per invitee. The lock is
+    // released by Laravel after completion or terminal failure.
+    public int $uniqueFor = 3600;
+
+    public function uniqueId(): string
+    {
+        return (string) $this->inviteeId;
+    }
+
 
     public function __construct(
         public int $inviteeId
@@ -58,6 +69,17 @@ class GenerateInviteeCardJob implements ShouldQueue
                     'invitee_id' => $this->inviteeId,
                     'job' => self::class,
                 ],
+            );
+
+            return;
+        }
+
+        if (in_array($invitee->card_status, ['blocked', 'cancelled'], true)) {
+            AuditLogService::record(
+                action: 'card_generation.inactive_invitation_skipped',
+                subject: $invitee,
+                eventId: $invitee->event_id,
+                description: 'Card generation skipped because the invitation is blocked or cancelled.',
             );
 
             return;
@@ -424,8 +446,10 @@ class GenerateInviteeCardJob implements ShouldQueue
 
         $generatedCard = $invitee->latestGeneratedCard;
 
-        if ($generatedCard) {
-            $generatedCard->markAsFailed();
+        if ($generatedCard && in_array($generatedCard->status, [GeneratedCard::STATUS_PENDING, GeneratedCard::STATUS_GENERATING], true)) {
+            GeneratedCard::query()->whereKey($generatedCard->id)
+                ->whereIn('status', [GeneratedCard::STATUS_PENDING, GeneratedCard::STATUS_GENERATING])
+                ->update(['status' => GeneratedCard::STATUS_FAILED]);
         }
 
         AuditLogService::record(

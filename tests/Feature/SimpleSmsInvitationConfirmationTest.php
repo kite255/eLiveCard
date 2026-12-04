@@ -6,7 +6,7 @@ use Tests\TestCase;
 
 class SimpleSmsInvitationConfirmationTest extends TestCase
 {
-    public function test_sms_toolbar_shows_four_recipient_options_and_one_count(): void
+    public function test_sms_toolbar_shows_three_recipient_options_and_one_count(): void
     {
         $source = file_get_contents(app_path('Filament/Resources/EventResource/RelationManagers/InviteesRelationManager.php'));
         $start = strpos($source, "Tables\\Actions\\Action::make('send_message')");
@@ -21,9 +21,11 @@ class SimpleSmsInvitationConfirmationTest extends TestCase
         $this->assertStringContainsString("smsEligibleCount(", $smsAction);
         $this->assertStringContainsString("SCOPE_NOT_SENT", $smsAction);
         $this->assertStringContainsString("SCOPE_FAILED_WHATSAPP", $smsAction);
-        $this->assertStringContainsString("SCOPE_WHATSAPP_UNCONFIRMED", $smsAction);
-        $this->assertStringContainsString("SCOPE_ALL_ACTIVE", $smsAction);
+        $this->assertStringNotContainsString("SCOPE_WHATSAPP_UNCONFIRMED", $smsAction);
+        $this->assertStringNotContainsString("SCOPE_ALL_ACTIVE", $smsAction);
         $this->assertStringNotContainsString("SCOPE_FAILED_SMS", $smsAction);
+        $this->assertStringContainsString("SCOPE_WHATSAPP_SENT", $smsAction);
+        $this->assertStringContainsString("Radio::make", $smsAction);
         $this->assertStringContainsString("->requiresConfirmation()", $smsAction);
         $this->assertStringContainsString("'skip'", $smsAction);
         $this->assertStringContainsString("toolbarTargetIds('filtered')", $smsAction);

@@ -25,12 +25,20 @@ class SendInvitationSmsJob implements ShouldQueue
 
     public int $backoff = 10;
 
+    // Explicit default also supports jobs serialized before this field existed.
+    public ?int $phoneGeneration = null;
+
     public function __construct(
         public int $eventId,
         public int $inviteeId,
         public ?string $customMessage = null,
         public bool $forceResend = false,
+        ?int $phoneGeneration = null,
     ) {
+        $this->phoneGeneration = $phoneGeneration ?? (Container::getInstance()->bound('config')
+            ? Invitee::query()->where('event_id', $eventId)->whereKey($inviteeId)->value('invitation_phone_generation')
+            : null);
+
         $queue = Container::getInstance()->bound('config')
             ? (string) config('messaging.sms_queue', self::QUEUE)
             : self::QUEUE;
@@ -41,8 +49,10 @@ class SendInvitationSmsJob implements ShouldQueue
     {
         return [
             (new WithoutOverlapping(
-                'send-invitation-sms-'.$this->eventId.'-'.$this->inviteeId
+                'direct-invitation-sms-'.$this->eventId.'-'.$this->inviteeId
             ))
+                ->withPrefix('')
+                ->shared()
                 ->releaseAfter(10)
                 ->expireAfter(180),
         ];
@@ -95,6 +105,17 @@ class SendInvitationSmsJob implements ShouldQueue
                 'invitee_id' => $this->inviteeId,
             ]);
 
+            return;
+        }
+
+        if (($this->phoneGeneration !== null && $this->phoneGeneration !== (int) $invitee->invitation_phone_generation)
+            || ($this->phoneGeneration === null && $invitee->invitation_phone_changed_at !== null)) {
+            AuditLogService::system(
+                action: 'invitation_sms.stale_phone_generation',
+                description: 'Queued invitation SMS skipped because the recipient phone changed.',
+                eventId: $event->id,
+                metadata: ['invitee_id' => $invitee->id],
+            );
             return;
         }
 

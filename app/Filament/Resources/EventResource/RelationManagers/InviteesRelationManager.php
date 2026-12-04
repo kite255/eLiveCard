@@ -1231,13 +1231,12 @@ class InviteesRelationManager extends RelationManager
                     ->modalDescription('Send SMS invitations to eligible invitees in the current filtered results. Shared phone numbers are skipped.')
                     ->modalSubmitActionLabel('Send SMS')
                     ->form([
-                        Forms\Components\Select::make('recipient_scope')
+                        Forms\Components\Radio::make('recipient_scope')
                             ->label('Send To')
                             ->options([
                                 \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT => 'Not Yet Sent SMS',
                                 \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP => 'Failed WhatsApp',
-                                \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED => 'WhatsApp Sent — Not Delivered (24h+)',
-                                \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE => 'All Active Invitees',
+                                \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_SENT => 'WhatsApp Sent',
                             ])
                             ->default(\App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT)
                             ->required()
@@ -1255,8 +1254,7 @@ class InviteesRelationManager extends RelationManager
                         abort_unless(in_array($scope, [
                             \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT,
                             \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP,
-                            \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED,
-                            \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE,
+                            \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_SENT,
                         ], true), 422);
 
                         $this->sendSmsInvitationsFromToolbar($scope, 'skip', $this->toolbarTargetIds('filtered'));
@@ -1405,53 +1403,6 @@ class InviteesRelationManager extends RelationManager
                         ])),
 
                 Tables\Actions\ActionGroup::make([
-                Tables\Actions\Action::make('shared_phone_numbers')
-                    ->label('Shared Phone Numbers')
-                    ->icon('heroicon-o-users')
-                    ->color('gray')
-                    ->visible(fn (): bool => $this->canViewReportsForOwner())
-                    ->modalHeading('Shared Phone Numbers')
-                    ->modalDescription('Find contacts shared by multiple invitees in this event. Each invitee keeps an individual invitation, QR code and RSVP.')
-                    ->modalWidth('4xl')
-                    ->modalSubmitAction(false)
-                    ->modalCancelActionLabel('Close')
-                    ->extraModalFooterActions([
-                        Tables\Actions\Action::make('download_shared_phone_csv')
-                            ->label('Download CSV')
-                            ->icon('heroicon-o-arrow-down-tray')
-                            ->color('primary')
-                            ->action(fn () => $this->downloadSharedPhoneNumbers()),
-                    ])
-                    ->form([
-                        Forms\Components\TextInput::make('shared_phone_search')
-                            ->label('Search by name or phone')
-                            ->placeholder('Enter an invitee name or phone number')
-                            ->prefixIcon('heroicon-o-magnifying-glass')
-                            ->live(debounce: 350),
-                        Forms\Components\Select::make('shared_phone_minimum')
-                            ->label('Number of invitees')
-                            ->options([2 => '2 or more', 3 => '3 or more', 4 => '4 or more'])
-                            ->default(2)
-                            ->live(),
-                        Forms\Components\Select::make('shared_phone_sort')
-                            ->label('Sort by')
-                            ->options([
-                                'count_desc' => 'Most invitees first',
-                                'count_asc' => 'Fewest invitees first',
-                                'phone_asc' => 'Phone number (A–Z)',
-                                'phone_desc' => 'Phone number (Z–A)',
-                            ])
-                            ->default('count_desc')
-                            ->live(),
-                        Forms\Components\Placeholder::make('shared_phone_summary')
-                            ->label('Matching shared contacts')
-                            ->content(fn (Forms\Get $get): \Illuminate\Support\HtmlString => $this->sharedPhoneReportHtml(
-                                (string) ($get('shared_phone_search') ?? ''),
-                                (int) ($get('shared_phone_minimum') ?? 2),
-                                (string) ($get('shared_phone_sort') ?? 'count_desc'),
-                            )),
-                    ]),
-
                     Tables\Actions\Action::make('retry_failed_whatsapp')
                         ->visible(fn (): bool => $this->canSendMessagesForOwner())
                         ->label('Retry Failed WhatsApp')
@@ -1481,7 +1432,7 @@ class InviteesRelationManager extends RelationManager
                         }),
 
                 Tables\Actions\Action::make('generate_missing_cards')
-                    ->label('Generate Cards')
+                    ->label('Generate Missing Cards')
                     ->visible(fn (): bool => $this->canGenerateCardsForOwner())
                     ->icon('heroicon-o-sparkles')
                     ->color('warning')
@@ -1490,10 +1441,12 @@ class InviteesRelationManager extends RelationManager
                     ->modalDescription('This will queue card generation only for invitees whose card is missing, failed, or not yet generated.')
                     ->modalSubmitActionLabel('Generate Cards')
                     ->action(function (): void {
+                        abort_unless($this->canGenerateCardsForOwner(), 403);
                         $event = $this->getOwnerRecord();
 
                         $invitees = Invitee::query()
                             ->where('event_id', $event->id)
+                            ->where('card_status', Invitee::CARD_STATUS_ACTIVE)
                             ->with(['latestGeneratedCard'])
                             ->get();
 
@@ -1575,6 +1528,73 @@ class InviteesRelationManager extends RelationManager
                         );
                     }),
 
+                    Tables\Actions\Action::make('refresh_status')
+                        ->label('Refresh Status')
+                        ->icon('heroicon-o-arrow-path')
+                        ->action(function (): void {
+                            $this->dispatch('$refresh');
+                            $this->brandedNotification()
+                                ->title('eLive Card • Status refreshed')
+                                ->body('Latest saved invitee and card statuses loaded. Provider delivery callbacks may still be pending.')
+                                ->success()
+                                ->send();
+                        }),
+
+                ])
+                    ->label('More')
+                    ->tooltip('More Actions')
+                    ->visible(fn (): bool => $this->canViewReportsForOwner() || $this->canManageInviteesForOwner())
+                    ->icon('heroicon-o-ellipsis-horizontal')
+                    ->button()
+                    ->color('gray'),
+
+                Tables\Actions\ActionGroup::make([
+                Tables\Actions\Action::make('shared_phone_numbers')
+                    ->label('Shared Phone Numbers')
+                    ->icon('heroicon-o-users')
+                    ->color('gray')
+                    ->visible(fn (): bool => $this->canViewReportsForOwner())
+                    ->modalHeading('Shared Phone Numbers')
+                    ->modalDescription('Find contacts shared by multiple invitees in this event. Each invitee keeps an individual invitation, QR code and RSVP.')
+                    ->modalWidth('4xl')
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Close')
+                    ->extraModalFooterActions([
+                        Tables\Actions\Action::make('download_shared_phone_csv')
+                            ->label('Download CSV')
+                            ->icon('heroicon-o-arrow-down-tray')
+                            ->color('primary')
+                            ->action(fn () => $this->downloadSharedPhoneNumbers()),
+                    ])
+                    ->form([
+                        Forms\Components\TextInput::make('shared_phone_search')
+                            ->label('Search by name or phone')
+                            ->placeholder('Enter an invitee name or phone number')
+                            ->prefixIcon('heroicon-o-magnifying-glass')
+                            ->live(debounce: 350),
+                        Forms\Components\Select::make('shared_phone_minimum')
+                            ->label('Number of invitees')
+                            ->options([2 => '2 or more', 3 => '3 or more', 4 => '4 or more'])
+                            ->default(2)
+                            ->live(),
+                        Forms\Components\Select::make('shared_phone_sort')
+                            ->label('Sort by')
+                            ->options([
+                                'count_desc' => 'Most invitees first',
+                                'count_asc' => 'Fewest invitees first',
+                                'phone_asc' => 'Phone number (A–Z)',
+                                'phone_desc' => 'Phone number (Z–A)',
+                            ])
+                            ->default('count_desc')
+                            ->live(),
+                        Forms\Components\Placeholder::make('shared_phone_summary')
+                            ->label('Matching shared contacts')
+                            ->content(fn (Forms\Get $get): \Illuminate\Support\HtmlString => $this->sharedPhoneReportHtml(
+                                (string) ($get('shared_phone_search') ?? ''),
+                                (int) ($get('shared_phone_minimum') ?? 2),
+                                (string) ($get('shared_phone_sort') ?? 'count_desc'),
+                            )),
+                    ]),
                     Tables\Actions\Action::make('audit_missing_invitation_sms_logs')
                         ->label('Check Missing SMS Delivery Logs')
                         ->icon('heroicon-o-magnifying-glass')
@@ -1600,23 +1620,10 @@ class InviteesRelationManager extends RelationManager
                                     ->get(['id', 'name', 'phone']),
                             ]);
                         }),
-
-                    Tables\Actions\Action::make('refresh_status')
-                        ->label('Refresh Status')
-                        ->icon('heroicon-o-arrow-path')
-                        ->action(function (): void {
-                            $this->brandedNotification()
-                                ->title('eLive Card • Status refreshed')
-                                ->body('The invitee and card generation statuses have been refreshed.')
-                                ->success()
-                                ->send();
-                        }),
-
                 ])
-                    ->label('More')
-                    ->tooltip('More Actions')
-                    ->visible(fn (): bool => $this->canViewReportsForOwner() || $this->canManageInviteesForOwner())
-                    ->icon('heroicon-o-ellipsis-horizontal')
+                    ->label('Reports & Diagnostics')
+                    ->icon('heroicon-o-chart-bar')
+                    ->visible(fn (): bool => $this->canViewReportsForOwner())
                     ->button()
                     ->color('gray'),
             ])
@@ -2890,6 +2897,42 @@ class InviteesRelationManager extends RelationManager
                         ->requiresConfirmation()
                         ->deselectRecordsAfterCompletion()
                         ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'sms')),
+
+                    Tables\Actions\BulkAction::make('resend_selected_sms_invitations')
+                        ->label('Resend Selected SMS')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->modalHeading('Resend SMS Invitations')
+                        ->modalDescription(fn (): string => $this->getSelectedTableRecords()->count().' selected invitees. Only previously submitted invitation SMS for active cards will be resent. WhatsApp status does not restrict SMS. Additional SMS charges may apply.')
+                        ->modalSubmitActionLabel('Resend Selected SMS')
+                        ->requiresConfirmation()
+                        ->deselectRecordsAfterCompletion()
+                        ->action(function (Collection $records): void {
+                            abort_unless($this->canSendMessagesForOwner(), 403);
+                            $event = $this->getOwnerRecord();
+                            $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
+                            $sender = app(\App\Services\InviteeInvitationService::class);
+                            foreach ($records as $record) {
+                                if (! $record instanceof Invitee || (int) $record->event_id !== (int) $event->id
+                                    || ! $this->displayHasInvitationSubmission($record, 'sms')) {
+                                    $counts['skipped']++;
+                                    continue;
+                                }
+                                try {
+                                    $result = $sender->forceResendSms($event, $record, 'Selected SMS resend confirmed by administrator.');
+                                    $status = $result['status'] ?? 'failed';
+                                    $counts[array_key_exists($status, $counts) ? $status : 'failed']++;
+                                } catch (Throwable $error) {
+                                    report($error);
+                                    $counts['failed']++;
+                                }
+                            }
+                            $this->brandedNotification()->title('SMS resend requests processed')
+                                ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Queue acceptance does not confirm delivery.")
+                                ->color($counts['failed'] > 0 ? 'warning' : 'success')->persistent()->send();
+                            $this->dispatch('$refresh');
+                        }),
                 ]),
             ]);
     }
@@ -3180,8 +3223,7 @@ class InviteesRelationManager extends RelationManager
         if (! in_array($scope, [
             \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT,
             \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP,
-            \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED,
-            \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE,
+            \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_SENT,
         ], true)) {
             return 0;
         }

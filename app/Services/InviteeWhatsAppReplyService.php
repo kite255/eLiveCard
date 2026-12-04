@@ -46,6 +46,8 @@ class InviteeWhatsAppReplyService
             throw ValidationException::withMessages(['reply' => 'The invitee has no valid WhatsApp number.']);
         }
 
+        \App\Support\WhatsAppStagingRecipient::ensureAllowed($phone);
+
         $token = config('services.whatsapp.access_token');
         $numberId = config('services.whatsapp.phone_number_id');
 
@@ -101,6 +103,18 @@ class InviteeWhatsAppReplyService
                 metadata: ['message_log_id' => $log->id, 'provider_message_id' => $messageId],
                 userId: $adminId,
             );
+
+            // Preserve provider acceptance even if saving the secondary history fails.
+            try {
+                \App\Models\InviteeConversation::query()->firstOrCreate(
+                    ['event_id' => $invitee->event_id, 'invitee_id' => $invitee->id,
+                        'channel' => 'whatsapp', 'direction' => 'outgoing', 'provider_message_id' => (string) $messageId],
+                    ['sent_by' => $adminId, 'to_phone' => $phone, 'message' => $message,
+                        'status' => 'sent', 'sent_at' => now()],
+                );
+            } catch (\Throwable $historyError) {
+                report($historyError);
+            }
 
             return $log;
         } catch (ValidationException $e) {

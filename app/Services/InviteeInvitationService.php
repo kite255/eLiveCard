@@ -93,95 +93,74 @@ class InviteeInvitationService
         $invitee->loadMissing(['event', 'cardType']);
 
         if ($channel === MessageTemplate::CHANNEL_SMS) {
-            if (! app(SmsService::class)->isTanzanianMobileNumber($invitee->phone)) {
-                return $this->result('skipped', 'SMS is Tanzania-only. Use WhatsApp for this international contact.');
+            try {
+                return Cache::lock('direct-invitation-sms-'.$event->id.'-'.$invitee->id, 90)
+                    ->block(1, function () use ($event, $invitee, $template): array {
+                        $invitee->refresh()->loadMissing(['event', 'cardType']);
+                        if ((int) $invitee->event_id !== (int) $event->id || $invitee->card_status !== Invitee::CARD_STATUS_ACTIVE || blank($invitee->phone) || blank($invitee->short_code)) {
+                            return $this->result('skipped', 'Invitation is no longer eligible.');
+                        }
+                        if ($this->smsInvitationInFlight($invitee)) {
+                            return $this->result('skipped', 'Invitation SMS is already queued or processing.');
+                        }
+                        if (! app(SmsService::class)->isTanzanianMobileNumber($invitee->phone)) {
+                            return $this->result('skipped', 'SMS is Tanzania-only. Use WhatsApp for this international contact.');
+                        }
+            
+                        $exclusion = app(SmsInvitationRecipientsService::class)->exclusionReason($invitee);
+                        if ($exclusion !== null) {
+                            return $this->result('skipped', $exclusion);
+                        }
+            
+                        $message = EliveMessagePlaceholders::render((string) $template->content, $invitee);
+            
+                        if (trim($message) === '' || preg_match('/#[A-Z_]+#/', $message)) {
+                            return $this->result('failed', 'SMS template contains an empty message or unresolved placeholder.');
+                        }
+            
+                        SendInvitationSmsJob::dispatch(
+                            eventId: (int) $event->id,
+                            inviteeId: (int) $invitee->id,
+                            customMessage: $message,
+                            phoneGeneration: (int) $invitee->invitation_phone_generation,
+                        );
+            
+                        $invitee->forceFill([
+                            'last_message_channel' => 'sms',
+                            'last_message_status' => 'queued',
+                            'message_status' => 'queued',
+                            'sms_status' => Invitee::SMS_STATUS_PENDING,
+                        ])->save();
+            
+                        return $this->result('queued', 'Invitation SMS queued for delivery. This does not mean it was delivered.');
+                    });
+            } catch (\Illuminate\Contracts\Cache\LockTimeoutException $error) {
+                return $this->result('skipped', 'Another SMS invitation request is processing.');
             }
-
-            $exclusion = app(SmsInvitationRecipientsService::class)->exclusionReason($invitee);
-            if ($exclusion !== null) {
-                return $this->result('skipped', $exclusion);
-            }
-
-            $message = EliveMessagePlaceholders::render((string) $template->content, $invitee);
-
-            if (trim($message) === '' || preg_match('/#[A-Z_]+#/', $message)) {
-                return $this->result('failed', 'SMS template contains an empty message or unresolved placeholder.');
-            }
-
-            SendInvitationSmsJob::dispatch(
-                eventId: (int) $event->id,
-                inviteeId: (int) $invitee->id,
-                customMessage: $message,
-            );
-
-            $invitee->forceFill([
-                'last_message_channel' => 'sms',
-                'last_message_status' => 'queued',
-                'message_status' => 'queued',
-                'sms_status' => Invitee::SMS_STATUS_PENDING,
-            ])->save();
-
-            return $this->result('queued', 'Invitation SMS queued for delivery. This does not mean it was delivered.');
         }
 
         if ($channel !== MessageTemplate::CHANNEL_WHATSAPP || ! Schema::hasTable('whatsapp_template_sends')) {
             return $this->result('failed', 'WhatsApp invitation tracking is unavailable. Run migrations first.');
         }
 
-        // Do not duplicate existing accepted legacy WhatsApp invitations.
-        if ($invitee->messageLogs()
-            ->where('event_id', $event->id)
-            ->where('channel', 'whatsapp')
-            ->where('type', MessageTemplate::TYPE_INVITATION)
-            ->whereIn('status', ['submitted', 'accepted', 'sent', 'delivered', 'read'])
-            ->when($invitee->invitation_phone_changed_at, fn ($query) =>
-                $query->where('id', '>', (int) $invitee->invitation_message_reset_log_id))
-            ->exists()) {
-            return $this->result('skipped', 'This WhatsApp invitation was already submitted.');
-        }
-
-        $claimed = DB::table('whatsapp_template_sends')->insertOrIgnore([
-            'event_id' => $event->id,
-            'invitee_id' => $invitee->id,
-            'message_template_id' => $template->id,
-            'phone_generation' => (int) $invitee->invitation_phone_generation,
-            'status' => 'pending',
-            'attempts' => 1,
-            'last_attempt_at' => now(),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        if ($claimed !== 1) {
-            return $this->result('skipped', 'WhatsApp invitation already queued, submitted or failed. Use Retry Failed WhatsApp for failed attempts.');
-        }
-
-        try {
-            SendInvitationWhatsAppJob::dispatch(
-                inviteeId: (int) $invitee->id,
-                languageCode: (string) ($template->whatsapp_language_code ?: 'en'),
-                messageTemplateId: (int) $template->id,
-                phoneGeneration: (int) $invitee->invitation_phone_generation,
-            );
-        } catch (Throwable $exception) {
-            DB::table('whatsapp_template_sends')
-                ->where('event_id', $event->id)
-                ->where('invitee_id', $invitee->id)
-                ->where('message_template_id', $template->id)
-                ->where('phone_generation', (int) $invitee->invitation_phone_generation)
-                ->update(['status' => 'failed', 'last_error' => mb_substr($exception->getMessage(), 0, 1000), 'updated_at' => now()]);
-
-            return $this->result('failed', 'Could not queue WhatsApp invitation.');
-        }
-
-        $invitee->forceFill([
-            'last_message_channel' => 'whatsapp',
-            'last_message_status' => 'queued',
-            'message_status' => 'queued',
-            'whatsapp_status' => 'queued',
-        ])->save();
-
-        return $this->result('queued', 'WhatsApp invitation queued for delivery. This does not mean it was delivered.');
+        return DB::transaction(function () use ($event, $invitee, $template): array {
+            $current = Invitee::query()->whereKey($invitee->id)
+                ->where('event_id', $event->id)->lockForUpdate()->first();
+            if (! $current || $current->card_status !== Invitee::CARD_STATUS_ACTIVE
+                || blank($current->short_code) || blank($current->phone)
+                || (int) $current->invitation_phone_generation !== (int) $invitee->invitation_phone_generation) {
+                return $this->result('skipped', 'Invitation is no longer eligible.');
+            }
+            $delivery = app(InvitationWhatsAppDeliveryStatusService::class);
+            if (! Invitee::query()->whereKey($current->id)
+                ->whereRaw('('.$delivery->expression().") = 'not_sent'")
+                ->whereRaw('NOT ('.$delivery->submittedExpression().')')
+                ->whereRaw('NOT ('.$delivery->inFlightExpression().')')->exists()) {
+                return $this->result('skipped', 'WhatsApp invitation already requested. Check its status before retrying.');
+            }
+            $result = app(WhatsAppInvitationQueueService::class)->queue($current, $template);
+            return $this->result($result['status'], $result['body']);
+        });
     }
 
     /**
@@ -288,57 +267,58 @@ class InviteeInvitationService
                         return $this->result('failed', 'WhatsApp invitation tracking is unavailable.');
                     }
 
-                    if ($resendReason === null && $invitee->messageLogs()
-                        ->where('event_id', $event->id)
-                        ->where('channel', 'whatsapp')
-                        ->where('type', MessageTemplate::TYPE_INVITATION)
-                        ->whereIn('status', ['submitted', 'accepted', 'sent', 'delivered', 'read'])
-                        ->when($invitee->invitation_phone_changed_at, fn ($query) =>
-                            $query->where('id', '>', (int) $invitee->invitation_message_reset_log_id))
-                        ->exists()) {
-                        return $this->result('skipped', 'This WhatsApp invitation was already submitted.');
-                    }
-
                     $claimKey = [
                         'event_id' => $event->id,
                         'invitee_id' => $invitee->id,
                         'message_template_id' => $template->id,
                         'phone_generation' => (int) $invitee->invitation_phone_generation,
                     ];
-                    // A queued worker only processes pending claims.
                     $claimStatus = 'sending';
-                    $now = now();
 
-                    if (DB::table('whatsapp_template_sends as sends')
-                        ->join('message_templates as templates', 'templates.id', '=', 'sends.message_template_id')
-                        ->where('sends.invitee_id', $invitee->id)
-                        ->where('sends.event_id', $event->id)
-                        ->where('templates.type', MessageTemplate::TYPE_INVITATION)
-                        ->where('sends.phone_generation', (int) $invitee->invitation_phone_generation)
-                        ->whereIn('sends.status', ['pending', 'sending', 'queued', 'processing', 'unverified'])
-                        ->exists()) {
-                        return $this->result('skipped', 'A WhatsApp invitation is already queued or processing.');
-                    }
+                    $claimed = DB::transaction(function () use ($event, $invitee, $resendReason, $claimKey, $claimStatus): int {
+                        $current = Invitee::query()->whereKey($invitee->id)
+                            ->where('event_id', $event->id)->lockForUpdate()->first();
+                        if (! $current || $current->card_status !== Invitee::CARD_STATUS_ACTIVE
+                            || (int) $current->invitation_phone_generation !== (int) $invitee->invitation_phone_generation) {
+                            return 0;
+                        }
+                        $delivery = app(InvitationWhatsAppDeliveryStatusService::class);
+                        $eligible = Invitee::query()->whereKey($current->id)
+                            ->whereRaw('NOT ('.$delivery->inFlightExpression().')');
+                        if ($resendReason === null) {
+                            $eligible->whereRaw('('.$delivery->expression().") = 'not_sent'")
+                                ->whereRaw('NOT ('.$delivery->submittedExpression().')');
+                        } else {
+                            // A successful provider submission may be recorded in the claim
+                            // before its receipt is available. Never infer delivery from it.
+                            $eligible->whereRaw('('.$delivery->expression().") IN ('submitted','sent','delivered','read')");
+                        }
+                        if (! $eligible->exists()) {
+                            return 0;
+                        }
+                        $now = now();
+                        $claimed = DB::table('whatsapp_template_sends')->insertOrIgnore($claimKey + [
+                            'status' => $claimStatus,
+                            'attempts' => 1,
+                            'last_attempt_at' => $now,
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ]);
 
-                    $claimed = DB::table('whatsapp_template_sends')->insertOrIgnore($claimKey + [
-                        'status' => $claimStatus,
-                        'attempts' => 1,
-                        'last_attempt_at' => $now,
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ]);
+                        if ($claimed !== 1 && $resendReason !== null) {
+                            $claimed = DB::table('whatsapp_template_sends')
+                                ->where($claimKey)
+                                ->whereIn('status', ['submitted', 'sent', 'delivered', 'read'])
+                                ->update([
+                                    'status' => $claimStatus,
+                                    'attempts' => DB::raw('attempts + 1'),
+                                    'last_attempt_at' => $now,
+                                    'updated_at' => $now,
+                                ]);
+                        }
 
-                    if ($claimed !== 1 && $resendReason !== null) {
-                        $claimed = DB::table('whatsapp_template_sends')
-                            ->where($claimKey)
-                            ->whereIn('status', ['submitted', 'failed'])
-                            ->update([
-                                'status' => $claimStatus,
-                                'attempts' => DB::raw('attempts + 1'),
-                                'last_attempt_at' => $now,
-                                'updated_at' => $now,
-                            ]);
-                    }
+                        return $claimed;
+                    });
 
                     if ($claimed !== 1) {
                         return $this->result('skipped', 'WhatsApp invitation has already been requested. Check its status before retrying.');
@@ -407,7 +387,7 @@ class InviteeInvitationService
             return $this->result('failed', 'No active SMS invitation template is configured.');
         }
 
-        return Cache::lock('force-sms-invitation-'.$event->id.'-'.$invitee->id, 30)
+        return Cache::lock('direct-invitation-sms-'.$event->id.'-'.$invitee->id, 90)
             ->block(3, function () use ($event, $invitee, $template, $reason): array {
                 $invitee->refresh()->loadMissing(['event', 'cardType']);
 
@@ -420,8 +400,9 @@ class InviteeInvitationService
                 }
 
                 // A force resend must not bypass an in-flight invitation.
-                if ($invitee->last_message_channel === 'sms'
-                    && in_array((string) $invitee->last_message_status, ['queued', 'pending', 'sending', 'processing'], true)) {
+                if (($invitee->last_message_channel === 'sms'
+                    && in_array((string) $invitee->last_message_status, ['queued', 'pending', 'sending', 'processing'], true))
+                    || $this->smsInvitationInFlight($invitee)) {
                     return $this->result('skipped', 'An SMS is already queued or processing. Resolve it before forcing a resend.');
                 }
 
@@ -451,6 +432,7 @@ class InviteeInvitationService
                         inviteeId: (int) $invitee->id,
                         customMessage: $message,
                         forceResend: true,
+                        phoneGeneration: (int) $invitee->invitation_phone_generation,
                     );
 
                     $invitee->forceFill([
