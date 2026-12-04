@@ -471,7 +471,7 @@
             </div>
 
             <a
-                href="#rsvp"
+                href="{{ request()->fullUrlWithQuery(['section' => 'rsvp']) }}#rsvp"
                 class="rounded-full bg-[#FD9618] px-3 py-2 text-xs font-black text-white"
             >
                 {{ $t['rsvp'] }}
@@ -501,7 +501,7 @@
             <div class="mt-5 grid grid-cols-1 gap-3 text-left sm:grid-cols-2">
                 <div class="rounded-3xl bg-white/10 p-4 ring-1 ring-white/10">
                     <p class="text-[11px] font-black uppercase text-white/70">
-                        Date
+                        {{ $t['date'] }}
                     </p>
 
                     <p class="mt-1 text-sm font-black">
@@ -511,7 +511,7 @@
 
                 <div class="rounded-3xl bg-white/10 p-4 ring-1 ring-white/10">
                     <p class="text-[11px] font-black uppercase text-white/70">
-                        Time
+                        {{ $t['time'] }}
                     </p>
 
                     <p class="mt-1 text-sm font-black">
@@ -522,7 +522,7 @@
 
             <div class="mt-3 rounded-3xl bg-white/10 p-4 text-left ring-1 ring-white/10">
                 <p class="text-[11px] font-black uppercase text-white/70">
-                    Venue
+                    {{ $t['venue'] }}
                 </p>
 
                 <p class="mt-1 text-base font-black">
@@ -538,6 +538,76 @@
         </div>
     </section>
 
+    <section id="invitation" class="soft-card mt-4 rounded-[28px] p-5">
+        <h2 class="section-title">
+            {{ $t['invitation_card'] }}
+        </h2>
+
+        <p class="mt-1 text-sm muted">
+            {{ $t['view_card_help'] }}
+        </p>
+
+        @if ($generatedCardUrl)
+            <details class="mt-3"><summary class="cursor-pointer text-sm font-semibold">{{ $language === 'sw' ? 'Onyesha picha ya kadi' : 'Preview card' }}</summary>
+            <div class="mt-3 overflow-hidden rounded-[24px] bg-slate-50 ring-1 ring-slate-200">
+                <img
+                    src="{{ $generatedCardUrl }}"
+                    alt="Personalized invitation card for {{ $invitee->name }}"
+                    class="h-auto w-full object-contain"
+                    loading="lazy"
+                >
+            </div></details>
+
+            <a
+                href="{{ $publicCardUrl ?: $generatedCardUrl }}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn mt-4 w-full bg-[#213B73] text-white"
+            >
+                {{ $t['view_invitation_card'] }}
+            </a>
+            @if (filled($invitee->serial_number))
+                <a href="{{ route('public.card.download', $invitee->serial_number) }}" class="btn mt-2 w-full ring-1 ring-slate-200">
+                    {{ $language === 'sw' ? 'Pakua kadi' : 'Save card' }}
+                </a>
+            @endif
+        @else
+            <div class="mt-5 rounded-[24px] bg-slate-50 p-5 text-center ring-1 ring-slate-200">
+                <p class="font-black text-slate-800">
+                    {{ $t['card_preparing'] }}
+                </p>
+
+                <p class="mt-1 text-sm muted">
+                    {{ $t['check_later'] }}
+                </p>
+            </div>
+        @endif
+    </section>
+
+
+    @php
+        $sections = [
+            'rsvp' => $t['rsvp'],
+            'details' => $t['event_details'],
+        ];
+        if ($showLoveStory && filled($loveStory)) $sections['story'] = $t['our_story'];
+        if (($showProgram ?? false) && !empty($programItems)) $sections['program'] = $language === 'sw' ? 'Ratiba' : 'Program';
+        if (($showWishes ?? false)) $sections['wishes'] = $language === 'sw' ? 'Salamu' : 'Wishes';
+        if (($showPhotoUpload ?? false)) $sections['gallery'] = $language === 'sw' ? 'Picha' : 'Gallery';
+        if ($showOrganizerContact && $organizerPhoneClean) $sections['contact'] = $t['organizer_contact'];
+        $activeSection = request()->query('section', 'rsvp');
+        if (!is_string($activeSection) || !array_key_exists($activeSection, $sections)) $activeSection = 'rsvp';
+
+    @endphp
+    <nav aria-label="{{ $language === 'sw' ? 'Sehemu za mwaliko' : 'Invitation sections' }}" class="mt-4 flex flex-wrap gap-2">
+        @foreach ($sections as $key => $label)
+            <a href="{{ request()->fullUrlWithQuery(['section' => $key]) }}#{{ $key }}"
+                @if ($activeSection === $key) aria-current="page" @endif
+                class="rounded-xl px-3 py-2 text-sm font-semibold {{ $activeSection === $key ? 'bg-[#213B73] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200' }}">
+                {{ $label }}
+            </a>
+        @endforeach
+    </nav>
     <div class="mt-4 space-y-3">
         @if (session('success'))
             <div class="rounded-3xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800">
@@ -582,7 +652,7 @@
             @if (filled($event?->welcome_message))
                 <div class="px-5 py-4">
                     <p class="text-xs font-black uppercase tracking-[0.22em] text-[#FD9618]">
-                        Welcome
+                        {{ $t['welcome'] }}
                     </p>
 
                     <p class="mt-2 whitespace-pre-line text-sm font-semibold leading-6 text-slate-600">
@@ -593,6 +663,7 @@
         </section>
     @endif
 
+    @if ($activeSection === 'rsvp')
     <section id="rsvp" class="soft-card mt-4 rounded-[28px] p-5 scroll-mt-24">
         @php
             $hasResponse = $isAttending || in_array($rsvpStatus, ['not_attending', 'declined'], true);
@@ -632,48 +703,10 @@
             </details>
         @endif
     </section>
+    @endif
 
-    <section class="soft-card mt-4 rounded-[28px] p-5">
-        <h2 class="section-title">
-            {{ $t['invitation_card'] }}
-        </h2>
-
-        <p class="mt-1 text-sm muted">
-            {{ $t['view_card_help'] }}
-        </p>
-
-        @if ($generatedCardUrl)
-            <div class="mt-5 overflow-hidden rounded-[24px] bg-slate-50 ring-1 ring-slate-200">
-                <img
-                    src="{{ $generatedCardUrl }}"
-                    alt="Personalized invitation card for {{ $invitee->name }}"
-                    class="h-auto w-full object-contain"
-                    loading="lazy"
-                >
-            </div>
-
-            <a
-                href="{{ $publicCardUrl ?: $generatedCardUrl }}"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="btn mt-4 w-full bg-[#213B73] text-white"
-            >
-                View {{ $t['invitation_card'] }}
-            </a>
-        @else
-            <div class="mt-5 rounded-[24px] bg-slate-50 p-5 text-center ring-1 ring-slate-200">
-                <p class="font-black text-slate-800">
-                    {{ $t['card_preparing'] }}
-                </p>
-
-                <p class="mt-1 text-sm muted">
-                    {{ $t['check_later'] }}
-                </p>
-            </div>
-        @endif
-    </section>
-
-    <section class="soft-card mt-4 rounded-[28px] p-5">
+    @if ($activeSection === 'details')
+    <section id="details" class="soft-card mt-4 rounded-[28px] p-5">
         <h2 class="section-title">
             {{ $t['event_details'] }}
         </h2>
@@ -724,11 +757,10 @@
         @endif
     </section>
 
-    @if (
-        $showLoveStory
-        && filled($loveStory)
-    )
-        <section class="soft-card mt-4 rounded-[28px] p-5">
+    @endif
+
+    @if ($activeSection === 'story' && $showLoveStory && filled($loveStory))
+        <section id="story" class="soft-card mt-4 rounded-[28px] p-5">
             <p class="text-xs font-black uppercase tracking-[0.22em] text-[#FD9618]">
                 {{ $t['our_story'] }}
             </p>
@@ -749,12 +781,12 @@
         </section>
     @endif
 
-    @if ($showCountdown && $countdownTarget)
+    @if ($showCountdown && $countdownTarget && $eventDateTime?->isFuture() && $eventTime && $activeSection === 'rsvp')
         <section class="mt-4 rounded-[28px] bg-[#213B73] p-5 text-white shadow-xl">
             <div class="flex items-start justify-between gap-3">
                 <div>
                     <h2 class="text-lg font-black">
-                        Countdown
+                        {{ $t['countdown'] }}
                     </h2>
 
                     <p class="mt-1 text-sm text-white/65">
@@ -798,8 +830,8 @@
         </section>
     @endif
 
-    @if ($showOrganizerContact)
-        <section class="soft-card mt-4 rounded-[28px] p-5">
+    @if ($activeSection === 'contact' && $showOrganizerContact && $organizerPhoneClean)
+        <section id="contact" class="soft-card mt-4 rounded-[28px] p-5">
             <h2 class="section-title">
                 {{ $t['organizer_contact'] }}
             </h2>
@@ -834,6 +866,59 @@
                     {{ $t['contact_soon'] }}
                 </div>
             @endif
+        </section>
+    @endif
+
+    @if ($activeSection === 'program' && ($showProgram ?? false) && !empty($programItems))
+        <section id="program" class="soft-card mt-4 rounded-[28px] p-5">
+            <h2 class="section-title">{{ $sections['program'] }}</h2>
+            <ol class="mt-3 divide-y divide-slate-100">
+                @foreach ($programItems as $item)
+                    @if (is_string($item) && filled($item))
+                        <li class="py-3 text-sm">{{ $item }}</li>
+                    @elseif (is_array($item))
+                        <li class="py-3 text-sm">{{ $item['time'] ?? '' }} {{ $item['title'] ?? $item['activity'] ?? $item['description'] ?? '' }}</li>
+                    @endif
+                @endforeach
+            </ol>
+        </section>
+    @endif
+
+    @if ($activeSection === 'wishes' && ($showWishes ?? false))
+        <section id="wishes" class="soft-card mt-4 rounded-[28px] p-5">
+            <h2 class="section-title">{{ $sections['wishes'] }}</h2>
+            <form method="POST" action="{{ route('invitee.wish', $invitee->short_code) }}" class="mt-3">
+                @csrf
+                <label for="wish-message" class="text-sm font-semibold">{{ $language === 'sw' ? 'Andika salamu zako' : 'Write your wishes' }}</label>
+                <textarea id="wish-message" name="message" required minlength="3" maxlength="1000" rows="3" class="mt-2 w-full rounded-xl border border-slate-200 p-3">{{ old('message') }}</textarea>
+                <button class="btn mt-2 w-full bg-[#213B73] text-white">{{ $language === 'sw' ? 'Tuma salamu' : 'Submit wish' }}</button>
+            </form>
+            @foreach ($approvedWishes ?? [] as $wish)
+                <article class="mt-3 border-t border-slate-100 pt-3">
+                    <p class="font-semibold text-sm">{{ $wish->display_name }}</p>
+                    <p class="whitespace-pre-wrap text-sm">{{ $wish->message }}</p>
+                </article>
+            @endforeach
+        </section>
+    @endif
+    @if ($activeSection === 'gallery' && ($showPhotoUpload ?? false))
+        <section id="gallery" class="soft-card mt-4 rounded-[28px] p-5">
+            <h2 class="section-title">{{ $sections['gallery'] }}</h2>
+            <div class="mt-3 grid grid-cols-2 gap-2">
+                @foreach ($approvedPhotos ?? [] as $photo)
+                    @if ($photo->file_url)
+                        <figure><img src="{{ $photo->file_url }}" alt="{{ $photo->message ?: ($language === 'sw' ? 'Picha ya tukio' : 'Event photo') }}" loading="lazy" class="aspect-square w-full rounded-xl object-cover">
+                        @if (filled($photo->message))<figcaption class="text-xs">{{ $photo->message }}</figcaption>@endif</figure>
+                    @endif
+                @endforeach
+            </div>
+            <form method="POST" enctype="multipart/form-data" action="{{ route('invitee.photo', $invitee->short_code) }}" class="mt-4">
+                @csrf
+                <label for="guest-photo" class="text-sm font-semibold">{{ $language === 'sw' ? 'Chagua picha' : 'Choose photo' }}</label>
+                <input id="guest-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" required class="mt-2 block w-full text-sm">
+                <input name="caption" maxlength="255" aria-label="{{ $language === 'sw' ? 'Maelezo ya picha' : 'Photo caption' }}" placeholder="{{ $language === 'sw' ? 'Maelezo ya picha' : 'Photo caption' }}" class="mt-2 w-full rounded-xl border border-slate-200 p-3">
+                <button class="btn mt-2 w-full bg-[#213B73] text-white">{{ $language === 'sw' ? 'Tuma picha' : 'Upload photo' }}</button>
+            </form>
         </section>
     @endif
 
