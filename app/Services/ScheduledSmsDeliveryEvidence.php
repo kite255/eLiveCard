@@ -16,8 +16,8 @@ class ScheduledSmsDeliveryEvidence
 
     /**
      * Use type-specific persisted evidence rather than shared invitee flags.
-     * A pending or uncertain historical submission must be reviewed before
-     * initiating another automatic or scheduled attempt.
+     * Every typed historical attempt blocks ordinary sending. A subsequent
+     * send requires an explicit eligible resend authorization.
      */
     public function hasPriorAttempt(Invitee $invitee, string $purpose): bool
     {
@@ -29,10 +29,7 @@ class ScheduledSmsDeliveryEvidence
             ->where('event_id', $invitee->event_id)
             ->where('invitee_id', $invitee->id)
             ->where('sms_type', $purpose)
-            ->whereIn('status', [
-                'pending', 'queued', 'sending', 'accepted',
-                'logged', 'sent', 'delivered', 'unknown',
-            ])->exists();
+            ->exists();
     }
 
     /**
@@ -59,7 +56,6 @@ class ScheduledSmsDeliveryEvidence
         if (SmsLog::query()->where('event_id', $invitee->event_id)
             ->where('invitee_id', $invitee->id)
             ->whereIn('sms_type', ['thank_you', 'thank_you_sms'])
-            ->whereIn('status', ['pending', 'queued', 'sending', 'accepted', 'logged', 'sent', 'delivered', 'unknown'])
             ->exists()) {
             return false;
         }
