@@ -99,4 +99,34 @@ class InvitationCoverPreviewTest extends TestCase
         $this->assertSame('Mary McDonald', InvitationCoverPreview::guestDisplayName('Mary McDonald'));
         $this->assertSame('Jane', InvitationCoverPreview::guestDisplayName('jane'));
     }
+
+    public function test_preview_supports_all_nine_cover_alignments_and_both_fit_modes(): void
+    {
+        foreach (['left', 'center', 'right'] as $horizontal) {
+            foreach (['top', 'center', 'bottom'] as $vertical) {
+                foreach (['cover', 'contain'] as $fit) {
+                    $state = [
+                        'cover_image_horizontal_position' => $horizontal,
+                        'cover_image_position' => $vertical,
+                        'cover_image_fit' => $fit,
+                    ];
+                    $preview = InvitationCoverPreview::appearance($state);
+                    $this->assertSame($horizontal.' '.$vertical, $preview['coverObjectPosition']);
+                    $this->assertSame($fit, $preview['coverFit']);
+                }
+            }
+        }
+    }
+
+    public function test_invalid_framing_values_cannot_inject_css(): void
+    {
+        $preview = InvitationCoverPreview::appearance([
+            'cover_image_horizontal_position' => 'right; color:red',
+            'cover_image_position' => 'invalid',
+            'cover_image_fit' => 'fill; color:red',
+        ]);
+
+        $this->assertSame('center center', $preview['coverObjectPosition']);
+        $this->assertSame('cover', $preview['coverFit']);
+    }
 }
