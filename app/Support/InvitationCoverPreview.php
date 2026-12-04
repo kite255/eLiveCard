@@ -53,10 +53,10 @@ final class InvitationCoverPreview
     public static function appearance(array $state): array
     {
         $event = new Event([
-            'show_hero_message' => $state['show_hero_message'] ?? true,
+            'show_hero_message' => array_key_exists('show_hero_message', $state) ? (bool) $state['show_hero_message'] : true,
             'cover_image_position' => $state['cover_image_position'] ?? 'center',
             'show_cover_image' => (bool) ($state['show_cover_image'] ?? true),
-            'show_cover_gradient' => (bool) ($state['show_cover_gradient'] ?? true),
+            'show_cover_gradient' => array_key_exists('show_cover_gradient', $state) ? (bool) $state['show_cover_gradient'] : true,
             'cover_gradient_color' => $state['cover_gradient_color'] ?? null,
             'cover_gradient_opacity' => $state['cover_gradient_opacity'] ?? null,
         ]);
