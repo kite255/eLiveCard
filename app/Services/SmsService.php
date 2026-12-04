@@ -128,12 +128,43 @@ class SmsService
         );
     }
 
+    /**
+     * Only a persisted, unconsumed authorization can bypass the first-send
+     * claim. Use the campaign's stored message and recipient, never caller
+     * supplied phone or text.
+     */
+    public function sendAuthorizedScheduledResend(\App\Models\ScheduledEventSmsRecipient $recipient): array
+    {
+        if (! app(ScheduledSmsResendAuthorization::class)->consume($recipient)) {
+            return ['success' => false, 'status' => 'skipped', 'error' => 'Resend authorization unavailable.'];
+        }
+
+        $recipient->refresh();
+        $schedule = $recipient->schedule;
+        $invitee = $recipient->invitee;
+        if (! $schedule || ! $invitee || ! config('scheduled_sms.enabled', false)
+            || (int) $invitee->event_id !== (int) $schedule->event_id
+            || ! $this->isTanzanianMobileNumber($invitee->phone)
+            || $this->formatPhone($invitee->phone) !== $recipient->phone_snapshot
+            || (int) $invitee->invitation_phone_generation !== $recipient->phone_generation) {
+            return ['success' => false, 'status' => 'skipped', 'error' => 'Recipient changed after authorization.'];
+        }
+
+        return $this->sendToInvitee(
+            invitee: $invitee,
+            message: EliveMessagePlaceholders::render($schedule->message, $invitee),
+            type: $schedule->purpose,
+            authorizedResend: true,
+        );
+    }
+
     protected function sendToInvitee(
         Invitee $invitee,
         string $message,
         string $type,
         ?string $successCallback = null,
         ?string $failedCallback = null,
+        bool $authorizedResend = false,
     ): array {
         $invitee->loadMissing(['event', 'cardType']);
 
@@ -150,7 +181,7 @@ class SmsService
             throw new \Exception('SMS message is empty.');
         }
 
-        if (config('scheduled_sms.enabled', false)
+        if (! $authorizedResend && config('scheduled_sms.enabled', false)
             && in_array($type, ScheduledSmsDeliveryEvidence::REMINDER_TYPES, true)
             && ! app(ScheduledSmsDeliveryEvidence::class)->claim($invitee, $type)) {
             return [
@@ -161,7 +192,7 @@ class SmsService
             ];
         }
 
-        $thankYouClaim = config('scheduled_sms.enabled', false)
+        $thankYouClaim = ! $authorizedResend && config('scheduled_sms.enabled', false)
             && in_array($type, ['thank_you', 'thank_you_sms'], true);
         if ($thankYouClaim && ! app(ScheduledSmsDeliveryEvidence::class)->claimThankYou($invitee)) {
             return ['success' => false, 'status' => 'skipped', 'type' => $type,
