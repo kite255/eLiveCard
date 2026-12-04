@@ -912,14 +912,7 @@ class InviteePageController extends Controller
                 ->all();
         }
 
-        return [
-            'Guest Arrival',
-            'Opening Prayer',
-            'Welcome Remarks',
-            'Main Ceremony',
-            'Photos',
-            'Closing',
-        ];
+        return [];
     }
 
     protected function organizerPhone($event): ?string
