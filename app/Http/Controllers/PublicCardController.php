@@ -24,11 +24,16 @@ class PublicCardController extends Controller
 
         abort_if(! $cardPath, 404, 'Invitation card file was not found.');
 
-        return view('public.card-show', [
+        return response()->view('public.card-show', [
             'invitee' => $invitee,
             'generatedCard' => $this->latestGeneratedCard($invitee),
             'cardUrl' => Storage::disk('public')->url($cardPath),
             'cardPath' => $cardPath,
+        ])->withHeaders([
+            'Cache-Control' => 'private, no-store',
+            'Referrer-Policy' => 'no-referrer',
+            'X-Robots-Tag' => 'noindex, nofollow, noarchive',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 
@@ -52,7 +57,12 @@ class PublicCardController extends Controller
             . '-invitation-card.'
             . $extension;
 
-        return Storage::disk('public')->download($cardPath, $filename);
+        return Storage::disk('public')->download($cardPath, $filename, [
+            'Cache-Control' => 'private, no-store',
+            'Referrer-Policy' => 'no-referrer',
+            'X-Robots-Tag' => 'noindex, nofollow, noarchive',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     protected function latestGeneratedCard(Invitee $invitee): ?GeneratedCard

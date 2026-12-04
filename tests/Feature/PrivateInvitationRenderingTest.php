@@ -49,6 +49,32 @@ class PrivateInvitationRenderingTest extends TestCase
         ]);
     }
 
+    public function test_card_viewer_renders_localized_controls_and_protected_download(): void
+    {
+        $invitee = $this->makeInvitee();
+        $path = 'events/'.$invitee->event_id.'/generated-cards/'.\Illuminate\Support\Str::slug($invitee->name).'-'.$invitee->serial_number.'.jpg';
+        Storage::disk('public')->put($path, 'test card');
+        $url = route('public.card.show', $invitee->serial_number);
+        $response = $this->get($url)->assertOk()
+            ->assertSee('Invitation Rendering Test')
+            ->assertSee('Sample Guest')
+            ->assertSee('Save card')
+            ->assertSee('id="card-viewer"', false)
+            ->assertHeader('Referrer-Policy', 'no-referrer');
+        $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+        $this->get($url.'?lang=sw')->assertOk()->assertSee('Pakua kadi')->assertSee('Rudi kwenye mwaliko');
+        $this->get(route('public.card.download', $invitee->serial_number))->assertOk();
+        $invitee->update(['card_status' => Invitee::CARD_STATUS_BLOCKED]);
+        $this->get($url)->assertForbidden();
+        $this->get(route('public.card.download', $invitee->serial_number))->assertForbidden();
+    }
+
+    public function test_card_viewer_returns_not_found_without_file(): void
+    {
+        $invitee = $this->makeInvitee();
+        $this->get(route('public.card.show', $invitee->serial_number))->assertNotFound();
+    }
+
     public function test_upcoming_invitation_renders_calendar_chooser_and_guest_details(): void
     {
         $this->withoutVite();

@@ -573,7 +573,7 @@
         @if ($generatedCardUrl)
             <div class="mt-3 flex gap-2">
             <a
-                href="{{ $publicCardUrl ?: $generatedCardUrl }}"
+                href="{{ $publicCardUrl ? $publicCardUrl.(str_contains($publicCardUrl, '?') ? '&' : '?').'lang='.$language : $generatedCardUrl }}"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="btn min-w-0 flex-[2] gap-2 bg-[#213B73] text-white"

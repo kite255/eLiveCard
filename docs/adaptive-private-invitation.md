@@ -94,3 +94,7 @@ User approved a third per-event image fit mode. Existing cover remains default, 
 ## Photo-first invitation hero and outline icons
 
 User approved centered event details below the image, actions outside the hero, and consistent outline icons in event metadata and navigation. Shared icon partial used by public page and previews. Explicit wedding prefixes are separated without rewriting names or other titles. Existing message setting and lifecycle conditions retained. Gradient now affects the photo only, with clear upper 45% and configured bottom opacity/colour; existing fixed-frame and original modes retained, including prior gradient-off behavior. No schema change. Two tests added; latest branch tests/build/browser acceptance pending. No staging or production update.
+
+## Dedicated invitation card viewer
+
+User approved compact mobile-first viewer with correct event title, guest name, card type/guest limit, full-width original-ratio card, localized EN/SW controls, save/back actions, outline icons, and company footer. Native dialog enlarges card within available viewport; unsupported browsers retain download link. Existing public show/download URLs and file resolution remain compatible. Both routes already have throttle and no-store middleware; explicit privacy headers added. Public disk images remain accessible by known direct URL; no storage migration or generated status gating introduced, to preserve legacy cards. Added two HTTP tests; expected 322 tests based on prior expected 320, not yet executed. No staging or production deployment performed.
