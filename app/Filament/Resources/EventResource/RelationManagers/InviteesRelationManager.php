@@ -1419,8 +1419,22 @@ class InviteesRelationManager extends RelationManager
                             );
                         }),
 
+                    Tables\Actions\Action::make('compose_scheduled_reminder')
+                        ->visible(fn (): bool => $this->canComposeInviteeSms())
+                        ->label('Reminder')->icon('heroicon-o-bell')
+                        ->modalHeading('Compose Reminder SMS')->modalSubmitActionLabel('Confirm Message')
+                        ->form(fn (): array => $this->inviteeScheduledSmsFields(false, true))
+                        ->action(fn (array $data) => $this->saveInviteeScheduledSms($data, false, $this->toolbarTargetIds((string) ($data['target_scope'] ?? '')))),
+
+                    Tables\Actions\Action::make('compose_scheduled_thank_you')
+                        ->visible(fn (): bool => $this->canComposeInviteeSms())
+                        ->label('Thank You')->icon('heroicon-o-heart')
+                        ->modalHeading('Compose Thank You SMS')->modalSubmitActionLabel('Confirm Message')
+                        ->form(fn (): array => $this->inviteeScheduledSmsFields(true, true))
+                        ->action(fn (array $data) => $this->saveInviteeScheduledSms($data, true, $this->toolbarTargetIds((string) ($data['target_scope'] ?? '')))),
+
                     Tables\Actions\Action::make('send_reminder')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && ! (bool) $this->getOwnerRecord()->auto_sms_reminders_enabled)
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && ! config('scheduled_sms.enabled', false) && ! (bool) $this->getOwnerRecord()->auto_sms_reminders_enabled)
                         ->label('Reminder')
                     ->tooltip('Send Reminder')
                         ->icon('heroicon-o-bell')
@@ -1462,7 +1476,7 @@ class InviteesRelationManager extends RelationManager
                         }),
 
                     Tables\Actions\Action::make('thank_you_message')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->getOwnerRecord()->thank_you_mode !== 'automatic')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && ! config('scheduled_sms.enabled', false) && $this->getOwnerRecord()->thank_you_mode !== 'automatic')
                         ->label('Thank You')
                     ->tooltip('Send Thank You')
                         ->icon('heroicon-o-heart')
@@ -1753,6 +1767,20 @@ class InviteesRelationManager extends RelationManager
             ->actions([
                 // Seven everyday actions. Keep this dropdown brief and readable.
                 Tables\Actions\ActionGroup::make([
+                    Tables\Actions\Action::make('compose_individual_reminder')
+                        ->label('Reminder SMS')->icon('heroicon-o-bell')
+                        ->visible(fn (): bool => $this->canComposeInviteeSms())
+                        ->form(fn (): array => $this->inviteeScheduledSmsFields(false, false))
+                        ->modalSubmitActionLabel('Confirm Message')
+                        ->action(fn (Invitee $record, array $data) => $this->saveInviteeScheduledSms($data, false, [$record->id])),
+
+                    Tables\Actions\Action::make('compose_individual_thank_you')
+                        ->label('Thank You SMS')->icon('heroicon-o-heart')
+                        ->visible(fn (): bool => $this->canComposeInviteeSms())
+                        ->form(fn (): array => $this->inviteeScheduledSmsFields(true, false))
+                        ->modalSubmitActionLabel('Confirm Message')
+                        ->action(fn (Invitee $record, array $data) => $this->saveInviteeScheduledSms($data, true, [$record->id])),
+
                     Tables\Actions\Action::make('edit_invitee')
                         ->label('Edit Invitee')
                         ->visible(fn (): bool => $this->canManageInviteesForOwner())
@@ -2521,6 +2549,20 @@ class InviteesRelationManager extends RelationManager
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\BulkAction::make('compose_selected_reminder')
+                        ->label('Reminder SMS')->icon('heroicon-o-bell')
+                        ->visible(fn (): bool => $this->canComposeInviteeSms())
+                        ->form(fn (): array => $this->inviteeScheduledSmsFields(false, false))
+                        ->modalSubmitActionLabel('Confirm Message')
+                        ->action(fn (Collection $records, array $data) => $this->saveInviteeScheduledSms($data, false, $records->modelKeys())),
+
+                    Tables\Actions\BulkAction::make('compose_selected_thank_you')
+                        ->label('Thank You SMS')->icon('heroicon-o-heart')
+                        ->visible(fn (): bool => $this->canComposeInviteeSms())
+                        ->form(fn (): array => $this->inviteeScheduledSmsFields(true, false))
+                        ->modalSubmitActionLabel('Confirm Message')
+                        ->action(fn (Collection $records, array $data) => $this->saveInviteeScheduledSms($data, true, $records->modelKeys())),
+
                     Tables\Actions\BulkAction::make('send_selected_whatsapp_invitations')
                         ->label('Send WhatsApp')
                         ->icon('heroicon-o-chat-bubble-left-right')
@@ -3565,6 +3607,85 @@ class InviteesRelationManager extends RelationManager
             'alreadySent' => $alreadySent,
             'excluded' => max(0, $total - $eligible - $alreadySent),
         ];
+    }
+
+    protected function canComposeInviteeSms(): bool
+    {
+        return config('scheduled_sms.enabled', false) && $this->canSendMessagesForOwner()
+            && (auth()->user()?->canManageEvent($this->getOwnerRecord()) ?? false);
+    }
+
+    protected function inviteeScheduledSmsFields(bool $thankYou, bool $toolbar): array
+    {
+        return [
+            ...($toolbar ? $this->toolbarTargetFields() : []),
+            Forms\Components\Hidden::make('request_key')->default(fn (): string => (string) Str::uuid()),
+            Forms\Components\Select::make('purpose')->label('Message Type')
+                ->options($thankYou ? ['thank_you' => 'Thank You'] : [
+                    'custom_reminder' => 'Customized Reminder',
+                    'rsvp_pending_reminder' => 'RSVP Pending Reminder',
+                    'attending_reminder' => 'One Day Before Reminder',
+                    'event_day_reminder' => 'Event Day Reminder',
+                ])->default($thankYou ? 'thank_you' : 'custom_reminder')->required()->live()
+                ->afterStateUpdated(function ($state, Forms\Set $set): void {
+                    $set('message', (string) ($this->activeMessageTemplate('sms', $state === 'custom_reminder' ? 'custom' : $state)?->content ?? ''));
+                    $set('audience', match ($state) {
+                        'thank_you' => 'checked_in',
+                        'rsvp_pending_reminder' => 'pending_rsvp',
+                        'attending_reminder', 'event_day_reminder' => 'attending',
+                        default => 'all_active',
+                    });
+                }),
+            Forms\Components\Select::make('audience')->label('Recipients')
+                ->options(fn (Forms\Get $get): array => match ($get('purpose')) {
+                    'rsvp_pending_reminder' => ['pending_rsvp' => 'Pending RSVP'],
+                    'attending_reminder', 'event_day_reminder' => ['attending' => 'Confirmed Attending'],
+                    default => ['all_active' => 'All Active Invitees', 'attending' => 'Confirmed Attending', 'checked_in' => 'Checked-in Guests', 'pending_rsvp' => 'Pending RSVP'],
+                })->default($thankYou ? 'checked_in' : 'all_active')->required()->live(),
+            Forms\Components\Placeholder::make('attendance_warning')->label('Attendance warning')
+                ->content('This audience may include guests who did not attend.')
+                ->visible(fn (Forms\Get $get): bool => $thankYou && $get('audience') !== 'checked_in'),
+            Forms\Components\Textarea::make('message')->required()->maxLength(5000)->rows(5)
+                ->default(fn (): string => (string) ($this->activeMessageTemplate('sms', $thankYou ? 'thank_you' : 'custom')?->content ?? ''))
+                ->helperText(\App\Support\EliveMessagePlaceholders::shortHelperText()),
+            Forms\Components\Radio::make('timing')->label('Sending Time')
+                ->options(['now' => 'Send Now', 'later' => 'Schedule for Later'])->default('now')->required()->live(),
+            Forms\Components\DateTimePicker::make('scheduled_at')->label('Scheduled Date and Time (EAT)')
+                ->timezone('Africa/Dar_es_Salaam')->seconds(false)->minDate(fn () => now())
+                ->visible(fn (Forms\Get $get): bool => $get('timing') === 'later')
+                ->required(fn (Forms\Get $get): bool => $get('timing') === 'later'),
+            Forms\Components\Checkbox::make('confirmed')->label('I confirm the message and recipients.')->accepted()->required(),
+        ];
+    }
+
+    protected function saveInviteeScheduledSms(array $data, bool $thankYou, ?array $ids): void
+    {
+        abort_unless($this->canComposeInviteeSms(), 403);
+        $purpose = $data['purpose'] ?? '';
+        abort_unless($thankYou ? $purpose === 'thank_you' : in_array($purpose, [
+            'custom_reminder', 'rsvp_pending_reminder', 'attending_reminder', 'event_day_reminder',
+        ], true), 422);
+        $timing = $data['timing'] ?? '';
+        if (! in_array($timing, ['now', 'later'], true) || empty($data['confirmed'])
+            || (isset($data['target_scope']) && empty($data['target_confirmed']))) {
+            throw ValidationException::withMessages(['confirmed' => 'Confirm the message and recipient selection.']);
+        }
+        if ($ids === []) {
+            throw ValidationException::withMessages(['audience' => 'No invitees selected.']);
+        }
+
+        $due = $timing === 'later' ? Carbon::parse($data['scheduled_at'], config('app.timezone')) : now();
+        if ($timing === 'later' && $due->isPast()) {
+            throw ValidationException::withMessages(['scheduled_at' => 'Choose a future date and time.']);
+        }
+        $schedule = app(\App\Services\ScheduledEventSmsService::class)->create(
+            auth()->user(), $this->getOwnerRecord(), (string) $data['request_key'], $purpose,
+            (string) $data['audience'], (string) $data['message'], $due, $ids,
+        );
+
+        $this->brandedNotification()->success()->title($timing === 'later' ? 'SMS scheduled' : 'SMS request saved')
+            ->body($schedule->recipients()->count().' recipients recorded. Manage this campaign in Message Center → Scheduled Messages.')
+            ->send();
     }
 
     protected function toolbarTargetFields(): array
