@@ -301,7 +301,7 @@
 @endphp
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ $language }}">
 <head>
     <meta charset="UTF-8">
     <title>{{ $eventName }} - Invitation</title>
@@ -658,11 +658,21 @@
                 value="{{ $language }}"
             >
 
-            <input
-                type="hidden"
-                name="confirmed_guests"
-                value="{{ $allowedGuests }}"
-            >
+            @if ($allowedGuests > 1)
+                <label for="confirmed_guests" class="mb-2 block text-sm font-semibold">
+                    {{ $language === 'sw' ? 'Wageni wangapi watahudhuria?' : 'How many guests will attend?' }}
+                </label>
+                <select id="confirmed_guests" name="confirmed_guests"
+                    class="mb-3 w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900">
+                    @for ($count = 1; $count <= $allowedGuests; $count++)
+                        <option value="{{ $count }}" @selected((int) old('confirmed_guests', $isAttending && $confirmedGuests > 0 ? $confirmedGuests : $allowedGuests) === $count)>
+                            {{ $count }}
+                        </option>
+                    @endfor
+                </select>
+            @else
+                <input type="hidden" name="confirmed_guests" value="1">
+            @endif
 
             <button
                 type="submit"
