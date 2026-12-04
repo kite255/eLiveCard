@@ -41,9 +41,13 @@ class RsvpController extends Controller
 
         $status = (string) $validated['rsvp_status'];
         $allowedGuests = $this->allowedGuests($invitee);
+        $guestInput = $request->validate([
+            'confirmed_guests' => ['nullable', 'integer', 'min:1', 'max:'.$allowedGuests],
+        ]);
+        $selectedGuests = (int) ($guestInput['confirmed_guests'] ?? $allowedGuests);
 
         $confirmedGuests = match ($status) {
-            Invitee::RSVP_ATTENDING, 'attending' => $allowedGuests,
+            Invitee::RSVP_ATTENDING, 'attending' => $selectedGuests,
             Invitee::RSVP_NOT_ATTENDING, 'not_attending' => 0,
             default => null,
         };
@@ -57,7 +61,7 @@ class RsvpController extends Controller
         ])->save();
 
         $message = match ($status) {
-            'attending' => "Attendance confirmed for all {$allowedGuests} allowed guest(s).",
+            'attending' => "Attendance confirmed for {$selectedGuests} guest(s).",
             'not_attending' => 'Your response has been recorded as not attending.',
             default => 'Your RSVP remains pending. You can confirm later.',
         };
@@ -88,13 +92,24 @@ class RsvpController extends Controller
 
         abort_if($token === '', 404);
 
-        return Invitee::query()
+        $invitee = Invitee::query()
             ->with(['event', 'cardType'])
             ->where(function ($query) use ($token): void {
+                if (request()->routeIs('invitee.rsvp')) {
+                    $query->where('short_code', $token);
+                    return;
+                }
                 $query->where('rsvp_token', $token)
                     ->orWhere('short_code', $token);
             })
             ->firstOrFail();
+
+        abort_unless($invitee->event && $invitee->event->status !== 'cancelled', 403);
+        abort_unless(blank($invitee->card_status) || in_array($invitee->card_status, [
+            Invitee::CARD_STATUS_ACTIVE, Invitee::CARD_STATUS_USED, 'sent', 'generated',
+        ], true), 403);
+
+        return $invitee;
     }
 
     private function allowedGuests(Invitee $invitee): int
