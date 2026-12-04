@@ -296,11 +296,13 @@ class EventResource extends Resource
                             ->live(onBlur: true),
 
                         Forms\Components\TextInput::make('dress_code')
+                            ->live(onBlur: true)
                             ->label('Dress Code')
                             ->maxLength(255)
                             ->placeholder('Example: Maroon'),
 
                         Forms\Components\Textarea::make('venue_address')
+                            ->live(onBlur: true)
                             ->label('Venue Address')
                             ->rows(3)
                             ->columnSpanFull(),
@@ -314,6 +316,7 @@ class EventResource extends Resource
                             ->helperText('Paste the Google Maps location link for the event venue.'),
 
                         Forms\Components\Textarea::make('program')
+                            ->live(onBlur: true)
                             ->label('Program')
                             ->rows(4)
                             ->columnSpanFull(),
@@ -323,6 +326,7 @@ class EventResource extends Resource
                             ->maxLength(255),
 
                         Forms\Components\TextInput::make('contact_person_phone')
+                            ->live(onBlur: true)
                             ->label('Contact Person Phone')
                             ->tel()
                             ->maxLength(255),
@@ -346,6 +350,7 @@ class EventResource extends Resource
                             ->helperText('Use a wedding, engagement, send-off, graduation, birthday, or event cover photo.'),
 
                         Forms\Components\Textarea::make('welcome_message')
+                            ->live(onBlur: true)
                             ->label('Welcome Message')
                             ->rows(3)
                             ->maxLength(1000)
@@ -370,6 +375,7 @@ class EventResource extends Resource
                             ->helperText('Invitees can still switch between English and Kiswahili on their invitation page.'),
 
                         Forms\Components\Textarea::make('love_story_en')
+                            ->live(onBlur: true)
                             ->label('Love Story - English')
                             ->rows(6)
                             ->maxLength(5000)
@@ -382,6 +388,7 @@ class EventResource extends Resource
                             ->placeholder('Write the love story or event story in English.'),
 
                         Forms\Components\Textarea::make('love_story_sw')
+                            ->live(onBlur: true)
                             ->label('Love Story - Kiswahili')
                             ->rows(6)
                             ->maxLength(5000)
@@ -394,6 +401,7 @@ class EventResource extends Resource
                             ->placeholder('Andika simulizi ya mapenzi au simulizi ya tukio kwa Kiswahili.'),
 
                         Forms\Components\TextInput::make('organizer_phone')
+                            ->live(onBlur: true)
                             ->label('Organizer Phone')
                             ->tel()
                             ->maxLength(30)
@@ -444,7 +452,7 @@ class EventResource extends Resource
                             ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient')),
 
                         Forms\Components\Placeholder::make('invitation_cover_preview')
-                            ->label('Live cover preview')
+                            ->label('Invitation preview')
                             ->columnSpanFull()
                             ->content(function (Forms\Get $get, ?Event $record) {
                                 $appearance = InvitationCoverPreview::appearance([
@@ -463,7 +471,27 @@ class EventResource extends Resource
                                     }
                                 }
 
+                                $page = InvitationCoverPreview::pageSections([
+                                    'status' => $get('status'),
+                                    'event_date' => $get('event_date'),
+                                    'start_time' => $get('start_time'),
+                                    'show_countdown' => $get('show_countdown'),
+                                    'show_love_story' => $get('show_love_story'),
+                                    'love_story_en' => $get('love_story_en'),
+                                    'love_story_sw' => $get('love_story_sw'),
+                                    'show_program' => $get('show_program'),
+                                    'program' => $get('program'),
+                                    'show_wishes' => $get('show_wishes'),
+                                    'show_photo_upload' => $get('show_photo_upload'),
+                                    'show_organizer_contact' => $get('show_organizer_contact'),
+                                    'organizer_phone' => $get('organizer_phone') ?: $get('contact_person_phone'),
+                                ]);
+
                                 return view('filament.events.invitation-cover-preview', [
+                                    ...$page,
+                                    'welcomeMessage' => $get('welcome_message'),
+                                    'dressCode' => $get('dress_code'),
+                                    'venueAddress' => $get('venue_address'),
                                     ...$appearance,
                                     'imageUrl' => $appearance['showCover'] ? InvitationCoverPreview::imageUrl($get('cover_image'), $record) : null,
                                     'eventTitle' => $get('title') ?: 'Event name',
@@ -476,28 +504,33 @@ class EventResource extends Resource
                         Forms\Components\Toggle::make('show_program')
                             ->label('Show Program')
                             ->default(true)
-                            ->inline(false),
+                            ->inline(false)
+                            ->live(),
 
                         Forms\Components\Toggle::make('show_countdown')
                             ->label('Show Countdown')
                             ->default(true)
-                            ->inline(false),
+                            ->inline(false)
+                            ->live(),
 
                         Forms\Components\Toggle::make('show_wishes')
                             ->label('Show Wishes Form')
                             ->default(true)
-                            ->inline(false),
+                            ->inline(false)
+                            ->live(),
 
                         Forms\Components\Toggle::make('show_photo_upload')
                             ->label('Show Photo Upload Form')
                             ->helperText('Allows invitees to upload event photos for admin approval before public display.')
                             ->default(true)
-                            ->inline(false),
+                            ->inline(false)
+                            ->live(),
 
                         Forms\Components\Toggle::make('show_organizer_contact')
                             ->label('Show Organizer Contact')
                             ->default(true)
-                            ->inline(false),
+                            ->inline(false)
+                            ->live(),
                     ])
                     ->columns(2)
                     ->collapsible(),
