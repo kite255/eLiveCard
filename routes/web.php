@@ -5,6 +5,7 @@ use App\Http\Controllers\CardTemplateDesignerController;
 use App\Http\Controllers\GateCheckInController;
 use App\Http\Controllers\GateVerifyController;
 use App\Http\Controllers\InviteeLocationController;
+use App\Http\Controllers\InviteeMediaController;
 use App\Http\Controllers\InviteePageController;
 use App\Http\Controllers\PublicCardController;
 use App\Http\Controllers\PublicEventController;
@@ -110,6 +111,17 @@ Route::put(
     ->whereNumber('wish')
     ->middleware(['throttle:120,1', 'cache.headers:no_store'])
     ->name('invitee.wish.update');
+
+Route::get('/i/{shortCode}/media/{photo}', [InviteeMediaController::class, 'guest'])
+    ->where('shortCode', '[A-Za-z0-9]+')
+    ->whereNumber('photo')
+    ->middleware(['throttle:120,1', 'cache.headers:no_store'])
+    ->name('invitee.media');
+
+Route::get('/admin/invitee-media/{photo}', [InviteeMediaController::class, 'organizer'])
+    ->whereNumber('photo')
+    ->middleware(['auth', 'throttle:120,1', 'cache.headers:no_store'])
+    ->name('admin.invitee-media');
 
 Route::post('/i/{shortCode}/photo', [InviteePageController::class, 'storePhoto'])
     ->where('shortCode', '[A-Za-z0-9]+')
