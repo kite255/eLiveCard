@@ -130,7 +130,21 @@ final class InvitationCoverPreview
             $sections['contact'] = 'Contact';
         }
 
+        $calendarAvailable = false;
+        try {
+            $previewEvent = new Event([
+                'status' => $state['status'] ?? Event::STATUS_DRAFT,
+                'event_date' => $state['event_date'] ?? null,
+                'start_time' => $state['start_time'] ?? null,
+                'end_time' => $state['end_time'] ?? null,
+            ]);
+            $calendarAvailable = InvitationCalendar::available($previewEvent);
+        } catch (Throwable) {
+            // Incomplete date inputs should not interrupt the preview.
+        }
+
         return [
+            'calendarAvailable' => $calendarAvailable,
             'completed' => $completed,
             'inProgress' => ! $completed && ($state['status'] ?? null) === Event::STATUS_ACTIVE && $startsAt && $startsAt->lte(now()),
             'sections' => $sections,
