@@ -1422,14 +1422,14 @@ class InviteesRelationManager extends RelationManager
                     Tables\Actions\Action::make('compose_scheduled_reminder')
                         ->visible(fn (): bool => $this->canComposeInviteeSms())
                         ->label('Reminder')->icon('heroicon-o-bell')
-                        ->modalHeading('Compose Reminder SMS')->modalSubmitActionLabel('Confirm Message')
+                        ->modalHeading('Compose Reminder SMS')->modalSubmitActionLabel('Submit SMS')
                         ->form(fn (): array => $this->inviteeScheduledSmsFields(false, true))
                         ->action(fn (array $data) => $this->saveInviteeScheduledSms($data, false, $this->toolbarTargetIds((string) ($data['target_scope'] ?? '')))),
 
                     Tables\Actions\Action::make('compose_scheduled_thank_you')
                         ->visible(fn (): bool => $this->canComposeInviteeSms())
                         ->label('Thank You')->icon('heroicon-o-heart')
-                        ->modalHeading('Compose Thank You SMS')->modalSubmitActionLabel('Confirm Message')
+                        ->modalHeading('Compose Thank You SMS')->modalSubmitActionLabel('Submit SMS')
                         ->form(fn (): array => $this->inviteeScheduledSmsFields(true, true))
                         ->action(fn (array $data) => $this->saveInviteeScheduledSms($data, true, $this->toolbarTargetIds((string) ($data['target_scope'] ?? '')))),
 
@@ -1771,14 +1771,14 @@ class InviteesRelationManager extends RelationManager
                         ->label('Reminder SMS')->icon('heroicon-o-bell')
                         ->visible(fn (): bool => $this->canComposeInviteeSms())
                         ->form(fn (): array => $this->inviteeScheduledSmsFields(false, false))
-                        ->modalSubmitActionLabel('Confirm Message')
+                        ->modalSubmitActionLabel('Submit SMS')
                         ->action(fn (Invitee $record, array $data) => $this->saveInviteeScheduledSms($data, false, [$record->id])),
 
                     Tables\Actions\Action::make('compose_individual_thank_you')
                         ->label('Thank You SMS')->icon('heroicon-o-heart')
                         ->visible(fn (): bool => $this->canComposeInviteeSms())
                         ->form(fn (): array => $this->inviteeScheduledSmsFields(true, false))
-                        ->modalSubmitActionLabel('Confirm Message')
+                        ->modalSubmitActionLabel('Submit SMS')
                         ->action(fn (Invitee $record, array $data) => $this->saveInviteeScheduledSms($data, true, [$record->id])),
 
                     Tables\Actions\Action::make('edit_invitee')
@@ -2553,14 +2553,14 @@ class InviteesRelationManager extends RelationManager
                         ->label('Reminder SMS')->icon('heroicon-o-bell')
                         ->visible(fn (): bool => $this->canComposeInviteeSms())
                         ->form(fn (): array => $this->inviteeScheduledSmsFields(false, false))
-                        ->modalSubmitActionLabel('Confirm Message')
+                        ->modalSubmitActionLabel('Submit SMS')
                         ->action(fn (Collection $records, array $data) => $this->saveInviteeScheduledSms($data, false, $records->modelKeys())),
 
                     Tables\Actions\BulkAction::make('compose_selected_thank_you')
                         ->label('Thank You SMS')->icon('heroicon-o-heart')
                         ->visible(fn (): bool => $this->canComposeInviteeSms())
                         ->form(fn (): array => $this->inviteeScheduledSmsFields(true, false))
-                        ->modalSubmitActionLabel('Confirm Message')
+                        ->modalSubmitActionLabel('Submit SMS')
                         ->action(fn (Collection $records, array $data) => $this->saveInviteeScheduledSms($data, true, $records->modelKeys())),
 
                     Tables\Actions\BulkAction::make('send_selected_whatsapp_invitations')
@@ -3670,7 +3670,6 @@ class InviteesRelationManager extends RelationManager
                 ->timezone('Africa/Dar_es_Salaam')->seconds(false)->minDate(fn () => now())
                 ->visible(fn (Forms\Get $get): bool => $get('timing') === 'later')
                 ->required(fn (Forms\Get $get): bool => $get('timing') === 'later'),
-            Forms\Components\Checkbox::make('confirmed')->label('I confirm the message and recipients.')->accepted()->required(),
         ];
     }
 
@@ -3682,7 +3681,7 @@ class InviteesRelationManager extends RelationManager
             'custom_reminder', 'rsvp_pending_reminder', 'attending_reminder', 'event_day_reminder',
         ], true), 422);
         $timing = $data['timing'] ?? '';
-        if (! in_array($timing, ['now', 'later'], true) || empty($data['confirmed'])
+        if (! in_array($timing, ['now', 'later'], true)
             || (isset($data['target_scope']) && empty($data['target_confirmed']))) {
             throw ValidationException::withMessages(['confirmed' => 'Confirm the message and recipient selection.']);
         }
