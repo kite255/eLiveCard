@@ -36,3 +36,9 @@ Status: initial UI and guarded processing implemented; validation and deployment
 - Registered sms:process-scheduled-events every minute, gated by scheduled_sms.enabled, with withoutOverlapping and onOneServer. Recipient jobs use unique queue identity in addition to durable sending claims, and deleted recipient identities are skipped.
 - Feature remains disabled by default. No automated tests have been executed, no live SMS sent, no staging/main merge or deployment.
 - Release blockers: runtime validation of Filament actions and timezones, preview side effects from invitee URL accessors, historical ambiguous failures, deliberate resend flow, audit attribution, event deletion compatibility, exact recipient-scope semantics and worker performance. Confirm PostgreSQL migration and shared cache/queue behavior. Add targeted tests and run full regression before enabling.
+
+## Verified regression checkpoint
+
+- User executed targeted tests on the local WSL PHP environment: 13 passed, 46 assertions, 2.06 seconds.
+- Full suite: 253 passed, 1538 assertions, 75.03 seconds, SQLite in-memory, SMS log driver. Baseline commit 9bd0f63. PostgreSQL concurrency not verified.
+- Added conservative typed resend eligibility policy: terminal prior SMS evidence, same normalized phone, no unresolved historical attempt. Generic failed records remain ambiguous. This is a foundation only; not wired into sending or UI. Persistent resend authorization and integration remain release blockers. No live sends or deployment.
