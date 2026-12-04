@@ -1,0 +1,110 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\Event;
+use App\Models\Invitee;
+use App\Models\ScheduledEventSms;
+use App\Models\ScheduledEventSmsRecipient;
+use App\Services\ScheduledEventSmsService;
+use App\Services\SmsService;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
+use Throwable;
+
+class SendScheduledEventSmsRecipient implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 1;
+    public int $timeout = 120;
+
+    public function __construct(public int $scheduleId, public int $recipientId)
+    {
+        $this->onQueue(config('messaging.sms_queue', 'communications'));
+    }
+
+    public function handle(ScheduledEventSmsService $service, SmsService $sms): void
+    {
+        if (! config('scheduled_sms.enabled', false)) {
+            return;
+        }
+
+        $claimed = DB::transaction(function () {
+            $schedule = ScheduledEventSms::query()->lockForUpdate()->find($this->scheduleId);
+            if (! $schedule || $schedule->status !== 'processing') {
+                return false;
+            }
+
+            return ScheduledEventSmsRecipient::query()->where('schedule_id', $schedule->id)
+                ->whereKey($this->recipientId)->where('status', 'pending')
+                ->update(['status' => 'sending', 'claimed_at' => now()]) === 1;
+        });
+
+        if (! $claimed) {
+            return;
+        }
+
+        try {
+            $schedule = ScheduledEventSms::query()->with(['event', 'creator'])->findOrFail($this->scheduleId);
+            $recipient = $schedule->recipients()->findOrFail($this->recipientId);
+            $event = $schedule->event;
+            $creator = $schedule->creator;
+
+            if (! $event || ! $creator || ! $creator->canSendMessages() || ! $creator->canManageEvent($event)
+                || in_array($event->status, [Event::STATUS_DRAFT, Event::STATUS_CANCELLED], true)) {
+                $this->finish('skipped', 'Event or sender is no longer eligible.');
+                return;
+            }
+
+            // Standard reminder and thank-you types are deliberately disabled
+            // until their existing automatic send paths share a durable claim.
+            if ($schedule->purpose !== 'custom_reminder') {
+                $this->finish('skipped', 'Message type is not yet enabled for scheduled delivery.');
+                return;
+            }
+
+            $invitee = $service->audienceQuery($event, $schedule->audience)
+                ->whereKey($recipient->invitee_id)->first();
+
+            if (! $invitee || ! $sms->isTanzanianMobileNumber($invitee->phone)
+                || $sms->formatPhone($invitee->phone) !== $recipient->phone_snapshot
+                || (int) $invitee->invitation_phone_generation !== $recipient->phone_generation) {
+                $this->finish('skipped', 'Recipient eligibility or phone number changed.');
+                return;
+            }
+
+            // Recheck sharing without the request-level cached phone groups.
+            $shared = Invitee::query()->where('event_id', $event->id)
+                ->whereKeyNot($invitee->id)->whereNotNull('phone')->select(['id', 'phone'])
+                ->lazyById(500)->contains(fn (Invitee $other): bool =>
+                    $sms->isTanzanianMobileNumber($other->phone)
+                    && $sms->formatPhone($other->phone) === $recipient->phone_snapshot);
+
+            if ($shared) {
+                $this->finish('skipped', 'Phone number is now shared.');
+                return;
+            }
+
+            $result = $sms->sendCustomMessage($invitee, $schedule->message, 'custom_reminder');
+            // A negative outcome can be ambiguous after a provider timeout.
+            // Never automatically release a sending claim for retry.
+            $this->finish(
+                ($result['success'] ?? false) ? (($result['status'] ?? '') === 'logged' ? 'logged' : 'submitted') : 'review_required',
+                ($result['success'] ?? false) ? null : 'Submission not confirmed; review SMS logs before retry.',
+                $result['message_id'] ?? null,
+            );
+        } catch (Throwable $exception) {
+            report($exception);
+            $this->finish('review_required', 'Processing interrupted; verify provider and logs before retry.');
+        }
+    }
+
+    private function finish(string $status, ?string $reason = null, ?string $providerId = null): void
+    {
+        ScheduledEventSmsRecipient::query()->where('schedule_id', $this->scheduleId)
+            ->whereKey($this->recipientId)->where('status', 'sending')
+            ->update(['status' => $status, 'failure_reason' => $reason, 'provider_message_id' => $providerId]);
+    }
+}
