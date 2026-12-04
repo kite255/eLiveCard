@@ -58,6 +58,7 @@ class SendEventMessage extends Page
             ->where('event_id', $this->record->id)
             ->withCount([
                 'recipients',
+                'recipients as resend_count' => fn ($q) => $q->whereHas('resendAuthorization'),
                 'recipients as submitted_count' => fn ($q) => $q->where('status', 'submitted'),
                 'recipients as logged_count' => fn ($q) => $q->where('status', 'logged'),
                 'recipients as skipped_count' => fn ($q) => $q->where('status', 'skipped'),
