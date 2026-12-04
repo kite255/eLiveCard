@@ -25,13 +25,19 @@ class SendInvitationSmsJob implements ShouldQueue
 
     public int $backoff = 10;
 
+    // Explicit default also supports jobs serialized before this field existed.
+    public ?int $phoneGeneration = null;
+
     public function __construct(
         public int $eventId,
         public int $inviteeId,
         public ?string $customMessage = null,
         public bool $forceResend = false,
-        public ?int $phoneGeneration = null,
+        ?int $phoneGeneration = null,
     ) {
+        $this->phoneGeneration = $phoneGeneration ?? Invitee::query()
+            ->where('event_id', $eventId)->whereKey($inviteeId)->value('invitation_phone_generation');
+
         $queue = Container::getInstance()->bound('config')
             ? (string) config('messaging.sms_queue', self::QUEUE)
             : self::QUEUE;
@@ -99,7 +105,8 @@ class SendInvitationSmsJob implements ShouldQueue
             return;
         }
 
-        if ($this->phoneGeneration !== null && $this->phoneGeneration !== (int) $invitee->invitation_phone_generation) {
+        if (($this->phoneGeneration !== null && $this->phoneGeneration !== (int) $invitee->invitation_phone_generation)
+            || ($this->phoneGeneration === null && $invitee->invitation_phone_changed_at !== null)) {
             AuditLogService::system(
                 action: 'invitation_sms.stale_phone_generation',
                 description: 'Queued invitation SMS skipped because the recipient phone changed.',
