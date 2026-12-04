@@ -1,6 +1,6 @@
 @php
     $message = trim((string) $message);
-    $excerpt = \Illuminate\Support\Str::limit(\Illuminate\Support\Str::squish($message), 160);
+    $excerpt = \Illuminate\Support\Str::limit(\Illuminate\Support\Str::squish($message), 160, '…', preserveWords: true);
     $isLong = \Illuminate\Support\Str::length(\Illuminate\Support\Str::squish($message)) > 160;
     $sw = ($language ?? 'en') === 'sw';
 @endphp
