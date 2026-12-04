@@ -623,28 +623,6 @@
             </span>
         </div>
 
-        <div class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div class="rounded-[22px] bg-slate-50 p-4 ring-1 ring-slate-100">
-                <p class="text-[11px] font-black uppercase text-slate-500">
-                    {{ $t['allowed_guests'] }}
-                </p>
-
-                <p class="mt-2 text-2xl font-black text-[#213B73]">
-                    {{ $allowedGuests }}
-                </p>
-            </div>
-
-            <div class="rounded-[22px] bg-slate-50 p-4 ring-1 ring-slate-100">
-                <p class="text-[11px] font-black uppercase text-slate-500">
-                    {{ $t['rsvp_result'] }}
-                </p>
-
-                <p class="mt-2 text-lg font-black text-[#111827]">
-                    {{ $guestSummaryLabel }}
-                </p>
-            </div>
-        </div>
-
         <form
             method="POST"
             action="{{ route('invitee.rsvp', $invitee->short_code) }}"
@@ -657,22 +635,6 @@
                 name="lang"
                 value="{{ $language }}"
             >
-
-            @if ($allowedGuests > 1)
-                <label for="confirmed_guests" class="mb-2 block text-sm font-semibold">
-                    {{ $language === 'sw' ? 'Wageni wangapi watahudhuria?' : 'How many guests will attend?' }}
-                </label>
-                <select id="confirmed_guests" name="confirmed_guests"
-                    class="mb-3 w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900">
-                    @for ($count = 1; $count <= $allowedGuests; $count++)
-                        <option value="{{ $count }}" @selected((int) old('confirmed_guests', $isAttending && $confirmedGuests > 0 ? $confirmedGuests : $allowedGuests) === $count)>
-                            {{ $count }}
-                        </option>
-                    @endfor
-                </select>
-            @else
-                <input type="hidden" name="confirmed_guests" value="1">
-            @endif
 
             <button
                 type="submit"
