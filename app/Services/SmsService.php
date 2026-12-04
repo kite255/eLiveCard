@@ -128,12 +128,88 @@ class SmsService
         );
     }
 
+    /**
+     * Only a persisted, unconsumed authorization can bypass the first-send
+     * claim. Use the campaign's stored message and recipient, never caller
+     * supplied phone or text.
+     */
+    public function sendAuthorizedScheduledResend(\App\Models\ScheduledEventSmsRecipient $recipient): array
+    {
+        if (! app(ScheduledSmsResendAuthorization::class)->consume($recipient)) {
+            return ['success' => false, 'status' => 'skipped', 'error' => 'Resend authorization unavailable.'];
+        }
+
+        $recipient->refresh();
+        $schedule = $recipient->schedule;
+        $invitee = $recipient->invitee;
+        if (! $schedule || ! $invitee || ! config('scheduled_sms.enabled', false)
+            || (int) $invitee->event_id !== (int) $schedule->event_id
+            || ! $this->isTanzanianMobileNumber($invitee->phone)
+            || $this->formatPhone($invitee->phone) !== $recipient->phone_snapshot
+            || (int) $invitee->invitation_phone_generation !== $recipient->phone_generation) {
+            return ['success' => false, 'status' => 'skipped', 'error' => 'Recipient changed after authorization.'];
+        }
+
+        return $this->sendToInvitee(
+            invitee: $invitee,
+            message: EliveMessagePlaceholders::render($schedule->message, $invitee),
+            type: $schedule->purpose,
+            authorizedResend: true,
+            scheduledRecipient: $recipient,
+        );
+    }
+
+    public function sendScheduledMessage(\App\Models\ScheduledEventSmsRecipient $recipient): array
+    {
+        $recipient->refresh();
+        $schedule = $recipient->schedule;
+        if (! $schedule || $schedule->send_mode !== 'normal' || $recipient->resendAuthorization()->exists()) {
+            return ['success' => false, 'status' => 'skipped', 'error' => 'Invalid campaign mode.'];
+        }
+        $invitee = $this->freshScheduledInvitee($recipient);
+        if (! $invitee) {
+            return ['success' => false, 'status' => 'skipped', 'error' => 'Recipient eligibility changed.'];
+        }
+        return $this->sendToInvitee($invitee, EliveMessagePlaceholders::render($schedule->message, $invitee),
+            $schedule->purpose, scheduledRecipient: $recipient);
+    }
+
+    private function freshScheduledInvitee(\App\Models\ScheduledEventSmsRecipient $recipient): ?Invitee
+    {
+        $recipient->refresh();
+        $schedule = $recipient->schedule;
+        $event = $schedule?->event;
+        $actor = $schedule?->creator;
+        if (! config('scheduled_sms.enabled', false) || ! $schedule || ! $event || ! $actor
+            || $schedule->status !== 'processing' || $recipient->status !== 'sending'
+            || ! $actor->canSendMessages() || ! $actor->canManageEvent($event)
+            || in_array($event->status, [\App\Models\Event::STATUS_DRAFT, \App\Models\Event::STATUS_CANCELLED], true)) {
+            return null;
+        }
+        $invitee = app(ScheduledEventSmsService::class)->audienceQuery($event, $schedule->audience)
+            ->whereKey($recipient->invitee_id)->first();
+        if (! $invitee || ! $this->isTanzanianMobileNumber($invitee->phone)
+            || $this->formatPhone($invitee->phone) !== $recipient->phone_snapshot
+            || (int) $invitee->invitation_phone_generation !== $recipient->phone_generation) {
+            return null;
+        }
+        if (Invitee::query()->where('event_id', $event->id)->whereKeyNot($invitee->id)
+            ->whereNotNull('phone')->select(['id', 'phone'])->lazyById(500)
+            ->contains(fn (Invitee $other): bool => $this->isTanzanianMobileNumber($other->phone)
+                && $this->formatPhone($other->phone) === $recipient->phone_snapshot)) {
+            return null;
+        }
+        return $invitee;
+    }
+
     protected function sendToInvitee(
         Invitee $invitee,
         string $message,
         string $type,
         ?string $successCallback = null,
         ?string $failedCallback = null,
+        bool $authorizedResend = false,
+        ?\App\Models\ScheduledEventSmsRecipient $scheduledRecipient = null,
     ): array {
         $invitee->loadMissing(['event', 'cardType']);
 
@@ -150,6 +226,32 @@ class SmsService
             throw new \Exception('SMS message is empty.');
         }
 
+        if (! $authorizedResend && config('scheduled_sms.enabled', false)
+            && in_array($type, ScheduledSmsDeliveryEvidence::REMINDER_TYPES, true)
+            && ! app(ScheduledSmsDeliveryEvidence::class)->claim($invitee, $type)) {
+            return [
+                'success' => false,
+                'status' => 'skipped',
+                'type' => $type,
+                'error' => 'A prior reminder attempt already exists.',
+            ];
+        }
+
+        $thankYouClaim = ! $authorizedResend && config('scheduled_sms.enabled', false)
+            && in_array($type, ['thank_you', 'thank_you_sms'], true);
+        if ($thankYouClaim && ! app(ScheduledSmsDeliveryEvidence::class)->claimThankYou($invitee)) {
+            return ['success' => false, 'status' => 'skipped', 'type' => $type,
+                'error' => 'A prior thank-you attempt already exists.'];
+        }
+
+        $schedule = $scheduledRecipient?->schedule;
+        $auditContext = $schedule ? [
+            'schedule_id' => $schedule->id,
+            'scheduled_recipient_id' => $scheduledRecipient->id,
+            'campaign_reference' => $schedule->request_key,
+            'send_mode' => $schedule->send_mode,
+            'send_source' => 'manual',
+        ] : [];
         $auditOldValues = $invitee->only([
             'message_status',
             'sms_status',
@@ -167,7 +269,7 @@ class SmsService
             subject: $invitee,
             eventId: $invitee->event_id,
             description: 'SMS sending was attempted for the invitee.',
-            metadata: [
+            metadata: $auditContext + [
                 'sms_type' => $type,
                 'recipient' => $phone,
                 'reference' => $reference,
@@ -175,7 +277,14 @@ class SmsService
                 'driver' => config('services.sms.driver', env('SMS_DRIVER', 'log')),
                 'message_length' => mb_strlen($message),
             ],
+            userId: $schedule?->created_by,
         );
+
+        // Recheck after durable claims and audit, immediately before submission.
+        // Always send to the approved snapshot, never a newly edited phone.
+        if ($scheduledRecipient && ! $this->freshScheduledInvitee($scheduledRecipient)) {
+            return ['success' => false, 'status' => 'skipped', 'error' => 'Recipient changed before submission.'];
+        }
 
         try {
             $response = $this->send(
@@ -208,6 +317,7 @@ class SmsService
                 response: $response,
                 provider: $response['provider'] ?? $this->smsProvider(),
                 providerStatus: $response['provider_status'] ?? $status,
+                scheduledRecipient: $scheduledRecipient,
             );
 
             AuditLogService::messageSent(
@@ -228,7 +338,7 @@ class SmsService
                     'final_sms_status',
                     'last_message_channel',
                 ]),
-                metadata: [
+                metadata: $auditContext + [
                     'sms_type' => $type,
                     'recipient' => $phone,
                     'reference' => $reference,
@@ -238,7 +348,12 @@ class SmsService
                     'driver' => $response['driver'] ?? null,
                     'logged_only' => $isLogDriver,
                 ],
+                userId: $schedule?->created_by,
             );
+
+            if ($thankYouClaim) {
+                app(ScheduledSmsDeliveryEvidence::class)->finishThankYou($invitee, ['success' => true, 'status' => $status]);
+            }
 
             return array_merge($response, [
                 'success' => true,
@@ -267,6 +382,7 @@ class SmsService
                 response: null,
                 provider: $this->smsProvider(),
                 providerStatus: 'failed',
+                scheduledRecipient: $scheduledRecipient,
             );
 
             $freshInvitee = $invitee->fresh(['event', 'cardType']) ?? $invitee;
@@ -288,7 +404,7 @@ class SmsService
                     'final_sms_status',
                     'last_message_channel',
                 ]),
-                metadata: [
+                metadata: $auditContext + [
                     'sms_type' => $type,
                     'recipient' => $phone,
                     'reference' => $reference,
@@ -297,6 +413,7 @@ class SmsService
                     'exception' => $e::class,
                     'failure_category' => $this->classifySmsFailure($e->getMessage()),
                 ],
+                userId: $schedule?->created_by,
             );
 
             Log::error('eLive Card SMS failed', [
@@ -307,6 +424,10 @@ class SmsService
                 'reference' => $reference,
                 'error' => $e->getMessage(),
             ]);
+
+            if ($thankYouClaim) {
+                app(ScheduledSmsDeliveryEvidence::class)->finishThankYou($invitee, ['success' => false]);
+            }
 
             return [
                 'success' => false,
@@ -708,6 +829,7 @@ class SmsService
         ?array $response = null,
         ?string $provider = null,
         ?string $providerStatus = null,
+        ?\App\Models\ScheduledEventSmsRecipient $scheduledRecipient = null,
     ): void {
         $this->recordTableLog(
             table: 'message_logs',
@@ -722,6 +844,7 @@ class SmsService
             response: $response,
             provider: $provider,
             providerStatus: $providerStatus,
+            scheduledRecipient: $scheduledRecipient,
         );
 
         $this->recordTableLog(
@@ -737,6 +860,7 @@ class SmsService
             response: $response,
             provider: $provider,
             providerStatus: $providerStatus,
+            scheduledRecipient: $scheduledRecipient,
         );
     }
 
@@ -753,6 +877,7 @@ class SmsService
         ?array $response = null,
         ?string $provider = null,
         ?string $providerStatus = null,
+        ?\App\Models\ScheduledEventSmsRecipient $scheduledRecipient = null,
     ): void {
         if (! Schema::hasTable($table)) {
             return;
@@ -762,6 +887,8 @@ class SmsService
         $columns = Schema::getColumnListing($table);
         $encodedResponse = $response ? json_encode($response) : null;
 
+        $schedule = $scheduledRecipient?->schedule;
+        $actorId = $schedule?->created_by ?? Auth::id();
         $row = [
             'event_id' => $invitee->event_id,
             'invitee_id' => $invitee->id,
@@ -783,9 +910,11 @@ class SmsService
             'message_id' => $providerMessageId,
             'error_message' => $errorMessage,
             'error' => $errorMessage,
-            'send_source' => 'system',
-            'sent_by' => Auth::id(),
-            'user_id' => Auth::id(),
+            'send_source' => $schedule ? 'manual' : 'system',
+            'sent_by' => $actorId,
+            'sent_by_user_id' => $actorId,
+            'user_id' => $actorId,
+            'batch_id' => $schedule?->request_key,
             'sent_at' => in_array($status, ['sent', 'logged', 'delivered', 'read'], true) ? $now : null,
             'delivered_at' => $status === 'delivered' ? $now : null,
             'read_at' => $status === 'read' ? $now : null,

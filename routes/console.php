@@ -101,3 +101,10 @@ Schedule::command('dashboard:refresh-sms-balance')
     ->everyFiveMinutes()
     ->withoutOverlapping(10)
     ->onOneServer();
+
+// Manual reminder and thank-you campaigns; disabled until validated.
+Schedule::command('sms:process-scheduled-events')
+    ->everyMinute()
+    ->when(fn (): bool => (bool) config('scheduled_sms.enabled', false))
+    ->withoutOverlapping(10)
+    ->onOneServer();
