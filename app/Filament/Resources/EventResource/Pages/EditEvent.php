@@ -138,6 +138,8 @@ class EditEvent extends EditRecord
             'cover_image',
 
             'show_cover_image',
+            'show_hero_message',
+            'cover_image_position',
             'show_cover_gradient',
             'cover_gradient_color',
             'cover_gradient_opacity',
@@ -218,6 +220,8 @@ class EditEvent extends EditRecord
             'love_story',
             'cover_image',
             'show_cover_image',
+            'show_hero_message',
+            'cover_image_position',
             'show_cover_gradient',
             'cover_gradient_color',
             'cover_gradient_opacity',
