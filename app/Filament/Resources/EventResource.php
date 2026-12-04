@@ -493,6 +493,7 @@ class EventResource extends Resource
                                     'status' => $get('status'),
                                     'event_date' => $get('event_date'),
                                     'start_time' => $get('start_time'),
+                                    'end_time' => $get('end_time'),
                                     'show_countdown' => $get('show_countdown'),
                                     'show_love_story' => $get('show_love_story'),
                                     'love_story_en' => $get('love_story_en'),
