@@ -386,6 +386,34 @@ class InviteesRelationManager extends RelationManager
             ->selectRaw('('.$service->expression().') AS current_status')->first()?->current_status;
     }
 
+    protected function refreshInviteeDelivery(Invitee $record): array
+    {
+        $record->refresh();
+        $service = app(\App\Services\InvitationSmsDeliveryStatusService::class);
+        $state = $service->forInvitee($record);
+        $log = $state['log'];
+        $verified = false;
+        $detail = 'No SMS provider reference available.';
+        if ($log && filled($log->provider_message_id)) {
+            try {
+                $response = app(\App\Services\SmsService::class)->refreshDeliveryReport((string) $log->provider_message_id);
+                $verified = (bool) ($response['success'] ?? false);
+                $detail = $verified ? 'SMS provider report checked.' : 'SMS provider report unavailable.';
+            } catch (Throwable $error) {
+                report($error);
+                $detail = 'SMS provider report could not be retrieved.';
+            }
+        }
+        $record->refresh();
+        $state = $service->forInvitee($record);
+        return [
+            'whatsapp' => ucfirst((string) ($this->displayWhatsAppStatus($record) ?? 'unknown')),
+            'sms' => $state['label'],
+            'verified' => $verified,
+            'detail' => $detail,
+        ];
+    }
+
     protected function whatsappActionStatus(Invitee $record): string
     {
         $service = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
@@ -1994,37 +2022,21 @@ class InviteesRelationManager extends RelationManager
                     $this->resendInvitationAction('sms'),
 
                     Tables\Actions\Action::make('refresh_sms_delivery')
-                        ->label('Refresh SMS Delivery Status')
+                        ->label('Refresh Delivery Status')
                         ->icon('heroicon-o-arrow-path')
                         ->color('info')
                         ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner())
                         ->requiresConfirmation()
-                        ->modalHeading('Check SMS provider delivery report')
-                        ->modalDescription('Fetch the latest available provider delivery report for this invitee. Submitted does not mean delivered, and no provider response will remain unverified.')
+                        ->modalHeading('Refresh invitation delivery status')
+                        ->modalDescription('Check the SMS provider when a reference exists and reload WhatsApp webhook records. No invitations will be sent.')
                         ->action(function (Invitee $record): void {
-                            abort_unless($this->canSendMessagesForOwner(), 403);
-                            $service = app(\App\Services\InvitationSmsDeliveryStatusService::class);
-                            $state = $service->forInvitee($record);
-                            $log = $state['log'];
-
-                            if (! $log || blank($log->provider_message_id)) {
-                                $this->brandedNotification()
-                                    ->title('eLive Card • SMS status unverified')
-                                    ->body('No provider reference exists for this invitation. Cannot verify delivery from the SMS provider.')
-                                    ->warning()->send();
-                                return;
-                            }
-
-                            $result = app(\App\Services\SmsService::class)
-                                ->refreshDeliveryReport((string) $log->provider_message_id);
-                            $fresh = $service->forInvitee($record->fresh());
-                            $this->brandedNotification()
-                                ->title('eLive Card • SMS delivery: '.$fresh['label'])
-                                ->body(($result['success'] ?? false)
-                                    ? $fresh['description']
-                                    : 'Provider report could not be verified. '.$fresh['description'])
-                                ->color(($result['success'] ?? false) ? 'success' : 'warning')
-                                ->persistent()->send();
+                            abort_unless($this->canSendMessagesForOwner()
+                                && (int) $record->event_id === (int) $this->getOwnerRecord()->id, 403);
+                            $result = $this->refreshInviteeDelivery($record);
+                            $this->brandedNotification()->title('Invitation delivery status')
+                                ->body('WhatsApp: '.$result['whatsapp'].' (webhook records). SMS: '.$result['sms'].'. '.$result['detail'])
+                                ->color($result['verified'] ? 'success' : 'warning')->persistent()->send();
+                            $this->dispatch('$refresh');
                         }),
 
                     Tables\Actions\Action::make('update_rsvp')
@@ -2540,6 +2552,38 @@ class InviteesRelationManager extends RelationManager
                             $this->brandedNotification()->title('SMS resend requests processed')
                                 ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Queue acceptance does not confirm delivery.")
                                 ->color($counts['failed'] > 0 ? 'warning' : 'success')->persistent()->send();
+                            $this->dispatch('$refresh');
+                        }),
+                    Tables\Actions\BulkAction::make('refresh_selected_delivery')
+                        ->label('Refresh Delivery Status')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('info')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->requiresConfirmation()
+                        ->modalDescription('Reload WhatsApp webhook records and check available SMS provider references for selected invitees only. No messages will be sent.')
+                        ->action(function (Collection $records): void {
+                            abort_unless($this->canSendMessagesForOwner(), 403);
+                            $checked = $verified = $unverified = $failed = 0;
+                            foreach ($records as $record) {
+                                if (! $record instanceof Invitee || (int) $record->event_id !== (int) $this->getOwnerRecord()->id) {
+                                    continue;
+                                }
+                                try {
+                                    $result = $this->refreshInviteeDelivery($record);
+                                    $checked++;
+                                    if ($result['verified']) {
+                                        $verified++;
+                                    } else {
+                                        $unverified++;
+                                    }
+                                } catch (Throwable $error) {
+                                    report($error);
+                                    $failed++;
+                                }
+                            }
+                            $this->brandedNotification()->title('Delivery status refresh completed')
+                                ->body("Checked: {$checked}. SMS reports verified: {$verified}. SMS reports unavailable: {$unverified}. Errors: {$failed}. WhatsApp reflects recorded webhooks.")
+                                ->color($unverified || $failed ? 'warning' : 'success')->persistent()->send();
                             $this->dispatch('$refresh');
                         }),
                 ])->label('Messaging')->icon('heroicon-o-chat-bubble-left-right')->button()->color('gray')->dropdownWidth('xs'),
