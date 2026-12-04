@@ -46,6 +46,8 @@ class InviteeWhatsAppReplyService
             throw ValidationException::withMessages(['reply' => 'The invitee has no valid WhatsApp number.']);
         }
 
+        \App\Support\WhatsAppStagingRecipient::ensureAllowed($phone);
+
         $token = config('services.whatsapp.access_token');
         $numberId = config('services.whatsapp.phone_number_id');
 
