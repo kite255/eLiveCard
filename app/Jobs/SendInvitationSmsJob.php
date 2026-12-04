@@ -30,6 +30,7 @@ class SendInvitationSmsJob implements ShouldQueue
         public int $inviteeId,
         public ?string $customMessage = null,
         public bool $forceResend = false,
+        public ?int $phoneGeneration = null,
     ) {
         $queue = Container::getInstance()->bound('config')
             ? (string) config('messaging.sms_queue', self::QUEUE)
@@ -95,6 +96,16 @@ class SendInvitationSmsJob implements ShouldQueue
                 'invitee_id' => $this->inviteeId,
             ]);
 
+            return;
+        }
+
+        if ($this->phoneGeneration !== null && $this->phoneGeneration !== (int) $invitee->invitation_phone_generation) {
+            AuditLogService::system(
+                action: 'invitation_sms.stale_phone_generation',
+                description: 'Queued invitation SMS skipped because the recipient phone changed.',
+                eventId: $event->id,
+                metadata: ['invitee_id' => $invitee->id],
+            );
             return;
         }
 
