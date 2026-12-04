@@ -558,6 +558,14 @@
                 @endif
             </div>
         @endif
+        @if (\App\Support\InvitationCalendar::available($event))
+            <div class="mt-2 flex {{ $hasGradientCover ? 'justify-start' : 'justify-center' }}">
+                <a href="{{ route('invitee.calendar', $invitee->short_code) }}" class="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-white/40 px-3 text-xs font-semibold text-white">
+                    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v5m-2.5-2.5h5"/></svg>
+                    {{ $language === 'sw' ? 'Ongeza kwenye kalenda' : 'Add to calendar' }}
+                </a>
+            </div>
+        @endif
         @if ($showHeroMessage)
         <p class="hero-message mt-2 text-center text-sm text-white/90">
             {{ $eventCompleted ? ($language === 'sw' ? 'Asante kwa kuwa sehemu ya tukio letu.' : 'Thank you for being part of our celebration.') : ($eventInProgress ? ($language === 'sw' ? 'Karibu kwenye tukio letu.' : 'Welcome to our celebration.') : ($language === 'sw' ? 'Tunatarajia kusherehekea pamoja nawe.' : 'We look forward to celebrating with you.')) }}
