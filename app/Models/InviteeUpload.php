@@ -124,7 +124,7 @@ class InviteeUpload extends Model
             return null;
         }
 
-        return Storage::disk('public')->url($this->file_path);
+        return auth()->check() ? route('admin.invitee-media', ['photo' => $this->id]) : null;
     }
 
     public function getFileExistsAttribute(): bool
@@ -177,10 +177,20 @@ class InviteeUpload extends Model
         ])->save();
     }
 
+    public static function diskForPath(?string $path): string
+    {
+        return str_starts_with((string) $path, 'invitee-media/') ? 'local' : 'public';
+    }
+
+    public function storageDisk(): string
+    {
+        return self::diskForPath($this->file_path);
+    }
+
     public function hasStoredFile(): bool
     {
         return filled($this->file_path)
-            && Storage::disk('public')->exists($this->file_path);
+            && Storage::disk($this->storageDisk())->exists($this->file_path);
     }
 
     public function deleteStoredFile(): bool
@@ -189,7 +199,7 @@ class InviteeUpload extends Model
             return false;
         }
 
-        return Storage::disk('public')->delete($this->file_path);
+        return Storage::disk($this->storageDisk())->delete($this->file_path);
     }
 
     public function isPending(): bool
