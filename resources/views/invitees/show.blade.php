@@ -149,7 +149,8 @@
     );
 
     $showHeroMessage = $event?->shouldShowHeroMessage() ?? true;
-    $coverPosition = $event?->effectiveCoverImagePosition() ?? 'center';
+    $coverPosition = $event?->effectiveCoverImageObjectPosition() ?? 'center center';
+    $coverFit = $event?->effectiveCoverImageFit() ?? 'cover';
     $showCoverGradient = $event?->shouldShowCoverGradient() ?? true;
     $gradientColor = $event?->effectiveCoverGradientColor() ?? \App\Models\Event::DEFAULT_COVER_GRADIENT_COLOR;
     $gradientAlphas = $event?->coverGradientAlphaStops() ?? [0.10, 0.56, 0.94];
@@ -350,8 +351,8 @@
             inset: 0;
             width: 100%;
             height: 100%;
-            object-fit: cover;
-            object-position: var(--hero-cover-position, center);
+            object-fit: var(--hero-cover-fit, cover);
+            object-position: var(--hero-cover-position, center center);
             z-index: -2;
         }
 
@@ -545,7 +546,7 @@
         </div>
     @endif
     <section id="event-hero" class="hero-card rounded-2xl p-4 text-white {{ $hasGradientCover ? 'has-cover' : '' }} {{ $hasGradientCover && $gradientAlphas[2] < 0.75 ? 'low-opacity' : '' }}"
-        @if ($hasGradientCover) style="--hero-cover-position: {{ $coverPosition }}; --hero-alpha-top: {{ $gradientAlphas[0] }}; --hero-alpha-middle: {{ $gradientAlphas[1] }}; --hero-alpha-bottom: {{ $gradientAlphas[2] }}; @if ($customGradientRgb !== null) --hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }}; @endif" @endif>
+        @if ($hasGradientCover) style="--hero-cover-fit: {{ $coverFit }}; --hero-cover-position: {{ $coverPosition }}; --hero-alpha-top: {{ $gradientAlphas[0] }}; --hero-alpha-middle: {{ $gradientAlphas[1] }}; --hero-alpha-bottom: {{ $gradientAlphas[2] }}; @if ($customGradientRgb !== null) --hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }}; @endif" @endif>
         @if ($hasGradientCover)
             <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="" class="hero-cover" referrerpolicy="no-referrer" fetchpriority="high">
         @endif
