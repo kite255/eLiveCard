@@ -466,6 +466,9 @@ class InviteesRelationManager extends RelationManager
         })->count();
     }
 
+    // Bulk selection is maintained by Filament in the browser. Do not evaluate
+    // selected-record eligibility while building the initial action menu.
+    // Compute it when the confirmation is mounted, after selection reaches Livewire.
     protected function selectedMessagingConfirmation(string $channel, bool $resend = false): string
     {
         $total = count($this->getSelectedTableRecords()->modelKeys());
@@ -2519,10 +2522,10 @@ class InviteesRelationManager extends RelationManager
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
                     Tables\Actions\BulkAction::make('send_selected_whatsapp_invitations')
-                        ->label(fn (): string => 'Send WhatsApp ('.$this->selectedMessagingEligibleCount('whatsapp', false).')')
+                        ->label('Send WhatsApp')
                         ->icon('heroicon-o-chat-bubble-left-right')
                         ->color('success')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->selectedMessagingEligibleCount('whatsapp', false) > 0)
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
                         ->modalHeading('Send WhatsApp invitations to selected invitees')
                         ->modalSubmitActionLabel('Confirm & Send')
                         ->modalWidth('md')
@@ -2534,10 +2537,10 @@ class InviteesRelationManager extends RelationManager
                         ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'whatsapp')),
 
                     Tables\Actions\BulkAction::make('resend_selected_whatsapp_invitations')
-                        ->label(fn (): string => 'Resend WhatsApp ('.$this->selectedMessagingEligibleCount('whatsapp', true).')')
+                        ->label('Resend WhatsApp')
                         ->icon('heroicon-o-arrow-path')
                         ->color('warning')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->selectedMessagingEligibleCount('whatsapp', true) > 0)
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
                         ->modalHeading('Resend WhatsApp Invitations?')
                         ->modalWidth('md')
                         ->modalDescription(fn (): string => $this->selectedMessagingConfirmation('whatsapp', true))
@@ -2566,10 +2569,10 @@ class InviteesRelationManager extends RelationManager
                         }),
 
                     Tables\Actions\BulkAction::make('retry_failed_selected_whatsapp')
-                        ->label(fn (): string => 'Retry Failed WhatsApp ('.$this->selectedFailedWhatsAppRetryCount().')')
+                        ->label('Retry Failed WhatsApp')
                         ->icon('heroicon-o-arrow-path')
                         ->color('warning')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->selectedFailedWhatsAppRetryCount() > 0)
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
                         ->requiresConfirmation()
                         ->modalHeading('Retry selected failed WhatsApp invitations')
                         ->modalDescription(fn (): string => $this->getSelectedTableRecords()->count().' selected; '.$this->selectedFailedWhatsAppRetryCount().' eligible for retry. Eligibility is checked again before queueing. Additional charges may apply.')
@@ -2601,10 +2604,10 @@ class InviteesRelationManager extends RelationManager
                         }),
 
                     Tables\Actions\BulkAction::make('send_selected_sms_invitations')
-                        ->label(fn (): string => 'Send SMS ('.$this->selectedMessagingEligibleCount('sms', false).')')
+                        ->label('Send SMS')
                         ->icon('heroicon-o-envelope')
                         ->color('primary')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->selectedMessagingEligibleCount('sms', false) > 0)
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
                         ->modalHeading('Send SMS invitations to selected invitees')
                         ->modalDescription(fn (): string => $this->selectedMessagingConfirmation('sms', false))
                         ->requiresConfirmation()
@@ -2612,10 +2615,10 @@ class InviteesRelationManager extends RelationManager
                         ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'sms')),
 
                     Tables\Actions\BulkAction::make('resend_selected_sms_invitations')
-                        ->label(fn (): string => 'Resend SMS ('.$this->selectedMessagingEligibleCount('sms', true).')')
+                        ->label('Resend SMS')
                         ->icon('heroicon-o-arrow-path')
                         ->color('warning')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->selectedMessagingEligibleCount('sms', true) > 0)
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
                         ->modalHeading('Resend SMS Invitations')
                         ->modalDescription(fn (): string => $this->selectedMessagingConfirmation('sms', true))
                         ->modalSubmitActionLabel('Resend Selected SMS')
