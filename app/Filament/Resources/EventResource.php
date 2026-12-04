@@ -7,6 +7,7 @@ use App\Filament\Resources\EventResource\RelationManagers;
 use App\Models\Event;
 use App\Models\User;
 use App\Support\EliveMessagePlaceholders;
+use App\Support\InvitationCoverPreview;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Infolists;
@@ -183,7 +184,8 @@ class EventResource extends Resource
                             ->label('Event Name')
                             ->required()
                             ->maxLength(255)
-                            ->placeholder('Example: Nancy SendOff'),
+                            ->placeholder('Example: Nancy SendOff')
+                            ->live(onBlur: true),
 
                         Forms\Components\Select::make('event_type')
                             ->label('Event Type')
@@ -290,7 +292,8 @@ class EventResource extends Resource
                         Forms\Components\TextInput::make('venue_name')
                             ->label('Venue Name')
                             ->maxLength(255)
-                            ->placeholder('Example: Victoria Place'),
+                            ->placeholder('Example: Victoria Place')
+                            ->live(onBlur: true),
 
                         Forms\Components\TextInput::make('dress_code')
                             ->label('Dress Code')
@@ -338,6 +341,7 @@ class EventResource extends Resource
                             ->visibility('public')
                             ->imageEditor()
                             ->maxSize(4096)
+                            ->live()
                             ->columnSpanFull()
                             ->helperText('Use a wedding, engagement, send-off, graduation, birthday, or event cover photo.'),
 
@@ -416,6 +420,7 @@ class EventResource extends Resource
                             ->rules(['nullable', 'regex:/^#[0-9a-fA-F]{6}$/D'])
                             ->default(Event::DEFAULT_COVER_GRADIENT_COLOR)
                             ->nullable()
+                            ->live(debounce: 350)
                             ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient'))
                             ->hintAction(
                                 Forms\Components\Actions\Action::make('resetGradientColour')
@@ -437,6 +442,36 @@ class EventResource extends Resource
                             ->live()
                             ->helperText(fn (Forms\Get $get): string => ($get('cover_gradient_opacity') ?? 94).'% — Lower values reveal more of the photo. White text may need a darker overlay on bright photos.')
                             ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient')),
+
+                        Forms\Components\Placeholder::make('invitation_cover_preview')
+                            ->label('Live cover preview')
+                            ->columnSpanFull()
+                            ->content(function (Forms\Get $get, ?Event $record) {
+                                $appearance = InvitationCoverPreview::appearance([
+                                    'show_cover_image' => $get('show_cover_image'),
+                                    'show_cover_gradient' => $get('show_cover_gradient'),
+                                    'cover_gradient_color' => $get('cover_gradient_color'),
+                                    'cover_gradient_opacity' => $get('cover_gradient_opacity'),
+                                ]);
+                                $completed = $get('status') === Event::STATUS_COMPLETED;
+                                $inProgress = false;
+                                if ($get('status') === Event::STATUS_ACTIVE && filled($get('event_date')) && filled($get('start_time'))) {
+                                    try {
+                                        $inProgress = Carbon::parse(Carbon::parse($get('event_date'))->toDateString().' '.Carbon::parse($get('start_time'))->format('H:i:s'))->lte(now());
+                                    } catch (\Throwable) {
+                                        // The preview must remain usable while date inputs are incomplete.
+                                    }
+                                }
+
+                                return view('filament.events.invitation-cover-preview', [
+                                    ...$appearance,
+                                    'imageUrl' => $appearance['showCover'] ? InvitationCoverPreview::imageUrl($get('cover_image'), $record) : null,
+                                    'eventTitle' => $get('title') ?: 'Event name',
+                                    'dateLabel' => InvitationCoverPreview::dateLabel($get('event_date'), $get('start_time'), $completed),
+                                    'venue' => $get('venue_name'),
+                                    'message' => $completed ? 'Thank you for being part of our celebration.' : ($inProgress ? 'Welcome to our celebration.' : 'We look forward to celebrating with you.'),
+                                ]);
+                            }),
 
                         Forms\Components\Toggle::make('show_program')
                             ->label('Show Program')
