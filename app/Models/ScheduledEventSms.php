@@ -12,7 +12,7 @@ class ScheduledEventSms extends Model
 
     protected $fillable = [
         'event_id', 'created_by', 'request_key', 'purpose', 'audience',
-        'message', 'scheduled_at', 'status', 'claimed_at', 'completed_at',
+        'message', 'send_mode', 'scheduled_at', 'status', 'claimed_at', 'completed_at',
     ];
 
     // Preserve explicit offsets when binding PostgreSQL timestamptz values.
@@ -23,6 +23,9 @@ class ScheduledEventSms extends Model
         'claimed_at' => 'immutable_datetime',
         'completed_at' => 'immutable_datetime',
     ];
+
+    public const MODE_NORMAL = 'normal';
+    public const MODE_RESEND = 'resend';
 
     public const PURPOSES = ['custom_reminder', 'rsvp_pending_reminder', 'attending_reminder', 'event_day_reminder', 'thank_you'];
     public const AUDIENCES = ['pending_rsvp', 'attending', 'checked_in', 'all_active'];
