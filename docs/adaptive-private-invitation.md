@@ -98,3 +98,7 @@ User approved centered event details below the image, actions outside the hero, 
 ## Dedicated invitation card viewer
 
 User approved compact mobile-first viewer with correct event title, guest name, card type/guest limit, full-width original-ratio card, localized EN/SW controls, save/back actions, outline icons, and company footer. Native dialog enlarges card within available viewport; unsupported browsers retain download link. Existing public show/download URLs and file resolution remain compatible. Both routes already have throttle and no-store middleware; explicit privacy headers added. Public disk images remain accessible by known direct URL; no storage migration or generated status gating introduced, to preserve legacy cards. Added two HTTP tests; expected 322 tests based on prior expected 320, not yet executed. No staging or production deployment performed.
+
+## Grouped invitation actions
+
+Consolidated private page actions into a shared responsive tile partial with primary, event details and engagement groups. Preserves server-derived available sections, card preparation state, existing calendar dialog, lifecycle filtering and section navigation. Empty groups omitted. Admin full preview uses the same tile partial with non-submitting controls. Dress code opens existing details; add photos links to existing gallery upload section. Countdown remains separate. Added rendering regression; run full suite before staging. No migration.

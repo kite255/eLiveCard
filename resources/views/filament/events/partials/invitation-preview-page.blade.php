@@ -9,38 +9,35 @@
         <div class="space-y-3 p-3">
             @include('filament.events.partials.invitation-preview-hero')
 
-            @if ($completed && (isset($sections['gallery']) || isset($sections['wishes'])))
-                <div class="flex gap-2">
-                    @if (isset($sections['gallery']))
-                        <button type="button" x-on:click="section = 'gallery'" class="flex-1 rounded-xl border bg-white p-3 text-sm font-semibold" style="color:#213B73"><span class="inline-flex items-center gap-2">@include('invitees.partials.outline-icon', ['iconName' => 'gallery']) Photo gallery</span></button>
-                    @endif
-                    @if (isset($sections['wishes']))
-                        <button type="button" x-on:click="section = 'wishes'" class="flex-1 rounded-xl border bg-white p-3 text-sm font-semibold" style="color:#213B73"><span class="inline-flex items-center gap-2">@include('invitees.partials.outline-icon', ['iconName' => 'wishes']) Share wishes</span></button>
-                    @endif
-                </div>
-            @endif
-
-            <section class="rounded-xl border bg-white p-4" style="border-color:#E5E7EB;color:#213B73">
-                <div class="flex items-center gap-3">
-                    <x-heroicon-o-ticket class="h-6 w-6"/>
-                    <div><h3 class="font-semibold">Your invitation</h3><p class="text-sm" style="color:#64748B">Hello, Sample Guest</p></div>
-                </div>
-                <div class="mt-3 flex gap-2">
-                    <button type="button" disabled class="flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-semibold" style="flex:2;background:#213B73;color:white"><x-heroicon-o-eye class="h-4 w-4"/> {{ $inProgress ? 'Open card for entry' : 'View card' }}</button>
-                    <button type="button" disabled class="flex flex-1 items-center justify-center gap-2 rounded-xl border px-3 py-3 text-sm font-semibold"><x-heroicon-o-arrow-down-tray class="h-4 w-4"/> Save</button>
-                </div>
-            </section>
-
             @php
-                $navigation = array_diff_key($sections, array_flip(['details', 'countdown', ...($completed ? ['rsvp', 'gallery', 'wishes'] : [])]));
+                $primaryActions = [['label'=>'View card','icon'=>'view','primary'=>true], ['label'=>'Save card','icon'=>'download']];
+                foreach (['rsvp','contact'] as $key) if (isset($sections[$key]) && ($key !== 'rsvp' || !$completed)) $primaryActions[] = ['label'=>$sections[$key],'icon'=>$key,'section'=>$key];
+                $detailActions = [];
+                if ($directionsAvailable ?? false) $detailActions[] = ['label'=>'Directions','icon'=>'location'];
+                if ($calendarAvailable) $detailActions[] = ['label'=>'Add to calendar','icon'=>'calendar'];
+                if (isset($sections['program'])) $detailActions[] = ['label'=>$sections['program'],'icon'=>'program','section'=>'program'];
+                if (!$completed && filled($dressCode)) $detailActions[] = ['label'=>'Dress Code','icon'=>'dress','section'=>'details'];
+                $engagementActions = [];
+                foreach (['story','gallery','wishes'] as $key) {
+                    if (!isset($sections[$key])) continue;
+                    $engagementActions[] = ['label'=>$sections[$key],'icon'=>$key,'section'=>$key];
+                    if ($key === 'gallery') $engagementActions[] = ['label'=>'Add photos','icon'=>'camera','section'=>'gallery'];
+                }
             @endphp
-            @if ($navigation)
-                <nav class="flex flex-wrap gap-2" aria-label="Preview sections">
-                    @foreach ($navigation as $key => $label)
-                        <button type="button" x-on:click="section = @js($key)" x-bind:style="section === @js($key) ? 'background:#213B73;color:white;flex:1 1 calc((100% - 1rem) / 3)' : 'background:white;color:#213B73;flex:1 1 calc((100% - 1rem) / 3)'" class="flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 break-words rounded-xl border px-2 py-2 text-sm font-semibold" style="flex:1 1 calc((100% - 1rem) / 3)">@include('invitees.partials.outline-icon', ['iconName' => $key]) <span class="min-w-0 break-words">{{ $label }}</span></button>
-                    @endforeach
-                </nav>
-            @endif
+            <section class="rounded-xl border bg-white p-3" style="border-color:#E5E7EB;color:#213B73">
+                <div class="flex items-center gap-2"><x-heroicon-o-ticket class="h-5 w-5"/><div><h3 class="font-semibold">Your invitation</h3><p class="text-sm" style="color:#64748B">Sample Guest</p></div></div>
+                @include('invitees.partials.action-grid', ['actions'=>$primaryActions,'groupId'=>'preview-primary-actions','preview'=>true])
+                @if ($detailActions)
+                    <div class="mt-3 border-t pt-2"><h3 class="text-xs font-semibold uppercase text-slate-500">Event details</h3>
+                        @include('invitees.partials.action-grid', ['actions'=>$detailActions,'groupId'=>'preview-detail-actions','preview'=>true])
+                    </div>
+                @endif
+                @if ($engagementActions)
+                    <div class="mt-3 border-t pt-2"><h3 class="text-xs font-semibold uppercase text-slate-500">Celebrate with us</h3>
+                        @include('invitees.partials.action-grid', ['actions'=>$engagementActions,'groupId'=>'preview-engagement-actions','preview'=>true,'accent'=>true])
+                    </div>
+                @endif
+            </section>
 
             @if (filled($welcomeMessage))
                 <div class="rounded-xl border bg-white p-3">
@@ -71,7 +68,7 @@
                 </div>
             @endif
 
-            <details class="rounded-xl border bg-white p-3 text-sm" style="color:#213B73">
+            <details x-bind:open="section === 'details'" class="rounded-xl border bg-white p-3 text-sm" style="color:#213B73">
                 <summary class="cursor-pointer font-semibold">Event Details</summary>
                 <dl class="mt-3 space-y-2" style="color:#475569">
                     <div class="flex justify-between"><dt>Card Type</dt><dd>Single (sample)</dd></div>

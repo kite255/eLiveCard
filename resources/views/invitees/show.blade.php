@@ -526,87 +526,6 @@
         </div>
         @if ($hasGradientCover && $coverFit === 'original')</div>@endif
     </section>
-        @php
-            $calendarAvailable = \App\Support\InvitationCalendar::available($event);
-        @endphp
-        @if ((!$eventCompleted && $hasDirections) || $calendarAvailable)
-            <div id="event-hero-actions" class="mt-2 flex flex-wrap gap-2">
-                @if (!$eventCompleted && $hasDirections)
-                    <a href="{{ route('invitee.location', $invitee->short_code) }}" target="_blank" rel="noopener noreferrer" class="hero-action">
-                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
-                        {{ $language === 'sw' ? 'Maelekezo' : 'Directions' }}
-                    </a>
-                @endif
-                @if ($calendarAvailable)
-                    <button type="button" class="hero-action" id="calendar-open" aria-haspopup="dialog" aria-controls="calendar-options">
-                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v5m-2.5-2.5h5"/></svg>
-                        {{ $language === 'sw' ? 'Ongeza kwenye kalenda' : 'Add to calendar' }}
-                    </button>
-                @endif
-            </div>
-        @endif
-    @if ($calendarAvailable)
-        @include('invitees.partials.calendar-options', ['providerUrls' => \App\Support\InvitationCalendar::providerUrls($event)])
-    @endif
-    @if ($eventCompleted && (($showPhotoUpload ?? false) || ($showWishes ?? false)))
-        <nav class="mt-3 flex gap-2" aria-label="{{ $language === 'sw' ? 'Kumbukumbu' : 'Memories' }}">
-            @if ($showPhotoUpload ?? false)
-                <a href="{{ request()->fullUrlWithQuery(['section' => 'gallery']) }}#gallery" class="soft-card flex-1 rounded-xl p-3 text-center text-sm font-semibold text-[#213B73] inline-flex items-center justify-center gap-2">@include('invitees.partials.outline-icon', ['iconName' => 'gallery']) {{ $language === 'sw' ? 'Picha' : 'Photo gallery' }}</a>
-            @endif
-            @if ($showWishes ?? false)
-                <a href="{{ request()->fullUrlWithQuery(['section' => 'wishes']) }}#wishes" class="soft-card flex-1 rounded-xl p-3 text-center text-sm font-semibold text-[#213B73] inline-flex items-center justify-center gap-2">@include('invitees.partials.outline-icon', ['iconName' => 'wishes']) {{ $language === 'sw' ? 'Salamu' : 'Share wishes' }}</a>
-            @endif
-        </nav>
-    @endif
-
-    <section id="invitation" class="soft-card mt-3 rounded-2xl p-4">
-        <div class="flex items-center gap-3">
-            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[#213B73]">
-                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7a2 2 0 0 1 2-2Z"/><path d="M15 5v3m0 3v2m0 3v3"/></svg>
-            </div>
-            <div class="min-w-0">
-                <h2 class="section-title">{{ $language === 'sw' ? 'Mwaliko wako' : 'Your invitation' }}</h2>
-                <p class="mt-1 text-sm muted break-words">{{ $t['hello'] }}, {{ \App\Support\InvitationCoverPreview::guestDisplayName($invitee->name) }}</p>
-            </div>
-        </div>
-
-        @if ($generatedCardUrl)
-            <div class="mt-3 flex gap-2">
-            <a
-                href="{{ $publicCardUrl ? $publicCardUrl.(str_contains($publicCardUrl, '?') ? '&' : '?').'lang='.$language : $generatedCardUrl }}"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="btn min-w-0 flex-[2] gap-2 bg-[#213B73] text-white"
-            >
-                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-                {{ $eventInProgress ? ($language === 'sw' ? 'Fungua kadi kwa ajili ya kuingia' : 'Open card for entry') : ($language === 'sw' ? 'Fungua kadi' : 'View card') }}
-            </a>
-            @if (filled($invitee->serial_number))
-                <a href="{{ route('public.card.download', $invitee->serial_number) }}" class="btn flex-1 gap-2 ring-1 ring-slate-200 text-[#213B73]">
-                    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-                    {{ $language === 'sw' ? 'Pakua' : 'Save' }}
-                </a>
-            @endif
-            </div>
-        @else
-            <div class="mt-3 flex items-start gap-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
-                <svg class="mt-0.5 h-4 w-4 shrink-0 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-                <div class="min-w-0">
-                    <p class="text-sm font-medium text-slate-800">{{ $language === 'sw' ? 'Kadi yako inaandaliwa.' : 'Your card is being prepared.' }}</p>
-                    <p class="mt-1 text-xs muted">{{ $t['check_later'] }}</p>
-                </div>
-            </div>
-        @endif
-    </section>
-
-
-    @if ($eventInProgress && filled($tableNumber))
-        <section class="soft-card mt-3 rounded-xl p-3 text-sm">
-            <span class="text-slate-500">{{ $t['table'] }}</span>
-            <strong class="ml-2 text-[#213B73]">{{ $tableNumber }}</strong>
-        </section>
-    @endif
-
     @php
         $labels = [
             'rsvp' => $eventCompleted ? ($language === 'sw' ? 'Jibu lako' : 'Your response') : $t['rsvp'],
@@ -621,18 +540,74 @@
         $sections = array_intersect_key($labels, array_flip($availableSections));
         $navigation = array_diff_key($sections, array_flip(['details', 'countdown', ...($eventCompleted ? ['rsvp', 'gallery', 'wishes'] : [])]));
     @endphp
-    @if ($navigation)
-    <nav aria-label="{{ $language === 'sw' ? 'Sehemu za mwaliko' : 'Invitation sections' }}" class="mt-3 flex flex-wrap gap-2">
-        @foreach ($navigation as $key => $label)
-            <a href="{{ request()->fullUrlWithQuery(['section' => $key]) }}#{{ $key }}"
-                @if ($activeSection === $key) aria-current="page" @endif
-                style="flex:1 1 calc((100% - 1rem) / 3)" class="flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 break-words rounded-xl px-2 py-2 text-center text-sm font-semibold {{ $activeSection === $key ? 'bg-[#213B73] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200' }}">
-                @include('invitees.partials.outline-icon', ['iconName' => $key])
-                <span class="min-w-0 break-words">{{ $label }}</span>
-            </a>
-        @endforeach
-    </nav>
+    @php
+        $calendarAvailable = \App\Support\InvitationCalendar::available($event);
+        $sw = $language === 'sw';
+        $sectionAction = fn ($key, $label = null, $icon = null, $anchor = null) => [
+            'label' => $label ?? $sections[$key],
+            'icon' => $icon ?? $key,
+            'href' => request()->fullUrlWithQuery(['section' => $key]).'#'.($anchor ?? $key),
+            'active' => $activeSection === $key,
+        ];
+        $primaryActions = [];
+        if ($generatedCardUrl) {
+            $primaryActions[] = ['label' => $sw ? 'Fungua kadi' : 'View card', 'icon' => 'view', 'href' => $publicCardUrl ? $publicCardUrl.(str_contains($publicCardUrl, '?') ? '&' : '?').'lang='.$language : $generatedCardUrl, 'primary' => true, 'external' => true];
+            if (filled($serialNumber)) $primaryActions[] = ['label' => $sw ? 'Pakua' : 'Save card', 'icon' => 'download', 'href' => route('public.card.download', $serialNumber)];
+        }
+        foreach (['rsvp', 'contact'] as $key) {
+            if (isset($sections[$key]) && ($key !== 'rsvp' || !$eventCompleted)) $primaryActions[] = $sectionAction($key);
+        }
+        $detailActions = [];
+        if (!$eventCompleted && $hasDirections) $detailActions[] = ['label' => $sw ? 'Maelekezo' : 'Directions', 'icon' => 'location', 'href' => route('invitee.location', $invitee->short_code), 'external' => true];
+        if ($calendarAvailable) $detailActions[] = ['label' => $sw ? 'Kalenda' : 'Add to calendar', 'icon' => 'calendar', 'calendar' => true];
+        if (isset($sections['program'])) $detailActions[] = $sectionAction('program');
+        if (!$eventCompleted && filled($dressCode)) $detailActions[] = $sectionAction('details', $t['dress_code'], 'dress');
+        $engagementActions = [];
+        if (isset($sections['story'])) $engagementActions[] = $sectionAction('story');
+        if (isset($sections['gallery'])) {
+            $engagementActions[] = $sectionAction('gallery');
+            $engagementActions[] = $sectionAction('gallery', $sw ? 'Ongeza picha' : 'Add photos', 'camera', 'photo-upload-action');
+        }
+        if (isset($sections['wishes'])) $engagementActions[] = $sectionAction('wishes');
+    @endphp
+    <section id="invitation" class="soft-card mt-3 rounded-2xl p-3">
+        <div class="flex items-center gap-2">
+            <span class="text-[#213B73]">@include('invitees.partials.outline-icon', ['iconName' => 'ticket'])</span>
+            <div class="min-w-0">
+                <h2 class="section-title">{{ $sw ? 'Mwaliko wako' : 'Your invitation' }}</h2>
+                <p class="text-sm muted break-words">{{ \App\Support\InvitationCoverPreview::guestDisplayName($invitee->name) }}</p>
+            </div>
+        </div>
+        @if (!$generatedCardUrl)
+            <div class="mt-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+                <p class="text-sm font-medium text-slate-800">{{ $sw ? 'Kadi yako inaandaliwa.' : 'Your card is being prepared.' }}</p>
+                <p class="mt-1 text-xs muted">{{ $t['check_later'] }}</p>
+            </div>
+        @endif
+        @include('invitees.partials.action-grid', ['actions' => $primaryActions, 'groupId' => 'primary-actions'])
+        @if ($detailActions)
+            <div class="mt-3 border-t border-slate-100 pt-2">
+                <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ $sw ? 'Taarifa za tukio' : 'Event details' }}</h3>
+                @include('invitees.partials.action-grid', ['actions' => $detailActions, 'groupId' => 'event-hero-actions'])
+            </div>
+        @endif
+        @if ($engagementActions)
+            <div class="mt-3 border-t border-slate-100 pt-2">
+                <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ $sw ? 'Sherehekea nasi' : 'Celebrate with us' }}</h3>
+                @include('invitees.partials.action-grid', ['actions' => $engagementActions, 'groupId' => 'engagement-actions', 'accent' => true])
+            </div>
+        @endif
+    </section>
+    @if ($calendarAvailable)
+        @include('invitees.partials.calendar-options', ['providerUrls' => \App\Support\InvitationCalendar::providerUrls($event)])
     @endif
+    @if ($eventInProgress && filled($tableNumber))
+        <section class="soft-card mt-3 rounded-xl p-3 text-sm">
+            <span class="text-slate-500">{{ $t['table'] }}</span>
+            <strong class="ml-2 text-[#213B73]">{{ $tableNumber }}</strong>
+        </section>
+    @endif
+
     @if (session('success') || session('warning') || $errors->any())
     <div class="mt-4 space-y-3">
         @if (session('success'))
@@ -921,7 +896,7 @@
                 @endforeach
             @endif
             @include('invitees.partials.pagination', ['paginator' => $myPhotos, 'paginationLabel' => $language === 'sw' ? 'Picha zako' : 'Your uploads'])
-            <form method="POST" enctype="multipart/form-data" action="{{ route('invitee.photo', $invitee->short_code) }}" class="mt-4">
+            <form id="photo-upload-action" method="POST" enctype="multipart/form-data" action="{{ route('invitee.photo', $invitee->short_code) }}" class="mt-4">
                 @csrf
                 <label for="guest-photo" class="text-sm font-semibold">{{ $language === 'sw' ? 'Chagua picha' : 'Choose photo' }}</label>
                 <input id="guest-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" required class="mt-2 block w-full text-sm">

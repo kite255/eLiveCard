@@ -69,6 +69,18 @@ class PrivateInvitationRenderingTest extends TestCase
         $this->get(route('public.card.download', $invitee->serial_number))->assertForbidden();
     }
 
+    public function test_action_groups_keep_calendar_and_hide_unavailable_engagement(): void
+    {
+        $this->withoutVite();
+        $invitee = $this->makeInvitee();
+        $this->get(route('invitee.page', ['shortCode' => $invitee->short_code, 'lang' => 'en']))
+            ->assertOk()
+            ->assertSee('id="primary-actions"', false)
+            ->assertSee('id="event-hero-actions"', false)
+            ->assertSee('Your card is being prepared.')
+            ->assertDontSee('id="engagement-actions"', false);
+    }
+
     public function test_card_viewer_returns_not_found_without_file(): void
     {
         $invitee = $this->makeInvitee();
