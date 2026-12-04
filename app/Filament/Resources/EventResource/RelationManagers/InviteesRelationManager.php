@@ -4446,6 +4446,21 @@ class InviteesRelationManager extends RelationManager
     protected function sendSmsUsingTemplate(Invitee $invitee, string $templateType, string $message): array
     {
         try {
+            if (config('scheduled_sms.enabled', false)
+                && in_array($templateType, ['rsvp_pending_reminder', 'attending_reminder', 'event_day_reminder', 'thank_you'], true)) {
+                $result = app(SmsService::class)->sendCustomMessage($invitee, $message, $templateType);
+                $status = $result['status'] ?? 'failed';
+
+                return [
+                    'status' => $status === 'logged' ? 'logged' : ($status === 'skipped' ? 'skipped' : (($result['success'] ?? false) ? 'sent' : 'failed')),
+                    'type' => ($result['success'] ?? false) ? 'success' : ($status === 'skipped' ? 'warning' : 'danger'),
+                    'title' => $result['notification_title'] ?? ($status === 'skipped' ? 'SMS skipped' : 'SMS failed'),
+                    'body' => ($result['success'] ?? false)
+                        ? ($result['notification_body'] ?? 'SMS request processed.')
+                        : ($status === 'skipped' ? 'A prior message attempt already exists.' : 'SMS submission could not be confirmed. Review the message history.'),
+                ];
+            }
+
             $response = $this->sendCardLinkBySms($invitee, $message);
 
             if (($response['status'] ?? null) !== 'failed') {
