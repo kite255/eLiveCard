@@ -735,11 +735,16 @@
                             <td>{{ $invitee->rsvp_confirmed_at?->format('d M Y') ?? '—' }}</td>
 
                             <td>
-                                <div class="rsvp-comment" title="{{ $invitee->last_reply_message ?: 'No comment' }}">
-                                    {{ $invitee->last_reply_message ?: 'No comment' }}
-                                </div>
-                                @if ($invitee->last_reply_at)
-                                    <div class="rsvp-meta">{{ $invitee->last_reply_at?->format('d M H:i') }}</div>
+                                @if (filled($invitee->tracker_personal_message))
+                                    <div class="rsvp-comment" title="{{ $invitee->tracker_personal_message }}">{{ $invitee->tracker_personal_message }}</div>
+                                    @if ($invitee->tracker_personal_at)
+                                        <div class="rsvp-meta">{{ \Illuminate\Support\Carbon::parse($invitee->tracker_personal_at)->format('d M H:i') }}</div>
+                                    @endif
+                                @else
+                                    <div class="rsvp-meta">No personal message</div>
+                                @endif
+                                @if ($invitee->tracker_location_at)
+                                    <div class="rsvp-meta">Location requested · {{ \Illuminate\Support\Carbon::parse($invitee->tracker_location_at)->format('d M H:i') }}</div>
                                 @endif
                                 @if ($latestOutgoingReply)
                                     <div class="rsvp-meta">Admin reply · {{ $latestOutgoingReply->created_at?->format('d M H:i') }}</div>
