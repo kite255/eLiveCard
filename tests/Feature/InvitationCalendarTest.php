@@ -57,4 +57,41 @@ class InvitationCalendarTest extends TestCase
             $this->assertLessThanOrEqual(75, strlen($line));
         }
     }
+    public function test_provider_links_contain_only_encoded_event_details(): void
+    {
+        $event = new Event([
+            'status' => Event::STATUS_ACTIVE,
+            'title' => 'Wedding & Reception',
+            'event_date' => now()->addDays(5)->toDateString(),
+            'start_time' => '19:00',
+            'end_time' => '01:00',
+            'venue_name' => 'Grand Hall',
+        ]);
+
+        $urls = InvitationCalendar::providerUrls($event);
+        $this->assertSame('calendar.google.com', parse_url($urls['google'], PHP_URL_HOST));
+        $this->assertSame('outlook.live.com', parse_url($urls['outlook'], PHP_URL_HOST));
+        parse_str(parse_url($urls['google'], PHP_URL_QUERY), $google);
+        parse_str(parse_url($urls['outlook'], PHP_URL_QUERY), $outlook);
+        $this->assertSame('Wedding & Reception', $google['text']);
+        $this->assertSame('Grand Hall', $google['location']);
+        $this->assertSame($event->starts_at->copy()->utc()->format('Ymd\THis\Z').'/'.$event->ends_at->copy()->utc()->format('Ymd\THis\Z'), $google['dates']);
+        $this->assertSame($event->ends_at->copy()->utc()->toIso8601String(), $outlook['enddt']);
+        $this->assertSame(['action','text','dates','location'], array_keys($google));
+        $this->assertArrayNotHasKey('body', $outlook);
+    }
+
+    public function test_provider_links_require_known_duration_or_all_day_event(): void
+    {
+        $event = new Event([
+            'status' => Event::STATUS_ACTIVE,
+            'event_date' => now()->addDays(5)->toDateString(),
+            'start_time' => '16:00',
+        ]);
+        $this->assertSame([], InvitationCalendar::providerUrls($event));
+        $event->start_time = null;
+        $this->assertArrayHasKey('google', InvitationCalendar::providerUrls($event));
+        $event->status = Event::STATUS_COMPLETED;
+        $this->assertSame([], InvitationCalendar::providerUrls($event));
+    }
 }
