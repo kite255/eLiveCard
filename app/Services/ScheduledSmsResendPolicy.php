@@ -24,7 +24,7 @@ class ScheduledSmsResendPolicy
             ->where('invitee_id', $invitee->id)->whereIn('sms_type', $types);
 
         // A historical unresolved attempt blocks even if a later log exists.
-        if ((clone $logs)->whereNotIn('status', [...self::TERMINAL, 'logged'])->exists()) {
+        if ((clone $logs)->where(fn ($query) => $query->whereNull('status')->orWhereNotIn('status', [...self::TERMINAL, 'logged']))->exists()) {
             return null;
         }
 
