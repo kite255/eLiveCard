@@ -323,7 +323,18 @@ class SendEventMessage extends Page
             \Filament\Forms\Components\Textarea::make('message')->label('Message')
                 ->default(fn (): string => $this->scheduledSmsTemplate($thankYou ? 'thank_you' : 'custom_reminder'))
                 ->helperText(EliveMessagePlaceholders::shortHelperText())
-                ->required()->maxLength(5000)->rows(5),
+                ->required()->maxLength(5000)->rows(5)->live(onBlur: true),
+            \Filament\Forms\Components\Placeholder::make('recipient_preview')
+                ->label('Recipient and SMS estimate')
+                ->content(function (\Filament\Forms\Get $get): string {
+                    abort_unless($this->canComposeScheduledSms(), 403);
+                    $preview = app(\App\Services\ScheduledEventSmsService::class)->preview(
+                        auth()->user(), $this->record, (string) $get('purpose'),
+                        (string) $get('audience'), (string) $get('message'),
+                    );
+                    return number_format($preview['recipients']).' eligible recipients · approximately '
+                        .number_format($preview['segments']).' SMS segments. Eligibility and provider encoding may change before sending.';
+                }),
             \Filament\Forms\Components\Radio::make('timing')->label('Sending Time')
                 ->options(['now' => 'Send Now', 'later' => 'Schedule for Later'])
                 ->default('now')->required()->live(),
