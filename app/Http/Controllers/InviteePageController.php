@@ -388,10 +388,12 @@ class InviteePageController extends Controller
         $filename = Str::uuid().'.'.$extension;
 
         $path = $photo->storeAs(
-            'events/'.$invitee->event_id.'/invitee-uploads',
+            'invitee-media/events/'.$invitee->event_id,
             $filename,
-            'public',
+            'local',
         );
+
+        abort_unless($path, 503, 'Photo storage is temporarily unavailable.');
 
         try {
             $upload = InviteeUpload::create([
@@ -405,7 +407,7 @@ class InviteePageController extends Controller
                 'status' => InviteeUpload::STATUS_PENDING,
             ]);
         } catch (Throwable $exception) {
-            Storage::disk('public')->delete($path);
+            Storage::disk('local')->delete($path);
 
             AuditLogService::record(
                 action: 'invitee_upload.photo_failed',
@@ -498,10 +500,14 @@ class InviteePageController extends Controller
             $filename = Str::uuid().'.'.$extension;
 
             $newPath = $replacement->storeAs(
-                'events/'.$invitee->event_id.'/invitee-uploads',
+                'invitee-media/events/'.$invitee->event_id,
                 $filename,
-                'public',
+                'local',
             );
+        }
+
+        if ($request->hasFile('photo')) {
+            abort_unless($newPath, 503, 'Photo storage is temporarily unavailable.');
         }
 
         $oldValues = [
@@ -519,7 +525,7 @@ class InviteePageController extends Controller
             ]);
         } catch (Throwable $exception) {
             if ($newPath) {
-                Storage::disk('public')->delete($newPath);
+                Storage::disk('local')->delete($newPath);
             }
 
             AuditLogService::record(
@@ -542,9 +548,9 @@ class InviteePageController extends Controller
             $newPath
             && filled($oldPath)
             && $oldPath !== $newPath
-            && Storage::disk('public')->exists($oldPath)
+            && Storage::disk(InviteeUpload::diskForPath($oldPath))->exists($oldPath)
         ) {
-            Storage::disk('public')->delete($oldPath);
+            Storage::disk(InviteeUpload::diskForPath($oldPath))->delete($oldPath);
         }
 
         $photo->refresh();
@@ -641,9 +647,9 @@ class InviteePageController extends Controller
 
         if (
             filled($storedPath)
-            && Storage::disk('public')->exists($storedPath)
+            && Storage::disk(InviteeUpload::diskForPath($storedPath))->exists($storedPath)
         ) {
-            Storage::disk('public')->delete($storedPath);
+            Storage::disk(InviteeUpload::diskForPath($storedPath))->delete($storedPath);
         }
 
         return redirect()
