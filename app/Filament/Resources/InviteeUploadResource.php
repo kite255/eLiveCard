@@ -232,12 +232,9 @@ class InviteeUploadResource extends Resource
         return $table
             ->defaultSort('created_at', 'desc')
             ->columns([
-                Tables\Columns\ImageColumn::make('file_path')
+                Tables\Columns\ViewColumn::make('preview')
                     ->label('Photo')
-                    ->disk('public')
-                    ->height(56)
-                    ->width(56)
-                    ->square(),
+                    ->view('filament.tables.columns.invitee-upload-preview'),
 
                 Tables\Columns\TextColumn::make('type')
                     ->label('Type')
@@ -352,7 +349,7 @@ class InviteeUploadResource extends Resource
                     ->icon('heroicon-o-arrow-top-right-on-square')
                     ->color('gray')
                     ->url(fn (InviteeUpload $record): ?string => filled($record->file_path)
-                        ? Storage::disk('public')->url($record->file_path)
+                        ? route('admin.invitee-media', ['photo' => $record->id])
                         : null)
                     ->openUrlInNewTab()
                     ->visible(fn (InviteeUpload $record): bool => static::canAccessRecord($record) && $record->type === InviteeUpload::TYPE_PHOTO && filled($record->file_path)),
