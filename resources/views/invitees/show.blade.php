@@ -944,13 +944,7 @@
         </section>
     @endif
 
-    <footer class="py-7 text-center">
-        <p class="text-xs font-bold text-slate-400">
-            {{ $t['powered_by'] }}
-            <span class="text-[#213B73]">eLive</span>
-            <span class="text-[#FD9618]">Card</span>
-        </p>
-    </footer>
+    @include('invitees.partials.company-footer', ['language' => $language])
 </main>
 
 <script>
