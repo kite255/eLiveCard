@@ -390,4 +390,98 @@ class ScheduledEventSmsTest extends TestCase
         $this->assertFalse(app(ScheduledSmsDeliveryEvidence::class)->claimThankYou($guest));
         $this->assertNotNull(app(\App\Services\ScheduledSmsResendPolicy::class)->candidate($guest, 'thank_you'));
     }
+
+    public function test_legacy_automatic_thank_you_does_not_become_a_new_send_or_custom_resend(): void
+    {
+        $event = $this->event();
+        $legacy = $this->guest($event, 'Legacy', '0712345678');
+        $new = $this->guest($event, 'New', '0712345679');
+        $unrelated = $this->priorSms($new, 'sent', 'custom');
+        $legacyLog = $this->priorSms($legacy, 'sent', 'custom');
+        $legacyLog->update(['send_source' => 'automatic']);
+        \Illuminate\Support\Facades\DB::table('automatic_thank_you_sends')->insert([
+            'event_id' => $event->id, 'invitee_id' => $legacy->id, 'channel' => 'sms',
+            'status' => 'sent', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $service = app(ScheduledEventSmsService::class);
+        $policy = app(\App\Services\ScheduledSmsResendPolicy::class);
+        $this->assertFalse(app(ScheduledSmsDeliveryEvidence::class)->claimThankYou($legacy));
+        $this->assertNull($policy->candidate($legacy, 'thank_you'));
+        $this->assertNull($policy->candidate($new, 'thank_you'));
+        $this->assertSame(['recipients' => 1, 'segments' => 1], $service->preview(
+            $this->owner($event), $event, 'thank_you', 'all_active', 'Thanks',
+        ));
+        $this->assertSame(['recipients' => 0, 'segments' => 0], $service->preview(
+            $this->owner($event), $event, 'thank_you', 'all_active', 'Thanks', resend: true,
+        ));
+        $this->assertSame('custom', $legacyLog->fresh()->sms_type);
+        $this->assertSame('custom', $unrelated->fresh()->sms_type);
+    }
+
+    public function test_unresolved_automatic_thank_you_claim_blocks_typed_resend(): void
+    {
+        $event = $this->event();
+        $guest = $this->guest($event, 'Guest', '0712345678');
+        $this->priorSms($guest, 'sent', 'thank_you');
+        \Illuminate\Support\Facades\DB::table('automatic_thank_you_sends')->insert([
+            'event_id' => $event->id, 'invitee_id' => $guest->id, 'channel' => 'sms',
+            'status' => 'attempted', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->assertNull(app(\App\Services\ScheduledSmsResendPolicy::class)->candidate($guest, 'thank_you'));
+    }
+
+    public function test_missing_resend_authorization_never_falls_back_to_normal_send(): void
+    {
+        $event = $this->event();
+        $guest = $this->guest($event, 'Guest', '0712345678');
+        $this->priorSms($guest);
+        $schedule = $this->resendCampaign($event);
+        $this->assertSame('resend', $schedule->fresh()->send_mode);
+        $recipient = $schedule->recipients()->firstOrFail();
+        \Illuminate\Support\Facades\DB::table('scheduled_sms_resend_authorizations')
+            ->where('recipient_id', $recipient->id)->delete();
+        $schedule->update(['status' => 'processing']);
+        $sms = \Mockery::mock(SmsService::class)->makePartial();
+        $sms->shouldNotReceive('sendScheduledMessage');
+        $sms->shouldNotReceive('sendAuthorizedScheduledResend');
+        $sms->shouldNotReceive('send');
+        (new SendScheduledEventSmsRecipient($schedule->id, $recipient->id))
+            ->handle(app(ScheduledEventSmsService::class), $sms);
+        $this->assertSame('review_required', $recipient->fresh()->status);
+    }
+
+    public function test_scheduled_normal_sms_logs_campaign_creator_and_reference(): void
+    {
+        $event = $this->event();
+        $guest = $this->guest($event, 'Guest', '0712345678');
+        $schedule = $this->campaign($event);
+        $this->assertSame('normal', $schedule->fresh()->send_mode);
+        $schedule->update(['status' => 'processing']);
+        $recipient = $schedule->recipients()->firstOrFail();
+        (new SendScheduledEventSmsRecipient($schedule->id, $recipient->id))
+            ->handle(app(ScheduledEventSmsService::class), app(SmsService::class));
+        $this->assertSame('logged', $recipient->fresh()->status);
+        $this->assertDatabaseHas('sms_logs', [
+            'event_id' => $event->id, 'invitee_id' => $guest->id, 'sms_type' => 'custom_reminder',
+            'sent_by_user_id' => $event->user_id, 'batch_id' => $schedule->request_key,
+            'send_source' => 'manual', 'status' => 'logged',
+        ]);
+    }
+
+    public function test_resend_content_cannot_change_after_authorization(): void
+    {
+        $event = $this->event();
+        $guest = $this->guest($event, 'Guest', '0712345678');
+        $this->priorSms($guest);
+        $schedule = $this->resendCampaign($event);
+        $service = app(ScheduledEventSmsService::class);
+        $service->reschedule($this->owner($event), $event, $schedule->id, now()->addHours(2), $schedule->message);
+        try {
+            $service->reschedule($this->owner($event), $event, $schedule->id, now()->addHours(3), 'Different message');
+            $this->fail('Authorized message was changed.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('message', $exception->errors());
+        }
+        $this->assertSame($schedule->message, $schedule->fresh()->message);
+    }
 }
