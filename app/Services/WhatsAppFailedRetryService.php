@@ -11,7 +11,7 @@ use Throwable;
 
 class WhatsAppFailedRetryService
 {
-    public function retry(Event $event): array
+    public function retry(Event $event, ?int $inviteeId = null): array
     {
         $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
         $template = app(InviteeInvitationService::class)->template($event, 'whatsapp');
@@ -22,6 +22,7 @@ class WhatsAppFailedRetryService
 
         $status = app(InvitationWhatsAppDeliveryStatusService::class);
         Invitee::query()->where('event_id', $event->id)
+            ->when($inviteeId !== null, fn ($query) => $query->whereKey($inviteeId))
             ->where('card_status', Invitee::CARD_STATUS_ACTIVE)
             ->whereRaw('('.$status->expression().") = 'failed'")
             ->whereRaw('NOT ('.$status->inFlightExpression().')')
