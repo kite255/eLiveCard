@@ -63,6 +63,13 @@ class PrivateInvitationRenderingTest extends TestCase
             ->assertSee('Choose your calendar')
             ->assertSee('calendar.google.com')
             ->assertSee('outlook.live.com')
+            ->assertSee('Apple Calendar')
+            ->assertSee('Other calendars')
+            ->assertSee('data-calendar-provider="google"', false)
+            ->assertSee('data-calendar-provider="apple"', false)
+            ->assertSee('data-calendar-provider="outlook"', false)
+            ->assertSee('data-calendar-provider="other"', false)
+            ->assertDontSee('Apple Calendar / Samsung Calendar')
             ->assertDontSee('We look forward to celebrating with you.');
     }
 
@@ -94,5 +101,22 @@ class PrivateInvitationRenderingTest extends TestCase
 
         $invitee->update(['card_status' => Invitee::CARD_STATUS_BLOCKED]);
         $this->get($url)->assertForbidden();
+    }
+    public function test_calendar_chooser_keeps_download_options_when_end_time_is_missing(): void
+    {
+        $this->withoutVite();
+        $invitee = $this->makeInvitee();
+        $invitee->event->update(['end_time' => null]);
+
+        $this->get(route('invitee.page', ['shortCode' => $invitee->short_code, 'lang' => 'sw']))
+            ->assertOk()
+            ->assertSee('Ongeza kwenye kalenda')
+            ->assertSee('Kalenda nyingine')
+            ->assertSee('Apple Calendar')
+            ->assertSee('data-calendar-provider="apple"', false)
+            ->assertSee('data-calendar-provider="other"', false)
+            ->assertDontSee('data-calendar-provider="google"', false)
+            ->assertDontSee('data-calendar-provider="outlook"', false)
+            ->assertSee('Muda wa kumalizika haujawekwa.');
     }
 }
