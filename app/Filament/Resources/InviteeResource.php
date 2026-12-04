@@ -191,6 +191,13 @@ class InviteeResource extends Resource
         return false;
     }
 
+    private static function whatsappInvitationStatus(Invitee $record): string
+    {
+        $service = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+        return (string) Invitee::query()->whereKey($record->id)
+            ->selectRaw('('.$service->expression().') as invitation_status')->first()?->invitation_status;
+    }
+
     private static function hasSubmittedSms(Invitee $record): bool
     {
         return in_array((string) $record->invitation_sms_status, ['sent', 'delivered', 'accepted', 'submitted', 'logged'], true);
@@ -1069,6 +1076,22 @@ class InviteeResource extends Resource
                         ->modalSubmitActionLabel('Resend SMS')
                         ->action(fn (Invitee $record) => self::processInvitation($record, 'sms', true)),
 
+                    Tables\Actions\Action::make('send_invitation_whatsapp')
+                        ->label('Send WhatsApp Invitation')
+                        ->icon('heroicon-o-chat-bubble-left-right')
+                        ->requiresConfirmation()
+                        ->visible(fn (Invitee $record): bool => self::whatsappInvitationStatus($record) === 'not_sent')
+                        ->modalDescription(fn (Invitee $record): string => 'Send WhatsApp invitation to '.$record->name.'?')
+                        ->action(fn (Invitee $record) => self::processInvitation($record, 'whatsapp')),
+
+                    Tables\Actions\Action::make('resend_invitation_whatsapp')
+                        ->label('Resend WhatsApp Invitation')
+                        ->icon('heroicon-o-arrow-path')
+                        ->requiresConfirmation()
+                        ->visible(fn (Invitee $record): bool => in_array(self::whatsappInvitationStatus($record), ['submitted', 'sent', 'delivered', 'read'], true))
+                        ->modalDescription('Resend this WhatsApp invitation? Additional charges may apply.')
+                        ->action(fn (Invitee $record) => self::processBulkInvitations(new Collection([$record]), 'whatsapp', true)),
+
                     Tables\Actions\Action::make('send_rsvp_reminder_sms')
                         ->label('Send RSVP Reminder')
                         ->icon('heroicon-o-bell-alert')
@@ -1131,7 +1154,7 @@ class InviteeResource extends Resource
                                 ->send();
                         }),
                 ])
-                    ->label('SMS')
+                    ->label('Messaging')
                     ->icon('heroicon-o-chat-bubble-left-right')
                     ->color('success')
                     ->visible(fn (): bool => self::currentUserCanSendMessages())
