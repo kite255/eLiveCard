@@ -973,7 +973,15 @@ class InviteePageController extends Controller
             now()->format('Y-m-d')
         );
 
-        if (! Cache::add($key, true, now()->addDay())) {
+        try {
+            if (! Cache::add($key, true, now()->addDay())) {
+                return;
+            }
+        } catch (Throwable $exception) {
+            // This cache claim only deduplicates optional analytics. Do not let
+            // its failure deny an authorized guest access to their invitation.
+            report($exception);
+
             return;
         }
 
