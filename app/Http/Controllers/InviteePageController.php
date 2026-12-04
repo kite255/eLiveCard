@@ -272,7 +272,7 @@ class InviteePageController extends Controller
 
         return redirect()
             ->route('invitee.page', ['shortCode' => $invitee->short_code, 'section' => 'wishes'])
-            ->with('success', $this->submissionText($request, $invitee, 'Thank you. Your wish has been submitted and is waiting for admin approval.', 'Asante. Salamu zako zimepokelewa na zinasubiri idhini.'));
+            ->with('success', $this->submissionText($request, $invitee, 'Thank you. Your wish has been received.', 'Asante. Salamu zako zimepokelewa.'));
     }
 
     public function updateWish(
@@ -359,7 +359,7 @@ class InviteePageController extends Controller
             ->route('invitee.page', ['shortCode' => $invitee->short_code, 'section' => 'wishes'])
             ->with(
                 'success',
-                $this->submissionText($request, $invitee, 'Your wish has been updated and is still waiting for approval.', 'Salamu zako zimesasishwa na bado zinasubiri idhini.')
+                $this->submissionText($request, $invitee, 'Your wish has been updated.', 'Salamu zako zimesasishwa.')
             );
     }
 
@@ -463,7 +463,7 @@ class InviteePageController extends Controller
 
         return redirect()
             ->route('invitee.page', ['shortCode' => $invitee->short_code, 'section' => 'gallery'])
-            ->with('success', $this->submissionText($request, $invitee, 'Thank you. Your photo has been submitted and is waiting for admin approval.', 'Asante. Picha yako imepokelewa na inasubiri idhini.'));
+            ->with('success', $this->submissionText($request, $invitee, 'Thank you. Your photo has been received.', 'Asante. Picha yako imepokelewa.'));
     }
 
     public function updatePhoto(
@@ -603,7 +603,7 @@ class InviteePageController extends Controller
             ->with(
                 'success',
                 $newPath
-                    ? $this->submissionText($request, $invitee, 'Your photo has been replaced and is still waiting for approval.', 'Picha yako imebadilishwa na bado inasubiri idhini.')
+                    ? $this->submissionText($request, $invitee, 'Your photo has been replaced.', 'Picha yako imebadilishwa.')
                     : $this->submissionText($request, $invitee, 'Your photo caption has been updated.', 'Maelezo ya picha yako yamesasishwa.')
             );
     }
@@ -676,7 +676,7 @@ class InviteePageController extends Controller
 
         return redirect()
             ->route('invitee.page', ['shortCode' => $invitee->short_code, 'section' => 'gallery'])
-            ->with('success', $this->submissionText($request, $invitee, 'Your pending photo has been deleted.', 'Picha yako iliyokuwa inasubiri idhini imefutwa.'));
+            ->with('success', $this->submissionText($request, $invitee, 'Your photo has been deleted.', 'Picha yako imefutwa.'));
     }
 
     protected function authorizeInviteePhoto(
