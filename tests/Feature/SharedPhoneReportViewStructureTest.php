@@ -20,14 +20,15 @@ class SharedPhoneReportViewStructureTest extends TestCase
         $this->assertStringContainsString("->streamDownload(", $file);
         $this->assertStringContainsString("e(\$member['name'])", $file);
         $this->assertStringContainsString("shared_phone_search", $file);
-        // Both review tools remain accessible in More Actions, not the primary toolbar.
+        // Reporting tools are separate from everyday More actions.
         $more = strpos($file, "Action::make('shared_phone_numbers')");
         $retry = strpos($file, "Action::make('retry_failed_whatsapp')");
         $reports = strpos($file, "Action::make('export_rsvp')");
         $this->assertNotFalse($more);
         $this->assertNotFalse($retry);
         $this->assertNotFalse($reports);
-        $this->assertLessThan($retry, $more);
+        $this->assertGreaterThan($reports, $more);
+        $this->assertStringContainsString("->label('Reports & Diagnostics')", $file);
         $this->assertLessThan($reports, $retry);
         $this->assertStringContainsString("->label('More')", $file);
 

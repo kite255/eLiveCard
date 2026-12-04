@@ -516,7 +516,8 @@ class WhatsAppApiCloudService
                         30
                     )
                 )
-                // Invitation POSTs are not idempotent; never replay an ambiguous submission.
+                // Invitation POSTs are not idempotent. A lost response can hide
+                // a successful Meta submission; do not automatically replay it.
                 ->retry(
                     times: $messageType === 'invitation' ? 1 : (int) config('services.whatsapp.retry_times', 2),
                     sleepMilliseconds: (int) config('services.whatsapp.retry_delay', 500),

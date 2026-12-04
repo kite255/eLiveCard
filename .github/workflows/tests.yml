@@ -19,7 +19,30 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validate production shell entrypoints
-        run: sh -n docker/elive-entrypoint docker/elive-worker-entrypoint
+        run: |
+          for script in docker/elive-entrypoint docker/elive-worker-entrypoint docker/elive-prepare-storage; do
+            sh -n "$script"
+          done
+
+      - name: Verify storage preparation and privilege dropping
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y gosu
+          sandbox="$(mktemp -d)"
+          chmod 755 "$sandbox"
+          script="$sandbox/elive-prepare-storage"
+          install -m 755 docker/elive-prepare-storage "$script"
+          cd "$sandbox"
+          mkdir -p storage/app/public/contribution-campaigns/contribution-cards
+          touch storage/app/public/keep-existing-card
+          sudo chown root:root storage/app/public/keep-existing-card
+          sudo "$script"
+          sudo gosu www-data sh -c 'mkdir storage/app/public/contribution-campaigns/contribution-cards/test && touch storage/app/public/contribution-campaigns/contribution-cards/test/card && test -w bootstrap/cache'
+          test "$(stat -c %U storage/app/public/contribution-campaigns/contribution-cards/test/card)" = www-data
+          test "$(stat -c %U storage/app/public/keep-existing-card)" = root
+          sudo "$script"
+          test -f storage/app/public/contribution-campaigns/contribution-cards/test/card
+          sudo rm -rf "$sandbox"
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2

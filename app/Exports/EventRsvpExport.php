@@ -11,20 +11,28 @@ use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
 use Maatwebsite\Excel\Concerns\WithStyles;
+use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
+use PhpOffice\PhpSpreadsheet\Cell\StringValueBinder;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Throwable;
 
-class EventRsvpExport implements FromCollection, WithHeadings, WithMapping, ShouldAutoSize, WithStyles
+class EventRsvpExport extends StringValueBinder implements FromCollection, WithHeadings, WithMapping, ShouldAutoSize, WithStyles, WithCustomValueBinder
 {
     public function __construct(
         protected int $eventId,
+        protected ?array $inviteeIds = null,
     ) {}
 
     public function collection(): Collection
     {
+        $delivery = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
         return Invitee::query()
+            ->select('invitees.*')
+            ->selectRaw('('.$delivery->expression().') as report_whatsapp_status')
+            ->selectRaw('('.$delivery->timestampExpression().') as report_whatsapp_at')
             ->with(['event', 'cardType'])
             ->where('event_id', $this->eventId)
+            ->when($this->inviteeIds !== null, fn ($query) => $query->whereKey($this->inviteeIds))
             ->orderBy('name')
             ->get();
     }
@@ -46,7 +54,10 @@ class EventRsvpExport implements FromCollection, WithHeadings, WithMapping, Shou
             $invitee->table_number ?: '-',
             $invitee->category ?: '-',
             $invitee->serial_number ?: '-',
-            filled($invitee->short_code) ? route('invitee.page', $invitee->short_code) : '-',
+            $this->formatStatus($invitee->invitation_sms_status),
+            $this->formatDateTime($invitee->invitation_sms_sent_at),
+            $this->formatStatus($invitee->report_whatsapp_status),
+            $this->formatDateTime($invitee->report_whatsapp_at),
             $this->formatDateTime($invitee->created_at ?? null),
         ];
     }
@@ -65,7 +76,10 @@ class EventRsvpExport implements FromCollection, WithHeadings, WithMapping, Shou
             'Table Number',
             'Category',
             'Serial Number',
-            'Invitation Link',
+            'Invitation SMS Status',
+            'Invitation SMS Sent At',
+            'Invitation WhatsApp Status',
+            'Invitation WhatsApp Status At',
             'Created At',
         ];
     }

@@ -234,9 +234,11 @@ class InviteeDedicatedInvitationActionsTest extends TestCase
         $event->forceFill(['default_whatsapp_template_id' => $template->id])->save();
 
         $gateway = \Mockery::mock(WhatsAppApiCloudService::class);
-        $gateway->shouldReceive('sendInvitation')->once()
+        $gateway->shouldReceive('sendInvitation')->twice()
             ->andReturn(['messages' => [['id' => 'wamid.tracker']]]);
         app()->instance(WhatsAppApiCloudService::class, $gateway);
+
+        $this->assertSame('submitted', app(InviteeInvitationService::class)->sendImmediately($event, $invitee, 'whatsapp')['status']);
 
         $this->actingAs($user);
 
@@ -247,6 +249,7 @@ class InviteeDedicatedInvitationActionsTest extends TestCase
         $this->assertDatabaseHas('whatsapp_template_sends', [
             'invitee_id' => $invitee->id,
             'status' => 'submitted',
+            'attempts' => 2,
         ]);
     }
 

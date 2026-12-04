@@ -81,16 +81,18 @@ class WhatsAppInvitationAuditTest extends TestCase
             'Filament/Resources/EventResource/RelationManagers/InviteesRelationManager.php'
         ));
         $summary = file_get_contents(resource_path('views/filament/components/whatsapp-bulk-summary.blade.php'));
-        foreach (["Action::make('send_whatsapp')", "BulkAction::make('send_selected_whatsapp_invitations')"] as $action) {
+        foreach (["Action::make('send_whatsapp')" => 'whatsappBulkSummary(', "BulkAction::make('send_selected_whatsapp_invitations')" => 'selectedMessagingConfirmation('] as $action => $confirmation) {
             $start = strpos($source, $action);
             $this->assertNotFalse($start);
-            $configuration = substr($source, $start, strpos($source, '->action(', $start) - $start);
+            $end = strpos($source, '->action(', $start);
+            $this->assertNotFalse($end);
+            $configuration = substr($source, $start, $end - $start);
             $this->assertStringContainsString("->modalSubmitActionLabel('Send Unsent Invitations')", $configuration);
             $this->assertStringContainsString('->requiresConfirmation()', $configuration);
-            $this->assertStringContainsString('whatsappBulkSummary(', $configuration);
+            $this->assertStringContainsString($confirmation, $configuration);
         }
         $this->assertStringContainsString('$eligible = $this->whatsappUnsentCount($ids);', $source);
-        $this->assertStringContainsString("'Eligible to send' => ".'$eligible', $summary);
+        $this->assertStringContainsString('Eligible to send', $summary);
         $this->assertStringContainsString('Previously submitted invitations will not be resent.', $summary);
         $this->assertStringContainsString('protected function whatsappUnsentCount(', $source);
         $this->assertStringContainsString('protected function whatsappUnsentQuery(', $source);

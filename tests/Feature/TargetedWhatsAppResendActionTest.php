@@ -29,7 +29,10 @@ class TargetedWhatsAppResendActionTest extends TestCase
     public function test_existing_resend_service_checks_in_flight_and_audits_reason(): void
     {
         $source = file_get_contents(app_path('Services/InviteeInvitationService.php'));
-        $this->assertStringContainsString("whereIn('sends.status', ['pending', 'sending', 'queued', 'processing', 'unverified'])", $source);
+        $this->assertStringContainsString('$delivery->inFlightExpression()', $source);
+        $this->assertStringContainsString('lockForUpdate()', $source);
+        $delivery = file_get_contents(app_path('Services/InvitationWhatsAppDeliveryStatusService.php'));
+        $this->assertStringContainsString("wt.status IN ('pending', 'queued', 'sending', 'processing', 'unverified')", $delivery);
         $this->assertStringContainsString('recordResend($invitee, $channel, $resendReason)', $source);
     }
 }
