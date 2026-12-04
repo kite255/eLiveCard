@@ -420,9 +420,23 @@ class EventResource extends Resource
                             ->hintAction(
                                 Forms\Components\Actions\Action::make('resetGradientColour')
                                     ->label('Reset')
-                                    ->action(fn (Forms\Set $set) => $set('cover_gradient_color', Event::DEFAULT_COVER_GRADIENT_COLOR))
+                                    ->action(function (Forms\Set $set): void {
+                                        $set('cover_gradient_color', Event::DEFAULT_COVER_GRADIENT_COLOR);
+                                        $set('cover_gradient_opacity', Event::DEFAULT_COVER_GRADIENT_OPACITY);
+                                    })
                             )
                             ->helperText('Light colours are darkened automatically for readable white text. Clear or reset to restore the original gradient.'),
+
+                        Forms\Components\TextInput::make('cover_gradient_opacity')
+                            ->label('Overlay opacity')
+                            ->type('range')
+                            ->default(Event::DEFAULT_COVER_GRADIENT_OPACITY)
+                            ->required()
+                            ->rules(['integer', 'between:40,100'])
+                            ->extraInputAttributes(['min' => 40, 'max' => 100, 'step' => 1])
+                            ->live()
+                            ->helperText(fn (Forms\Get $get): string => ($get('cover_gradient_opacity') ?? 94).'% — Lower values reveal more of the photo. White text may need a darker overlay on bright photos.')
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient')),
 
                         Forms\Components\Toggle::make('show_program')
                             ->label('Show Program')
