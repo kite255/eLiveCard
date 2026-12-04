@@ -115,7 +115,12 @@ class InviteeResponseTracker extends Page
 
     public function getInviteesProperty(): Collection
     {
+        $delivery = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+
         return Invitee::query()
+            ->select('invitees.*')
+            ->selectRaw('('.$delivery->expression().') as tracker_whatsapp_status')
+            ->selectRaw('('.$delivery->timestampExpression().') as tracker_whatsapp_at')
             ->with([
                 'event',
                 'cardType',
