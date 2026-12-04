@@ -148,6 +148,8 @@
         ?? true
     );
 
+    $showHeroMessage = $event?->shouldShowHeroMessage() ?? true;
+    $coverPosition = $event?->effectiveCoverImagePosition() ?? 'center';
     $showCoverGradient = $event?->shouldShowCoverGradient() ?? true;
     $gradientColor = $event?->effectiveCoverGradientColor() ?? \App\Models\Event::DEFAULT_COVER_GRADIENT_COLOR;
     $gradientAlphas = $event?->coverGradientAlphaStops() ?? [0.10, 0.56, 0.94];
@@ -349,7 +351,7 @@
             width: 100%;
             height: 100%;
             object-fit: cover;
-            object-position: center;
+            object-position: var(--hero-cover-position, center);
             z-index: -2;
         }
 
@@ -486,12 +488,12 @@
 
 <body>
 <header class="sticky top-0 z-40 border-b border-white/10 bg-[#213B73] shadow-sm">
-    <div class="page-shell safe-x flex items-center justify-between gap-3 py-2.5">
+    <div class="page-shell safe-x flex items-center justify-between gap-3 py-2 sm:py-2.5">
         <a href="#top" class="flex items-center">
             <img
                 src="{{ $logoUrl }}"
                 alt="eLive Card"
-                class="h-7 w-auto sm:h-8"
+                class="h-6 w-auto sm:h-8"
             >
         </a>
 
@@ -524,29 +526,26 @@
     </div>
 </header>
 
-<main id="top" class="page-shell safe-x pb-10 pt-3">
+<main id="top" class="page-shell safe-x pb-4 pt-3">
     @if ($hasCover && !$showCoverGradient)
         <div id="plain-event-cover" class="mb-3 overflow-hidden rounded-2xl bg-white">
             <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}" class="max-h-56 w-full object-contain" referrerpolicy="no-referrer" fetchpriority="high">
         </div>
     @endif
     <section id="event-hero" class="hero-card rounded-2xl p-4 text-white {{ $hasGradientCover ? 'has-cover' : '' }} {{ $hasGradientCover && $gradientAlphas[2] < 0.75 ? 'low-opacity' : '' }}"
-        @if ($hasGradientCover) style="--hero-alpha-top: {{ $gradientAlphas[0] }}; --hero-alpha-middle: {{ $gradientAlphas[1] }}; --hero-alpha-bottom: {{ $gradientAlphas[2] }}; @if ($customGradientRgb !== null) --hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }}; @endif" @endif>
+        @if ($hasGradientCover) style="--hero-cover-position: {{ $coverPosition }}; --hero-alpha-top: {{ $gradientAlphas[0] }}; --hero-alpha-middle: {{ $gradientAlphas[1] }}; --hero-alpha-bottom: {{ $gradientAlphas[2] }}; @if ($customGradientRgb !== null) --hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }}; @endif" @endif>
         @if ($hasGradientCover)
             <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="" class="hero-cover" referrerpolicy="no-referrer" fetchpriority="high">
         @endif
-        <h1 class="hero-heading text-center text-2xl font-semibold leading-tight">{{ $eventName }}</h1>
+        <h1 class="hero-heading text-center text-xl font-semibold leading-tight sm:text-2xl">{{ $eventName }}</h1>
         @if ($eventDate || (!$eventCompleted && $eventTime))
             <div class="hero-date mt-2 flex flex-wrap items-center justify-center gap-2 text-sm">
                 <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>
                 <span>{{ $eventDate ? $formattedDate : '' }}{{ $eventDate && !$eventCompleted && $eventTime ? ' · ' : '' }}{{ !$eventCompleted && $eventTime ? $formattedTime : '' }}</span>
             </div>
         @endif
-        <p class="hero-message mt-2 text-center text-sm text-white/90">
-            {{ $eventCompleted ? ($language === 'sw' ? 'Asante kwa kuwa sehemu ya tukio letu.' : 'Thank you for being part of our celebration.') : ($eventInProgress ? ($language === 'sw' ? 'Karibu kwenye tukio letu.' : 'Welcome to our celebration.') : ($language === 'sw' ? 'Tunatarajia kusherehekea pamoja nawe.' : 'We look forward to celebrating with you.')) }}
-        </p>
         @if ($hasVenue || (!$eventCompleted && $hasDirections))
-            <div class="mt-3 flex flex-wrap items-center gap-2">
+            <div class="mt-2 flex flex-wrap items-center gap-2">
                 @if ($hasVenue)
                     <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
                     <div class="min-w-0 flex-1 text-sm">
@@ -558,6 +557,11 @@
                     <a href="{{ route('invitee.location', $invitee->short_code) }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-[#FD9618] px-3 text-xs font-semibold text-[#213B73]">{{ $language === 'sw' ? 'Maelekezo' : 'Directions' }}</a>
                 @endif
             </div>
+        @endif
+        @if ($showHeroMessage)
+        <p class="hero-message mt-2 text-center text-sm text-white/90">
+            {{ $eventCompleted ? ($language === 'sw' ? 'Asante kwa kuwa sehemu ya tukio letu.' : 'Thank you for being part of our celebration.') : ($eventInProgress ? ($language === 'sw' ? 'Karibu kwenye tukio letu.' : 'Welcome to our celebration.') : ($language === 'sw' ? 'Tunatarajia kusherehekea pamoja nawe.' : 'We look forward to celebrating with you.')) }}
+        </p>
         @endif
     </section>
     @if ($eventCompleted && (($showPhotoUpload ?? false) || ($showWishes ?? false)))
@@ -578,7 +582,7 @@
             </div>
             <div class="min-w-0">
                 <h2 class="section-title">{{ $language === 'sw' ? 'Mwaliko wako' : 'Your invitation' }}</h2>
-                <p class="mt-1 text-sm muted break-words">{{ $t['hello'] }}, {{ \Illuminate\Support\Str::ucfirst($invitee->name) }}</p>
+                <p class="mt-1 text-sm muted break-words">{{ $t['hello'] }}, {{ \App\Support\InvitationCoverPreview::guestDisplayName($invitee->name) }}</p>
             </div>
         </div>
 
@@ -601,14 +605,12 @@
             @endif
             </div>
         @else
-            <div class="mt-3 rounded-xl bg-slate-50 p-5 text-center ring-1 ring-slate-200">
-                <p class="font-black text-slate-800">
-                    {{ $t['card_preparing'] }}
-                </p>
-
-                <p class="mt-1 text-sm muted">
-                    {{ $t['check_later'] }}
-                </p>
+            <div class="mt-3 flex items-start gap-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+                <svg class="mt-0.5 h-4 w-4 shrink-0 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                <div class="min-w-0">
+                    <p class="text-sm font-medium text-slate-800">{{ $language === 'sw' ? 'Kadi yako inaandaliwa.' : 'Your card is being prepared.' }}</p>
+                    <p class="mt-1 text-xs muted">{{ $t['check_later'] }}</p>
+                </div>
             </div>
         @endif
     </section>
@@ -630,17 +632,17 @@
             'program' => $language === 'sw' ? 'Ratiba' : 'Program',
             'wishes' => $language === 'sw' ? 'Salamu' : 'Wishes',
             'gallery' => $language === 'sw' ? 'Picha' : 'Gallery',
-            'contact' => $t['organizer_contact'],
+            'contact' => $language === 'sw' ? 'Mawasiliano' : 'Contact',
         ];
         $sections = array_intersect_key($labels, array_flip($availableSections));
         $navigation = array_diff_key($sections, array_flip(['details', 'countdown', ...($eventCompleted ? ['rsvp', 'gallery', 'wishes'] : [])]));
     @endphp
     @if ($navigation)
-    <nav aria-label="{{ $language === 'sw' ? 'Sehemu za mwaliko' : 'Invitation sections' }}" class="mt-4 flex flex-wrap gap-2">
+    <nav aria-label="{{ $language === 'sw' ? 'Sehemu za mwaliko' : 'Invitation sections' }}" class="mt-3 grid gap-2" style="grid-template-columns:repeat({{ min(3, count($navigation)) }}, minmax(0, 1fr))">
         @foreach ($navigation as $key => $label)
             <a href="{{ request()->fullUrlWithQuery(['section' => $key]) }}#{{ $key }}"
                 @if ($activeSection === $key) aria-current="page" @endif
-                class="flex-1 basis-auto rounded-xl px-3 py-2.5 text-center text-sm font-semibold {{ $activeSection === $key ? 'bg-[#213B73] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200' }}">
+                class="flex min-h-[44px] min-w-0 items-center justify-center break-words rounded-xl px-2 py-2 text-center text-sm font-semibold {{ $activeSection === $key ? 'bg-[#213B73] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200' }}">
                 {{ $label }}
             </a>
         @endforeach
@@ -678,7 +680,7 @@
 
     @if (filled($event?->welcome_message))
         <section class="soft-card mt-3 rounded-xl p-3">
-            <p class="whitespace-pre-line text-sm leading-6 text-slate-600">{{ $event->welcome_message }}</p>
+            @include('invitees.partials.expandable-welcome', ['message' => $event->welcome_message, 'language' => $language])
         </section>
     @endif
 
