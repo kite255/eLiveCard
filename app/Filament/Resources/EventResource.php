@@ -427,6 +427,7 @@ class EventResource extends Resource
                         Forms\Components\Toggle::make('show_hero_message')
                             ->label('Show banner message')
                             ->default(true)
+                            ->dehydrateStateUsing(fn ($state): bool => (bool) $state)
                             ->inline(false)
                             ->live()
                             ->helperText('Show the automatic welcome or appreciation sentence. Your detailed Welcome Message remains separate.'),
@@ -434,6 +435,7 @@ class EventResource extends Resource
                         Forms\Components\Toggle::make('show_cover_gradient')
                             ->label('Enable gradient overlay')
                             ->default(true)
+                            ->dehydrateStateUsing(fn ($state): bool => (bool) $state)
                             ->inline(false)
                             ->live()
                             ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image'))
