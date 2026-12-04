@@ -14,3 +14,9 @@ Status: persistence foundation only; no UI, dispatch or deployment yet.
 - Existing automatic sends need coordinated duplicate protection before enabling overlapping manual reminder types. Intentional additional custom reminders may be separate campaigns.
 - The additive schema restricts event deletion while schedule history exists; review the existing event deletion workflow before integration. Do not run a destructive rollback against populated tables.
 - Next: authorization, recipient eligibility, safe scheduler and queue dispatch, UI and regression tests. No live sends until verified.
+
+## Processing checkpoint
+
+- Scheduling service and guarded processing command/job committed. Dispatch flag defaults off; command not registered in scheduler.
+- Scheduled thank-you recipient job now shares the existing automatic_thank_you_sends claim. Dispatcher still excludes thank-you until legacy manual actions, historical logs, log-driver semantics and regression tests are reconciled.
+- Remaining: standard reminder coordination, bounded queue dispatch, UI, tests, deletion compatibility and staging acceptance. No live sends.
