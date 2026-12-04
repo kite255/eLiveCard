@@ -8,7 +8,7 @@
     $hasStoredFile = $isPhoto && ($record?->hasStoredFile() ?? false);
 
     $photoUrl = $hasStoredFile
-        ? Storage::disk('public')->url($record->file_path)
+        ? route('admin.invitee-media', ['photo' => $record->id])
         : null;
 @endphp
 
