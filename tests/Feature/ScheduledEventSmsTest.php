@@ -196,4 +196,125 @@ class ScheduledEventSmsTest extends TestCase
             ->handle(app(ScheduledEventSmsService::class), $sms);
         $this->assertSame('skipped', $recipient->fresh()->status);
     }
+
+    private function priorSms(Invitee $guest, string $status = 'sent', string $purpose = 'rsvp_pending_reminder'): \App\Models\SmsLog
+    {
+        return \App\Models\SmsLog::query()->create([
+            'event_id' => $guest->event_id, 'invitee_id' => $guest->id,
+            'phone' => $guest->phone, 'sms_type' => $purpose, 'message' => 'Original reminder',
+            'status' => $status, 'provider_status' => $status,
+            'provider_message_id' => (string) Str::uuid(), 'send_source' => 'manual',
+        ]);
+    }
+
+    private function resendCampaign(Event $event, ?array $ids = null, bool $confirmed = true, string $reason = ''): ScheduledEventSms
+    {
+        return app(ScheduledEventSmsService::class)->create(
+            $this->owner($event), $event, (string) Str::uuid(),
+            'rsvp_pending_reminder', 'pending_rsvp', 'Updated reminder #NAME#',
+            now()->addHour(), $ids, resendReason: $reason, resendConfirmed: $confirmed,
+        );
+    }
+
+    public function test_resend_preview_only_includes_eligible_prior_deliveries(): void
+    {
+        $event = $this->event();
+        $sent = $this->guest($event, 'Sent', '0712345678');
+        $failed = $this->guest($event, 'Ambiguous', '0712345679');
+        $queued = $this->guest($event, 'Queued', '0712345680');
+        $unsent = $this->guest($event, 'New', '0712345681');
+        $rejected = $this->guest($event, 'Rejected', '0712345682');
+        $this->priorSms($sent);
+        $this->priorSms($failed, 'failed');
+        $this->priorSms($queued, 'queued');
+        $this->priorSms($rejected, 'rejected');
+        $preview = app(ScheduledEventSmsService::class)->preview(
+            $this->owner($event), $event, 'rsvp_pending_reminder', 'pending_rsvp', 'Hello', resend: true,
+        );
+        $this->assertSame(['recipients' => 2, 'segments' => 2], $preview);
+        $schedule = $this->resendCampaign($event);
+        $this->assertEqualsCanonicalizing([$sent->id, $rejected->id], $schedule->recipients()->pluck('invitee_id')->all());
+        $this->assertDatabaseCount('scheduled_sms_resend_authorizations', 2);
+        $this->assertDatabaseHas('scheduled_sms_resend_authorizations', ['reason' => 'Manual SMS resend confirmed by administrator.']);
+    }
+
+    public function test_resend_requires_explicit_authorization(): void
+    {
+        $event = $this->event();
+        $guest = $this->guest($event, 'Guest', '0712345678');
+        $this->priorSms($guest);
+        try {
+            $this->resendCampaign($event, confirmed: false);
+            $this->fail('Unconfirmed resend accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('resend_reason', $exception->errors());
+        }
+        $this->assertDatabaseCount('scheduled_event_sms', 0);
+        $this->assertDatabaseCount('scheduled_sms_resend_authorizations', 0);
+    }
+
+    public function test_duplicate_resend_campaign_is_rejected(): void
+    {
+        $event = $this->event();
+        $guest = $this->guest($event, 'Guest', '0712345678');
+        $prior = $this->priorSms($guest);
+        $this->resendCampaign($event, reason: 'Updated venue');
+        try {
+            $this->resendCampaign($event);
+            $this->fail('Duplicate authorization accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('audience', $exception->errors());
+        }
+        $this->assertDatabaseCount('scheduled_event_sms', 1);
+        $this->assertDatabaseCount('scheduled_sms_resend_authorizations', 1);
+        $this->assertDatabaseHas('scheduled_sms_resend_authorizations', ['prior_sms_log_id' => $prior->id]);
+    }
+
+    public function test_resend_worker_consumes_authorization_once_and_preserves_history(): void
+    {
+        $event = $this->event();
+        $guest = $this->guest($event, 'Guest', '0712345678');
+        $prior = $this->priorSms($guest);
+        $schedule = $this->resendCampaign($event);
+        $schedule->update(['status' => 'processing']);
+        $recipient = $schedule->recipients()->firstOrFail();
+        $job = new SendScheduledEventSmsRecipient($schedule->id, $recipient->id);
+        $job->handle(app(ScheduledEventSmsService::class), app(SmsService::class));
+        $job->handle(app(ScheduledEventSmsService::class), app(SmsService::class));
+        $this->assertSame('logged', $recipient->fresh()->status);
+        $this->assertSame('sent', $prior->fresh()->status);
+        $this->assertDatabaseHas('scheduled_sms_resend_authorizations', ['recipient_id' => $recipient->id, 'status' => 'consumed']);
+        $this->assertSame(2, \App\Models\SmsLog::query()->where('invitee_id', $guest->id)->where('sms_type', 'rsvp_pending_reminder')->count());
+        $this->assertFalse(app(\App\Services\ScheduledSmsResendAuthorization::class)->consume($recipient));
+    }
+
+    public function test_resend_with_changed_phone_does_not_consume_authorization(): void
+    {
+        $event = $this->event();
+        $guest = $this->guest($event, 'Guest', '0712345678');
+        $this->priorSms($guest);
+        $schedule = $this->resendCampaign($event);
+        $schedule->update(['status' => 'processing']);
+        $recipient = $schedule->recipients()->firstOrFail();
+        $guest->update(['phone' => '0712345679']);
+        $sms = \Mockery::mock(SmsService::class)->makePartial();
+        $sms->shouldNotReceive('sendAuthorizedScheduledResend');
+        $sms->shouldNotReceive('sendCustomMessage');
+        (new SendScheduledEventSmsRecipient($schedule->id, $recipient->id))
+            ->handle(app(ScheduledEventSmsService::class), $sms);
+        $this->assertSame('skipped', $recipient->fresh()->status);
+        $this->assertDatabaseHas('scheduled_sms_resend_authorizations', ['recipient_id' => $recipient->id, 'status' => 'authorized']);
+    }
+
+    public function test_cancelled_resend_cannot_be_consumed(): void
+    {
+        $event = $this->event();
+        $guest = $this->guest($event, 'Guest', '0712345678');
+        $this->priorSms($guest);
+        $schedule = $this->resendCampaign($event);
+        $recipient = $schedule->recipients()->firstOrFail();
+        app(ScheduledEventSmsService::class)->cancel($this->owner($event), $event, $schedule->id);
+        $this->assertFalse(app(\App\Services\ScheduledSmsResendAuthorization::class)->consume($recipient));
+        $this->assertSame('cancelled', $recipient->fresh()->status);
+    }
 }
