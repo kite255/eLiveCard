@@ -903,7 +903,7 @@
                 <textarea id="wish-message" name="message" required minlength="3" maxlength="1000" rows="3" class="mt-2 w-full rounded-xl border border-slate-200 p-3">{{ old('message') }}</textarea>
                 <button class="btn mt-2 w-full bg-[#213B73] text-white">{{ $language === 'sw' ? 'Tuma salamu' : 'Submit wish' }}</button>
             </form>
-            @if (collect($myWishes ?? [])->isNotEmpty())
+            @if ($myWishes->isNotEmpty())
                 <h3 class="mt-5 text-sm font-semibold">{{ $language === 'sw' ? 'Salamu zako' : 'Your wishes' }}</h3>
                 @foreach ($myWishes as $wish)
                     <article class="mt-2 rounded-xl border border-slate-200 p-3">
@@ -927,6 +927,7 @@
                     </article>
                 @endforeach
             @endif
+            @include('invitees.partials.pagination', ['paginator' => $myWishes, 'paginationLabel' => $language === 'sw' ? 'Salamu zako' : 'Your wishes'])
             @foreach ($approvedWishes ?? [] as $wish)
                 @continue((int) $wish->invitee_id === (int) $invitee->id)
                 <article class="mt-3 border-t border-slate-100 pt-3">
@@ -934,6 +935,7 @@
                     <p class="whitespace-pre-wrap text-sm">{{ $wish->message }}</p>
                 </article>
             @endforeach
+            @include('invitees.partials.pagination', ['paginator' => $approvedWishes, 'paginationLabel' => $language === 'sw' ? 'Salamu zilizoidhinishwa' : 'Approved wishes'])
         </section>
     @endif
     @if ($activeSection === 'gallery' && ($showPhotoUpload ?? false))
@@ -947,7 +949,8 @@
                     @endif
                 @endforeach
             </div>
-            @if (collect($myPhotos ?? [])->isNotEmpty())
+            @include('invitees.partials.pagination', ['paginator' => $approvedPhotos, 'paginationLabel' => $language === 'sw' ? 'Picha zilizoidhinishwa' : 'Approved photos'])
+            @if ($myPhotos->isNotEmpty())
                 <h3 class="mt-5 text-sm font-semibold">{{ $language === 'sw' ? 'Picha zako' : 'Your uploads' }}</h3>
                 @foreach ($myPhotos as $photo)
                     <article class="mt-2 rounded-xl border border-slate-200 p-3">
@@ -980,6 +983,7 @@
                     </article>
                 @endforeach
             @endif
+            @include('invitees.partials.pagination', ['paginator' => $myPhotos, 'paginationLabel' => $language === 'sw' ? 'Picha zako' : 'Your uploads'])
             <form method="POST" enctype="multipart/form-data" action="{{ route('invitee.photo', $invitee->short_code) }}" class="mt-4">
                 @csrf
                 <label for="guest-photo" class="text-sm font-semibold">{{ $language === 'sw' ? 'Chagua picha' : 'Choose photo' }}</label>
