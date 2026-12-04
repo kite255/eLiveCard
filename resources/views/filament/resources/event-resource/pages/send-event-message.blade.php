@@ -1,4 +1,23 @@
 <x-filament-panels::page>
+    @php
+        $canSchedule = config('scheduled_sms.enabled', false)
+            && (auth()->user()?->canSendMessages() ?? false)
+            && (auth()->user()?->canManageEvent($this->record) ?? false);
+    @endphp
+    @if ($canSchedule)
+        <x-filament::tabs label="Message Center">
+            <x-filament::tabs.item :active="$this->messageCenterTab === 'overview'" wire:click="selectMessageCenterTab('overview')">
+                Overview
+            </x-filament::tabs.item>
+            <x-filament::tabs.item :active="$this->messageCenterTab === 'scheduled'" wire:click="selectMessageCenterTab('scheduled')">
+                Scheduled Messages
+            </x-filament::tabs.item>
+        </x-filament::tabs>
+    @endif
+
+    @if ($canSchedule && $this->messageCenterTab === 'scheduled')
+        @include('filament.resources.event-resource.pages.scheduled-event-messages')
+    @else
     <div class="space-y-6">
 
         {{-- Hero Header --}}
@@ -243,6 +262,16 @@
                         </div>
                     </div>
 
+                    @if ($canSchedule)
+                        <div class="mt-8">
+                            <h3 class="text-sm font-semibold text-gray-600 dark:text-gray-300">Reminders</h3>
+                            <div class="mt-3 flex flex-wrap gap-2">
+                                <x-filament::button icon="heroicon-o-bell-alert" wire:click="mountAction('composeScheduledReminder')">Reminder SMS</x-filament::button>
+                                <x-filament::button color="gray" icon="heroicon-o-heart" wire:click="mountAction('composeScheduledThankYou')">Thank You SMS</x-filament::button>
+                                <x-filament::button color="gray" icon="heroicon-o-calendar-days" wire:click="selectMessageCenterTab('scheduled')">Scheduled Messages</x-filament::button>
+                            </div>
+                        </div>
+                    @else
                     {{-- Reminders --}}
                     <div class="mt-8">
                         <h3 class="text-sm font-bold uppercase tracking-wide text-gray-500">
@@ -252,7 +281,7 @@
                         <div class="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
                             <button
                                 type="button"
-                                wire:click="sendRsvpReminderSms"
+                                wire:click="mountAction('sendRsvpReminderSms')"
                                 @disabled($this->pendingRsvpCount === 0)
                                 class="rounded-2xl px-4 py-5 text-center text-sm font-bold shadow-sm ring-1 transition
                                     {{ $this->pendingRsvpCount === 0
@@ -267,7 +296,7 @@
 
                             <button
                                 type="button"
-                                wire:click="sendEventDayReminderSms"
+                                wire:click="mountAction('sendEventDayReminderSms')"
                                 class="rounded-2xl bg-[#F8FAFC] px-4 py-5 text-center text-sm font-bold text-[#213B73] shadow-sm ring-1 ring-gray-200 transition hover:bg-gray-100"
                             >
                                 <div class="text-base">Event Day Reminder</div>
@@ -278,7 +307,7 @@
 
                             <button
                                 type="button"
-                                wire:click="sendThankYouSms"
+                                wire:click="mountAction('sendThankYouSms')"
                                 class="rounded-2xl bg-[#F8FAFC] px-4 py-5 text-center text-sm font-bold text-[#213B73] shadow-sm ring-1 ring-gray-200 transition hover:bg-gray-100"
                             >
                                 <div class="text-base">Thank You SMS</div>
@@ -288,6 +317,8 @@
                             </button>
                         </div>
                     </div>
+
+                    @endif
 
                     {{-- Monitoring --}}
                     <div class="mt-8">
@@ -551,4 +582,5 @@
         </div>
 
     </div>
+    @endif
 </x-filament-panels::page>
