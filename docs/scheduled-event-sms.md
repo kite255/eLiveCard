@@ -42,3 +42,9 @@ Status: initial UI and guarded processing implemented; validation and deployment
 - User executed targeted tests on the local WSL PHP environment: 13 passed, 46 assertions, 2.06 seconds.
 - Full suite: 253 passed, 1538 assertions, 75.03 seconds, SQLite in-memory, SMS log driver. Baseline commit 9bd0f63. PostgreSQL concurrency not verified.
 - Added conservative typed resend eligibility policy: terminal prior SMS evidence, same normalized phone, no unresolved historical attempt. Generic failed records remain ambiguous. This is a foundation only; not wired into sending or UI. Persistent resend authorization and integration remain release blockers. No live sends or deployment.
+
+## Controlled resend integration checkpoint
+
+- Added persistent prior-log/recipient unique authorization, audited reserve and single-use consumption, transactional campaign creation and authorized SMS worker route. Integrated shared resend fields and preview into Invitees, Message Center and RSVP Tracker.
+- Normal first-send claims remain in place. Resend requires terminal typed prior evidence, same normalized phone, explicit reason and additional-charge confirmation. Generic failed records are treated as ambiguous.
+- Remaining before enabling: test the complete flow (including repeated jobs, automatic/manual overlap and new log attribution), cancellation reservation lifecycle, event deletion compatibility, PostgreSQL concurrency, UI runtime checks and Scheduled Messages identification. Existing 253-pass baseline predates these changes. No deployment or live sends.
