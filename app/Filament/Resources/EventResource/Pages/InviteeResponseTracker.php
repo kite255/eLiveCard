@@ -129,7 +129,7 @@ class InviteeResponseTracker extends Page
         return Actions\Action::make('composeTrackerReminder')
             ->label('Reminder SMS')->icon('heroicon-o-bell')
             ->visible(fn (): bool => $this->canComposeScheduledSms())
-            ->modalHeading('Compose Reminder SMS')->modalSubmitActionLabel('Submit SMS')
+            ->modalHeading('Compose Reminder SMS')->modalSubmitActionLabel(fn (): string => \App\Filament\Support\ScheduledSmsResendFields::submitLabel(end($this->mountedActionsData) ?: []))
             ->form(fn (array $arguments): array => $this->scheduledSmsFields(false, $arguments))
             ->action(fn (array $data, array $arguments) => $this->saveScheduledSms($data, false, $arguments));
     }
@@ -139,7 +139,7 @@ class InviteeResponseTracker extends Page
         return Actions\Action::make('composeTrackerThankYou')
             ->label('Thank You SMS')->icon('heroicon-o-heart')
             ->visible(fn (): bool => $this->canComposeScheduledSms())
-            ->modalHeading('Compose Thank You SMS')->modalSubmitActionLabel('Submit SMS')
+            ->modalHeading('Compose Thank You SMS')->modalSubmitActionLabel(fn (): string => \App\Filament\Support\ScheduledSmsResendFields::submitLabel(end($this->mountedActionsData) ?: []))
             ->form(fn (array $arguments): array => $this->scheduledSmsFields(true, $arguments))
             ->action(fn (array $data, array $arguments) => $this->saveScheduledSms($data, true, $arguments));
     }
