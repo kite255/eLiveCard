@@ -143,60 +143,24 @@ class InviteeInvitationService
             return $this->result('failed', 'WhatsApp invitation tracking is unavailable. Run migrations first.');
         }
 
-        // Do not duplicate existing accepted legacy WhatsApp invitations.
-        if ($invitee->messageLogs()
-            ->where('event_id', $event->id)
-            ->where('channel', 'whatsapp')
-            ->where('type', MessageTemplate::TYPE_INVITATION)
-            ->whereIn('status', ['submitted', 'accepted', 'sent', 'delivered', 'read'])
-            ->when($invitee->invitation_phone_changed_at, fn ($query) =>
-                $query->where('id', '>', (int) $invitee->invitation_message_reset_log_id))
-            ->exists()) {
-            return $this->result('skipped', 'This WhatsApp invitation was already submitted.');
-        }
-
-        $claimed = DB::table('whatsapp_template_sends')->insertOrIgnore([
-            'event_id' => $event->id,
-            'invitee_id' => $invitee->id,
-            'message_template_id' => $template->id,
-            'phone_generation' => (int) $invitee->invitation_phone_generation,
-            'status' => 'pending',
-            'attempts' => 1,
-            'last_attempt_at' => now(),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        if ($claimed !== 1) {
-            return $this->result('skipped', 'WhatsApp invitation already queued, submitted or failed. Use Retry Failed WhatsApp for failed attempts.');
-        }
-
-        try {
-            SendInvitationWhatsAppJob::dispatch(
-                inviteeId: (int) $invitee->id,
-                languageCode: (string) ($template->whatsapp_language_code ?: 'en'),
-                messageTemplateId: (int) $template->id,
-                phoneGeneration: (int) $invitee->invitation_phone_generation,
-            );
-        } catch (Throwable $exception) {
-            DB::table('whatsapp_template_sends')
-                ->where('event_id', $event->id)
-                ->where('invitee_id', $invitee->id)
-                ->where('message_template_id', $template->id)
-                ->where('phone_generation', (int) $invitee->invitation_phone_generation)
-                ->update(['status' => 'failed', 'last_error' => mb_substr($exception->getMessage(), 0, 1000), 'updated_at' => now()]);
-
-            return $this->result('failed', 'Could not queue WhatsApp invitation.');
-        }
-
-        $invitee->forceFill([
-            'last_message_channel' => 'whatsapp',
-            'last_message_status' => 'queued',
-            'message_status' => 'queued',
-            'whatsapp_status' => 'queued',
-        ])->save();
-
-        return $this->result('queued', 'WhatsApp invitation queued for delivery. This does not mean it was delivered.');
+        return DB::transaction(function () use ($event, $invitee, $template): array {
+            $current = Invitee::query()->whereKey($invitee->id)
+                ->where('event_id', $event->id)->lockForUpdate()->first();
+            if (! $current || $current->card_status !== Invitee::CARD_STATUS_ACTIVE
+                || blank($current->short_code) || blank($current->phone)
+                || (int) $current->invitation_phone_generation !== (int) $invitee->invitation_phone_generation) {
+                return $this->result('skipped', 'Invitation is no longer eligible.');
+            }
+            $delivery = app(InvitationWhatsAppDeliveryStatusService::class);
+            if (! Invitee::query()->whereKey($current->id)
+                ->whereRaw('('.$delivery->expression().") = 'not_sent'")
+                ->whereRaw('NOT ('.$delivery->submittedExpression().')')
+                ->whereRaw('NOT ('.$delivery->inFlightExpression().')')->exists()) {
+                return $this->result('skipped', 'WhatsApp invitation already requested. Check its status before retrying.');
+            }
+            $result = app(WhatsAppInvitationQueueService::class)->queue($current, $template);
+            return $this->result($result['status'], $result['body']);
+        });
     }
 
     /**
