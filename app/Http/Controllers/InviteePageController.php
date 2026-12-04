@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Invitee;
+use App\Support\PrivateInvitationAccess;
 use App\Models\InviteeUpload;
 use App\Services\AuditLogService;
 use Illuminate\Http\Request;
@@ -812,61 +813,7 @@ class InviteePageController extends Controller
 
     protected function canOpenInvitation(Invitee $invitee): bool
     {
-        $allowedStatuses = [
-            'active',
-            'sent',
-            'generated',
-        ];
-
-        if (defined(Invitee::class . '::CARD_STATUS_ACTIVE')) {
-            $allowedStatuses[] = Invitee::CARD_STATUS_ACTIVE;
-        }
-
-        if (defined(Invitee::class . '::CARD_STATUS_SENT')) {
-            $allowedStatuses[] = Invitee::CARD_STATUS_SENT;
-        }
-
-        if (defined(Invitee::class . '::CARD_STATUS_GENERATED')) {
-            $allowedStatuses[] = Invitee::CARD_STATUS_GENERATED;
-        }
-
-        $eventStatus = $invitee->event?->status;
-
-        /*
-         * Completed events may still be opened so invitees can view their
-         * invitation, photos, wishes, location, and event memories.
-         *
-         * Only explicitly cancelled events are blocked at event level.
-         */
-        if ($eventStatus === 'cancelled') {
-            return false;
-        }
-
-        /*
-         * Explicitly revoked or disabled invitation cards must never open.
-         */
-        if (in_array(
-            $invitee->card_status,
-            ['cancelled', 'revoked', 'blocked', 'disabled'],
-            true
-        )) {
-            return false;
-        }
-
-        /*
-         * Some older invitees may not yet have card_status populated.
-         * A valid private short code is sufficient unless the card was
-         * explicitly blocked above.
-         */
-        if (blank($invitee->card_status)) {
-            return true;
-        }
-
-        return in_array(
-            $invitee->card_status,
-            array_unique($allowedStatuses),
-            true
-        );
+        return PrivateInvitationAccess::allows($invitee);
     }
 
     protected function generatedCardUrl(Invitee $invitee): ?string
