@@ -2,8 +2,8 @@
     x-data="{ failed: false, section: @js($completed ? (isset($sections['gallery']) ? 'gallery' : (isset($sections['wishes']) ? 'wishes' : 'details')) : ($inProgress ? 'details' : 'rsvp')) }">
     <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">English preview with sample guest details. Buttons do not submit, download or contact anyone.</p>
     <div class="overflow-hidden rounded-xl border border-gray-200" style="background:#F8FAFC;color:#111827">
-        <header class="flex items-center justify-between px-4 py-3" style="background:#213B73;color:white">
-            <img src="{{ asset('images/elive-cardw-logo.png') }}" alt="eLive Card" style="height:28px;width:auto">
+        <header class="flex items-center justify-between px-4 py-2" style="background:#213B73;color:white">
+            <img src="{{ asset('images/elive-cardw-logo.png') }}" alt="eLive Card" style="height:24px;width:auto">
             <span class="rounded-full px-2 py-1 text-xs font-semibold" style="background:white;color:#213B73">EN</span>
         </header>
         <div class="space-y-3 p-3">
@@ -33,15 +33,17 @@
 
             @php($navigation = $completed ? array_diff_key($sections, array_flip(['gallery','wishes'])) : $sections)
             @if ($navigation)
-                <nav class="flex flex-wrap gap-2" aria-label="Preview sections">
+                <nav class="grid gap-2" style="grid-template-columns:repeat({{ min(3, count($navigation)) }}, minmax(0, 1fr))" aria-label="Preview sections">
                     @foreach ($navigation as $key => $label)
-                        <button type="button" x-on:click="section = @js($key)" x-bind:style="section === @js($key) ? 'background:#213B73;color:white' : 'background:white;color:#213B73'" class="flex-1 rounded-xl border px-3 py-2 text-sm font-semibold">{{ $label }}</button>
+                        <button type="button" x-on:click="section = @js($key)" x-bind:style="section === @js($key) ? 'background:#213B73;color:white' : 'background:white;color:#213B73'" class="min-h-[44px] min-w-0 break-words rounded-xl border px-2 py-2 text-sm font-semibold">{{ $label }}</button>
                     @endforeach
                 </nav>
             @endif
 
             @if (filled($welcomeMessage))
-                <div class="whitespace-pre-line rounded-xl border bg-white p-3 text-sm" style="color:#475569">{{ $welcomeMessage }}</div>
+                <div class="rounded-xl border bg-white p-3">
+                    @include('invitees.partials.expandable-welcome', ['message' => $welcomeMessage, 'language' => 'en'])
+                </div>
             @endif
 
             @if (!$completed)
