@@ -107,7 +107,12 @@ class SendScheduledEventSmsRecipient implements ShouldQueue, ShouldBeUnique
                 return;
             }
 
-            $result = $sms->sendCustomMessage($invitee, $schedule->message, $schedule->purpose);
+            $isResend = DB::table('scheduled_sms_resend_authorizations')
+                ->where('recipient_id', $recipient->id)->exists();
+
+            $result = $isResend
+                ? $sms->sendAuthorizedScheduledResend($recipient)
+                : $sms->sendCustomMessage($invitee, $schedule->message, $schedule->purpose);
 
             if (($result['status'] ?? '') === 'skipped') {
                 $this->finish('skipped', 'A prior SMS attempt already exists.');
