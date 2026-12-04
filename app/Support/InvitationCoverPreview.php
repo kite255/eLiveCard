@@ -55,6 +55,8 @@ final class InvitationCoverPreview
         $event = new Event([
             'show_hero_message' => array_key_exists('show_hero_message', $state) ? (bool) $state['show_hero_message'] : true,
             'cover_image_position' => $state['cover_image_position'] ?? 'center',
+            'cover_image_horizontal_position' => $state['cover_image_horizontal_position'] ?? 'center',
+            'cover_image_fit' => $state['cover_image_fit'] ?? 'cover',
             'show_cover_image' => (bool) ($state['show_cover_image'] ?? true),
             'show_cover_gradient' => array_key_exists('show_cover_gradient', $state) ? (bool) $state['show_cover_gradient'] : true,
             'cover_gradient_color' => $state['cover_gradient_color'] ?? null,
@@ -70,6 +72,8 @@ final class InvitationCoverPreview
         return [
             'showHeroMessage' => $event->shouldShowHeroMessage(),
             'coverPosition' => $event->effectiveCoverImagePosition(),
+            'coverObjectPosition' => $event->effectiveCoverImageObjectPosition(),
+            'coverFit' => $event->effectiveCoverImageFit(),
             'showCover' => $event->shouldShowCoverImage(),
             'showGradient' => $event->shouldShowCoverGradient(),
             'gradient' => "linear-gradient(180deg, rgba($top, {$alphas[0]}) 0%, rgba($top, {$alphas[1]}) 40%, rgba($bottom, {$alphas[2]}) 100%)",
