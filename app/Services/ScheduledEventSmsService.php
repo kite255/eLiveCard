@@ -39,12 +39,19 @@ class ScheduledEventSmsService
         string $message,
         CarbonInterface $scheduledAt,
         ?array $inviteeIds = null,
+        ?string $resendReason = null,
+        bool $resendConfirmed = false,
     ): ScheduledEventSms {
         $this->authorize($actor, $event);
         $message = trim($message);
         $this->validateInput($event, $purpose, $audience, $message, $requestKey);
+        if ($resendReason !== null && (! config('scheduled_sms.enabled', false) || ! $resendConfirmed
+            || mb_strlen(trim($resendReason)) < 10 || mb_strlen(trim($resendReason)) > 500
+            || ! in_array($purpose, [...ScheduledSmsDeliveryEvidence::REMINDER_TYPES, 'thank_you'], true))) {
+            throw ValidationException::withMessages(['resend_reason' => 'Confirm the resend, select a standard message type and provide a reason of 10–500 characters.']);
+        }
 
-        return DB::transaction(function () use ($actor, $event, $requestKey, $purpose, $audience, $message, $scheduledAt, $inviteeIds): ScheduledEventSms {
+        return DB::transaction(function () use ($actor, $event, $requestKey, $purpose, $audience, $message, $scheduledAt, $inviteeIds, $resendReason, $resendConfirmed): ScheduledEventSms {
             // Serialize creation for this event; the global UUID constraint is
             // also enforced by the database, including across events.
             $currentEvent = Event::query()->lockForUpdate()->findOrFail($event->getKey());
@@ -74,7 +81,12 @@ class ScheduledEventSmsService
                 'status' => 'scheduled',
             ]);
 
-            $this->snapshotRecipients($schedule, $currentEvent, $inviteeIds);
+            $this->snapshotRecipients($schedule, $currentEvent, $inviteeIds, $resendReason !== null);
+            if ($resendReason !== null) {
+                foreach ($schedule->recipients()->lazyById(200) as $recipient) {
+                    app(ScheduledSmsResendAuthorization::class)->reserve($currentActor, $recipient, $resendReason, $resendConfirmed);
+                }
+            }
 
             return $schedule;
         });
@@ -133,7 +145,7 @@ class ScheduledEventSmsService
         };
     }
 
-    private function eligibleRecipients(Event $event, string $purpose, string $audience, ?array $inviteeIds): LazyCollection
+    private function eligibleRecipients(Event $event, string $purpose, string $audience, ?array $inviteeIds, bool $resend = false): LazyCollection
     {
         $phones = [];
         Invitee::query()->where('event_id', $event->id)->whereNotNull('phone')
@@ -150,6 +162,18 @@ class ScheduledEventSmsService
             ->with(['event', 'cardType']);
         if ($inviteeIds !== null) {
             $query->whereIntegerInRaw('id', $inviteeIds);
+        }
+
+        if ($resend) {
+            return $query->lazyById(200)->filter(function (Invitee $invitee) use ($phones, $purpose): bool {
+                if (! $this->sms->isTanzanianMobileNumber($invitee->phone)
+                    || ($phones[$this->sms->formatPhone($invitee->phone)] ?? 0) !== 1) {
+                    return false;
+                }
+                $prior = app(ScheduledSmsResendPolicy::class)->candidate($invitee, $purpose);
+                return $prior && ! DB::table('scheduled_sms_resend_authorizations')
+                    ->where('prior_sms_log_id', $prior->id)->exists();
+            });
         }
 
         // Exclude known standard-message attempts. Worker claims remain
@@ -184,7 +208,7 @@ class ScheduledEventSmsService
         });
     }
 
-    public function preview(User $actor, Event $event, string $purpose, string $audience, string $message, ?array $inviteeIds = null): array
+    public function preview(User $actor, Event $event, string $purpose, string $audience, string $message, ?array $inviteeIds = null, bool $resend = false): array
     {
         $this->authorize($actor, $event);
         if (! in_array($purpose, ScheduledEventSms::PURPOSES, true) || ! $this->audienceMatchesPurpose($purpose, $audience)) {
@@ -193,7 +217,7 @@ class ScheduledEventSmsService
 
         $count = 0;
         $segments = 0;
-        foreach ($this->eligibleRecipients($event, $purpose, $audience, $inviteeIds) as $invitee) {
+        foreach ($this->eligibleRecipients($event, $purpose, $audience, $inviteeIds, $resend) as $invitee) {
             $count++;
             $segments += SmsSegmentEstimate::count(trim(EliveMessagePlaceholders::render($message, $invitee, readOnly: true)));
         }
@@ -201,9 +225,9 @@ class ScheduledEventSmsService
         return ['recipients' => $count, 'segments' => $segments];
     }
 
-    private function snapshotRecipients(ScheduledEventSms $schedule, Event $event, ?array $inviteeIds): void
+    private function snapshotRecipients(ScheduledEventSms $schedule, Event $event, ?array $inviteeIds, bool $resend = false): void
     {
-        foreach ($this->eligibleRecipients($event, $schedule->purpose, $schedule->audience, $inviteeIds) as $invitee) {
+        foreach ($this->eligibleRecipients($event, $schedule->purpose, $schedule->audience, $inviteeIds, $resend) as $invitee) {
             $schedule->recipients()->create([
                 'invitee_id' => $invitee->id,
                 'phone_snapshot' => $this->sms->formatPhone($invitee->phone),
