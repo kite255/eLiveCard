@@ -13,3 +13,14 @@ Run `php artisan invitee-media:prepare-private` on isolated staging first, optio
 
 ## Validation pending
 No automated or browser tests executed for this branch. Test route authorization, cross-event isolation, active/used/revoked cards, RSVP behavior and legacy links, disabled features, all-feature configuration, media upload/moderation/replacement/deletion, migration dry run and repeat execution, storage failure, and persistence. Run full regression against isolated database and log-only SMS configuration. Remaining: event lifecycle, complete bilingual UI, asset performance, media retirement, and staging acceptance. No SMS sending or changes to live campaigns are authorized by this work.
+
+
+## Development checkpoint — 2026-12-04
+
+Implemented since the original checkpoint: lifecycle-aware invitation layout and completed-event RSVP protection; conditional section visibility and compact navigation; validated map-link scheme; selective wish/gallery data loading; shared controller navigation state; local Vite CSS integration; pagination (12 shared photos, 15 shared wishes, 10 personal submissions per list); bilingual pagination, placeholders and submission feedback. Per user instruction, successful wish/photo submission and edit notifications do not mention pending approval in either language. Internal moderation and status labels are unchanged.
+
+References: lifecycle 03db6e8/ec8f4d3; visibility 0183d7d; location 17b6ba3; selective loading e43c2e2; navigation/CSS 2f934f4/069b0f4; pagination bffce4c/6b9d450/311e03b; localization bb550e4/95c1790/4e5d7cb; regression coverage 2b62448.
+
+Added tests/Feature/PrivateInvitationAccessRegressionTest.php covering active/used/legacy invitations, denied card statuses, cancelled/missing events, disk selection, guest media URL exposure and isolated file deletion using fake disks. Tests authored, not executed. This coverage does not replace HTTP route authorization, tenant isolation, RSVP, pagination, localization and browser acceptance tests.
+
+Release remains blocked pending Vite/Tailwind content scanning and build verification, remaining translation gaps, targeted HTTP regression coverage, full automated suite on an isolated database, private disk persistence and staging acceptance. Missing media can leave sparse paginated gallery pages; verify before release. No production changes, migrations, real SMS/WhatsApp submissions, staging deployment or Codex usage for this checkpoint.
