@@ -140,6 +140,23 @@ class SmsInvitationRecipientsTest extends TestCase
         Queue::assertNotPushed(SendInvitationSmsJob::class);
     }
 
+    public function test_queued_sms_does_not_send_after_phone_change(): void
+    {
+        $invitee = $this->invitee();
+        $job = new SendInvitationSmsJob($invitee->event_id, $invitee->id);
+        $this->assertSame((int) $invitee->invitation_phone_generation, (int) $job->phoneGeneration);
+
+        $invitee->update(['phone' => '255700000011']);
+        $this->assertNotSame((int) $job->phoneGeneration, (int) $invitee->fresh()->invitation_phone_generation);
+
+        $sms = \Mockery::mock(\App\Services\SmsService::class);
+        $sms->shouldNotReceive('sendInvitation');
+        $job->handle($sms);
+
+        $freshJob = new SendInvitationSmsJob($invitee->event_id, $invitee->id);
+        $this->assertSame((int) $invitee->fresh()->invitation_phone_generation, (int) $freshJob->phoneGeneration);
+    }
+
     public function test_cancelled_invitee_and_queued_sms_are_excluded(): void
     {
         $invitee = $this->invitee();
