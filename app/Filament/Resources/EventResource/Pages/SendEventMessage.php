@@ -300,10 +300,7 @@ class SendEventMessage extends Page
         $delivery = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
         $queue = app(\App\Services\WhatsAppInvitationQueueService::class);
 
-        $this->eligibleInviteesQuery()->where('card_status', \App\Models\Invitee::CARD_STATUS_ACTIVE)
-            ->whereRaw('('.$delivery->expression().") = 'not_sent'")
-            ->whereRaw('NOT ('.$delivery->submittedExpression().')')
-            ->whereRaw('NOT ('.$delivery->inFlightExpression().')')
+        $this->unsentWhatsAppInvitationQuery()
             ->chunkById(100, function ($invitees) use ($delivery, $queue, $template, &$counts): void {
                 foreach ($invitees as $invitee) {
                     try {
@@ -625,29 +622,24 @@ class SendEventMessage extends Page
         return $this->smsScopeCount('not_sent');
     }
 
+    private function unsentWhatsAppInvitationQuery(): Builder
+    {
+        $delivery = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+        return $this->eligibleInviteesQuery()
+            ->where('card_status', \App\Models\Invitee::CARD_STATUS_ACTIVE)
+            ->whereRaw('('.$delivery->expression().") = 'not_sent'")
+            ->whereRaw('NOT ('.$delivery->submittedExpression().')')
+            ->whereRaw('NOT ('.$delivery->inFlightExpression().')');
+    }
+
     public function getUnsentEligibleWhatsappInviteesCountProperty(): int
     {
-        return $this->eligibleInviteesQuery()
-            ->whereDoesntHave('messageLogs', function ($query): void {
-                $query
-                    ->where('event_id', $this->record->id)
-                    ->whereIn('channel', ['whatsapp', 'WhatsApp'])
-                    ->whereIn('type', ['invitation', 'event_invitation', 'whatsapp_invitation'])
-                    ->whereIn('status', ['queued', 'pending', 'sending', 'sent', 'accepted', 'delivered', 'read']);
-            })
-            ->where(function (Builder $query): void {
-                $query
-                    ->whereNull('whatsapp_status')
-                    ->orWhereNotIn('whatsapp_status', [
-                        'queued',
-                        'submitted',
-                        'accepted',
-                        'sent',
-                        'delivered',
-                        'read',
-                    ]);
-            })
-            ->count();
+        if (! Schema::hasTable('whatsapp_template_sends')
+            || ! app(\App\Services\InviteeInvitationService::class)->template($this->record, 'whatsapp')) {
+            return 0;
+        }
+
+        return $this->unsentWhatsAppInvitationQuery()->count();
     }
 
     public function getAttendingCountProperty(): int
