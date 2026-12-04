@@ -415,8 +415,35 @@ class EventResource extends Resource
                             ->inline(false)
                             ->live(),
 
+                        Forms\Components\Select::make('cover_image_fit')
+                            ->label('Image fit')
+                            ->options(Event::coverImageFits())
+                            ->default('cover')
+                            ->required()
+                            ->live()
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient'))
+                            ->helperText('Fill crops the edges if needed. Fit keeps the entire photo with possible space around it.')
+                            ->hintAction(
+                                Forms\Components\Actions\Action::make('resetCoverFraming')
+                                    ->label('Reset position')
+                                    ->action(function (Forms\Set $set): void {
+                                        $set('cover_image_fit', 'cover');
+                                        $set('cover_image_position', 'center');
+                                        $set('cover_image_horizontal_position', 'center');
+                                    })
+                            ),
+
+                        Forms\Components\Select::make('cover_image_horizontal_position')
+                            ->label('Horizontal position')
+                            ->options(Event::coverImageHorizontalPositions())
+                            ->default('center')
+                            ->required()
+                            ->live()
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient'))
+                            ->helperText('Align the photo to the left, centre or right.'),
+
                         Forms\Components\Select::make('cover_image_position')
-                            ->label('Cover photo position')
+                            ->label('Vertical position')
                             ->options(Event::coverImagePositions())
                             ->default('center')
                             ->required()
@@ -477,6 +504,8 @@ class EventResource extends Resource
                                 $appearance = InvitationCoverPreview::appearance([
                                     'show_hero_message' => $get('show_hero_message'),
                                     'cover_image_position' => $get('cover_image_position'),
+                                    'cover_image_horizontal_position' => $get('cover_image_horizontal_position'),
+                                    'cover_image_fit' => $get('cover_image_fit'),
                                     'show_cover_image' => $get('show_cover_image'),
                                     'show_cover_gradient' => $get('show_cover_gradient'),
                                     'cover_gradient_color' => $get('cover_gradient_color'),
