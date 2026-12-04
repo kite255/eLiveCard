@@ -150,6 +150,17 @@ class SmsService
             throw new \Exception('SMS message is empty.');
         }
 
+        if (config('scheduled_sms.enabled', false)
+            && in_array($type, ScheduledSmsDeliveryEvidence::REMINDER_TYPES, true)
+            && ! app(ScheduledSmsDeliveryEvidence::class)->claim($invitee, $type)) {
+            return [
+                'success' => false,
+                'status' => 'skipped',
+                'type' => $type,
+                'error' => 'A prior reminder attempt already exists.',
+            ];
+        }
+
         $auditOldValues = $invitee->only([
             'message_status',
             'sms_status',
