@@ -5,7 +5,6 @@ namespace App\Filament\Resources;
 use App\Exports\InviteesExport;
 use App\Exports\AttendanceExport;
 use App\Jobs\GenerateInviteeCardJob;
-use App\Jobs\SendInvitationSmsJob;
 use App\Filament\Resources\InviteeResource\Pages;
 use App\Models\Invitee;
 use App\Models\GeneratedCard;
@@ -190,6 +189,54 @@ class InviteeResource extends Resource
         }
 
         return false;
+    }
+
+    private static function hasSubmittedSms(Invitee $record): bool
+    {
+        return in_array((string) $record->invitation_sms_status, ['sent', 'delivered', 'accepted', 'submitted', 'logged'], true);
+    }
+
+    private static function processInvitation(Invitee $record, string $channel, bool $resend = false): void
+    {
+        abort_unless(self::currentUserCanSendMessages() && self::currentUserCanAccessInvitee($record), 403);
+        $result = app(\App\Services\InviteeInvitationService::class)->sendImmediately(
+            $record->event, $record, $channel,
+            $resend ? 'Manual resend confirmed from Global Invitees.' : null,
+        );
+        Notification::make()->title(ucfirst($channel).' invitation')
+            ->body($result['message'])
+            ->color(in_array($result['status'], ['submitted', 'queued'], true) ? 'success' : 'warning')->send();
+    }
+
+    private static function processBulkInvitations(Collection $records, string $channel, bool $resend = false): void
+    {
+        abort_unless(self::currentUserCanSendMessages(), 403);
+        $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
+        $sender = app(\App\Services\InviteeInvitationService::class);
+        foreach ($records as $record) {
+            if (! self::currentUserCanAccessInvitee($record) || ! $record->event) {
+                $counts['skipped']++;
+                continue;
+            }
+            try {
+                if ($resend && $channel === 'whatsapp') {
+                    $status = app(\App\Services\WhatsAppSelectedResendService::class)->queue($record->event, $record, 'Global selected WhatsApp resend confirmed.');
+                } elseif ($resend) {
+                    $status = self::hasSubmittedSms($record)
+                        ? $sender->forceResendSms($record->event, $record, 'Global selected SMS resend confirmed.')['status']
+                        : 'skipped';
+                } else {
+                    $status = $sender->send($record->event, $record, $channel)['status'];
+                }
+                $counts[array_key_exists($status, $counts) ? $status : 'failed']++;
+            } catch (\Throwable $error) {
+                report($error);
+                $counts['failed']++;
+            }
+        }
+        Notification::make()->title('Invitation requests processed')
+            ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Delivery is not yet confirmed.")
+            ->color($counts['failed'] > 0 || $counts['queued'] === 0 ? 'warning' : 'success')->send();
     }
 
     private static function currentUserCanAccessEvent(?int $eventId): bool
@@ -1002,19 +1049,20 @@ class InviteeResource extends Resource
                     Tables\Actions\Action::make('send_invitation_sms')
                         ->label('Send Invitation SMS')
                         ->icon('heroicon-o-paper-airplane')
-                        ->color('success')
                         ->requiresConfirmation()
-                        ->modalHeading('Send Invitation SMS')
-                        ->modalDescription(fn (Invitee $record): string => 'Send invitation SMS with RSVP link to ' . $record->name . '?')
-                        ->modalSubmitActionLabel('Queue SMS')
-                        ->action(function (Invitee $record): void {
-                            SendInvitationSmsJob::dispatch(
-                                eventId: $record->event_id,
-                                inviteeId: $record->id,
-                            );
+                        ->visible(fn (Invitee $record): bool => ! self::hasSubmittedSms($record))
+                        ->modalDescription(fn (Invitee $record): string => 'Send invitation SMS to '.$record->name.'?')
+                        ->modalSubmitActionLabel('Send SMS')
+                        ->action(fn (Invitee $record) => self::processInvitation($record, 'sms')),
 
-                            ActionToast::queued('Invitation SMS queued', 'SMS for ' . $record->name . ' is awaiting processing; delivery is not yet confirmed.');
-                        }),
+                    Tables\Actions\Action::make('resend_invitation_sms')
+                        ->label('Resend Invitation SMS')
+                        ->icon('heroicon-o-arrow-path')
+                        ->requiresConfirmation()
+                        ->visible(fn (Invitee $record): bool => self::hasSubmittedSms($record))
+                        ->modalDescription('Send another SMS invitation? Additional charges may apply.')
+                        ->modalSubmitActionLabel('Resend SMS')
+                        ->action(fn (Invitee $record) => self::processInvitation($record, 'sms', true)),
 
                     Tables\Actions\Action::make('send_rsvp_reminder_sms')
                         ->label('Send RSVP Reminder')
@@ -1277,27 +1325,29 @@ class InviteeResource extends Resource
                     Tables\Actions\BulkAction::make('send_sms_bulk')
                         ->visible(fn (): bool => self::currentUserCanSendMessages())
                         ->label('Send SMS Invitations')
-                        ->icon('heroicon-o-chat-bubble-left-right')
-                        ->color('warning')
                         ->requiresConfirmation()
-                        ->modalHeading('Send SMS Invitations')
-                        ->modalDescription('Send SMS invitations with RSVP links to all selected invitees?')
-                        ->modalSubmitActionLabel('Queue SMS')
-                        ->action(function (Collection $records): void {
-                            $queued = 0;
+                        ->modalDescription('Send invitation SMS to eligible selected invitees. Previously submitted invitations are skipped.')
+                        ->action(fn (Collection $records) => self::processBulkInvitations($records, 'sms')),
 
-                            foreach ($records as $record) {
-                                SendInvitationSmsJob::dispatch(
-                                    eventId: $record->event_id,
-                                    inviteeId: $record->id,
-                                );
-                                $queued++;
-                            }
+                    Tables\Actions\BulkAction::make('resend_sms_bulk')
+                        ->visible(fn (): bool => self::currentUserCanSendMessages())
+                        ->label('Resend Selected SMS')
+                        ->requiresConfirmation()
+                        ->modalDescription('Resend previously submitted invitation SMS to eligible selected invitees. Additional charges may apply.')
+                        ->action(fn (Collection $records) => self::processBulkInvitations($records, 'sms', true)),
 
-                            $queued > 0
-                                ? ActionToast::queued('SMS invitations queued', $queued . ' SMS job(s) queued; delivery is not yet confirmed.')
-                                : ActionToast::warning('No SMS invitations queued', 'No invitees were selected.');
-                        }),
+                    Tables\Actions\BulkAction::make('send_whatsapp_bulk')
+                        ->visible(fn (): bool => self::currentUserCanSendMessages())
+                        ->label('Send WhatsApp Invitations')
+                        ->requiresConfirmation()
+                        ->action(fn (Collection $records) => self::processBulkInvitations($records, 'whatsapp')),
+
+                    Tables\Actions\BulkAction::make('resend_whatsapp_bulk')
+                        ->visible(fn (): bool => self::currentUserCanSendMessages())
+                        ->label('Resend Selected WhatsApp')
+                        ->requiresConfirmation()
+                        ->modalDescription('Resend eligible previously submitted invitations. Additional charges may apply.')
+                        ->action(fn (Collection $records) => self::processBulkInvitations($records, 'whatsapp', true)),
 
                     Tables\Actions\BulkAction::make('send_rsvp_reminder_sms_bulk')
                         ->visible(fn (): bool => self::currentUserCanSendMessages())
