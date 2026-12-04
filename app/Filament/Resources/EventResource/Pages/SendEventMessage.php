@@ -80,7 +80,7 @@ class SendEventMessage extends Page
             ->visible(fn (): bool => $this->canComposeScheduledSms())
             ->fillForm(function (array $arguments): array {
                 $schedule = $this->findScheduledMessage($arguments);
-                return ['message' => $schedule->message, 'scheduled_at' => $schedule->scheduled_at->format('Y-m-d H:i:s')];
+                return ['message' => $schedule->message, 'scheduled_at' => $schedule->scheduled_at->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s')];
             })
             ->form([
                 \Filament\Forms\Components\Textarea::make('message')->required()->maxLength(5000)->rows(5),
