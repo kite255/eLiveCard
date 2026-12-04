@@ -216,7 +216,7 @@ class InviteePageController extends Controller
 
         if (! $this->inviteeUploadsTableIsReady()) {
             return redirect()
-                ->route('invitee.page', $invitee->short_code)
+                ->route('invitee.page', ['shortCode' => $invitee->short_code, 'section' => 'wishes'])
                 ->with('warning', 'Wishes approval is not enabled yet. Please contact the organizer.');
         }
 
@@ -249,7 +249,7 @@ class InviteePageController extends Controller
         );
 
         return redirect()
-            ->route('invitee.page', $invitee->short_code)
+            ->route('invitee.page', ['shortCode' => $invitee->short_code, 'section' => 'wishes'])
             ->with('success', 'Thank you. Your wish has been submitted and is waiting for admin approval.');
     }
 
@@ -334,7 +334,7 @@ class InviteePageController extends Controller
         );
 
         return redirect()
-            ->route('invitee.page', $invitee->short_code)
+            ->route('invitee.page', ['shortCode' => $invitee->short_code, 'section' => 'wishes'])
             ->with(
                 'success',
                 'Your wish has been updated and is still waiting for approval.'
@@ -371,7 +371,7 @@ class InviteePageController extends Controller
 
         if (! $this->inviteeUploadsTableIsReady()) {
             return redirect()
-                ->route('invitee.page', $invitee->short_code)
+                ->route('invitee.page', ['shortCode' => $invitee->short_code, 'section' => 'gallery'])
                 ->with('warning', 'Photo approval is not enabled yet. Please contact the organizer.');
         }
 
@@ -438,7 +438,7 @@ class InviteePageController extends Controller
         );
 
         return redirect()
-            ->route('invitee.page', $invitee->short_code)
+            ->route('invitee.page', ['shortCode' => $invitee->short_code, 'section' => 'gallery'])
             ->with('success', 'Thank you. Your photo has been submitted and is waiting for admin approval.');
     }
 
@@ -571,7 +571,7 @@ class InviteePageController extends Controller
         );
 
         return redirect()
-            ->route('invitee.page', $invitee->short_code)
+            ->route('invitee.page', ['shortCode' => $invitee->short_code, 'section' => 'gallery'])
             ->with(
                 'success',
                 $newPath
@@ -647,7 +647,7 @@ class InviteePageController extends Controller
         }
 
         return redirect()
-            ->route('invitee.page', $invitee->short_code)
+            ->route('invitee.page', ['shortCode' => $invitee->short_code, 'section' => 'gallery'])
             ->with('success', 'Your pending photo has been deleted.');
     }
 
