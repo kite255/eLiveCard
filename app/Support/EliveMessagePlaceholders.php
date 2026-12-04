@@ -41,7 +41,7 @@ class EliveMessagePlaceholders
         return 'Common placeholders: #NAME#, #EVENT_NAME#, #EVENT_DATE#, #EVENT_TIME#, #VENUE#, #PRIVATE_INVITATION_URL#, #RSVP_URL#.';
     }
 
-    public static function replacements(Invitee $invitee): array
+    public static function replacements(Invitee $invitee, bool $readOnly = false): array
     {
         $invitee->loadMissing(['event', 'cardType']);
 
@@ -107,13 +107,13 @@ class EliveMessagePlaceholders
             '#TABLE_NUMBER#' => (string) ($invitee->table_number ?? ''),
             '#CATEGORY#' => (string) ($invitee->category ?? ''),
             '#SERIAL_NUMBER#' => (string) ($invitee->serial_number ?? ''),
-            '#PRIVATE_INVITATION_URL#' => self::privateInvitationUrl($invitee),
-            '#RSVP_URL#' => self::rsvpUrl($invitee),
+            '#PRIVATE_INVITATION_URL#' => ($readOnly ? self::previewInvitationUrl($invitee) : self::privateInvitationUrl($invitee)),
+            '#RSVP_URL#' => ($readOnly ? self::previewRsvpUrl($invitee) : self::rsvpUrl($invitee)),
             '#ORGANIZER_PHONE#' => (string) $organizerPhone,
         ];
     }
 
-    public static function render(?string $message, Invitee $invitee): string
+    public static function render(?string $message, Invitee $invitee, bool $readOnly = false): string
     {
         if (blank($message)) {
             return '';
@@ -121,7 +121,7 @@ class EliveMessagePlaceholders
 
         $message = self::normalizeLegacyPlaceholders($message);
 
-        $replacements = self::replacements($invitee);
+        $replacements = self::replacements($invitee, $readOnly);
 
         return str_replace(
             array_keys($replacements),
@@ -265,6 +265,23 @@ class EliveMessagePlaceholders
         } catch (\Throwable) {
             return (string) $time;
         }
+    }
+
+    protected static function previewInvitationUrl(Invitee $invitee): string
+    {
+        $code = $invitee->getRawOriginal('short_code') ?: $invitee->getAttributes()['short_code'] ?? null;
+        // Estimate the eventual URL without invoking an accessor that writes.
+        $code = $code ?: '000000';
+
+        return Route::has('invitee.page') ? route('invitee.page', $code) : url('/i/'.$code);
+    }
+
+    protected static function previewRsvpUrl(Invitee $invitee): string
+    {
+        $token = $invitee->getRawOriginal('rsvp_token') ?: $invitee->getAttributes()['rsvp_token'] ?? null;
+        $token = $token ?: str_repeat('0', 48);
+
+        return Route::has('rsvp.show') ? route('rsvp.show', $token) : url('/rsvp/'.$token);
     }
 
     protected static function privateInvitationUrl(Invitee $invitee): string
