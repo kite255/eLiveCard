@@ -1,0 +1,29 @@
+        @if ($imageUrl && !$showGradient)
+            <div x-show="!failed" class="mb-2 overflow-hidden rounded-xl bg-white">
+                <img src="{{ $imageUrl }}" alt="Event cover" referrerpolicy="no-referrer"
+                    x-on:error="failed = true" style="width:100%;max-height:224px;object-fit:contain">
+            </div>
+        @endif
+
+        <div class="relative isolate overflow-hidden rounded-xl p-4 text-white"
+            style="background:#213B73;overflow-wrap:anywhere;"
+            x-bind:style="{{ $imageUrl && $showGradient ? "!failed ? 'display:flex;flex-direction:column;justify-content:flex-end;min-height:220px' : ''" : "''" }}">
+            @if ($imageUrl && $showGradient)
+                <img src="{{ $imageUrl }}" alt="" referrerpolicy="no-referrer"
+                    x-show="!failed" x-on:error="failed = true"
+                    style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;z-index:-2">
+                <div x-show="!failed" aria-hidden="true"
+                    style="position:absolute;inset:0;z-index:-1;background:{{ $gradient }}"></div>
+            @endif
+            <div x-bind:style="{{ $imageUrl && $showGradient ? "!failed ? 'text-align:left' : 'text-align:center'" : "'text-align:center'" }}"
+                @if ($imageUrl && $showGradient && $lowOpacity) style="text-shadow:0 1px 3px #000,0 0 7px rgba(0,0,0,.9)" @endif>
+                <p class="text-2xl font-semibold leading-tight">{{ $eventTitle }}</p>
+                @if (filled($dateLabel))
+                    <p class="mt-2 text-sm">{{ $dateLabel }}</p>
+                @endif
+                <p class="mt-2 text-sm">{{ $message }}</p>
+                @if (filled($venue))
+                    <p class="mt-3 text-sm">{{ $venue }}</p>
+                @endif
+            </div>
+        </div>
