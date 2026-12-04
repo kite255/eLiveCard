@@ -172,7 +172,7 @@ class ScheduledEventSmsService
                 }
                 $prior = app(ScheduledSmsResendPolicy::class)->candidate($invitee, $purpose);
                 return $prior && ! DB::table('scheduled_sms_resend_authorizations')
-                    ->where('prior_sms_log_id', $prior->id)->exists();
+                    ->where('prior_sms_log_id', $prior->id)->where('status', '!=', 'cancelled')->exists();
             });
         }
 
@@ -245,12 +245,23 @@ class ScheduledEventSmsService
     {
         $this->authorize($actor, $event);
 
-        DB::transaction(function () use ($event, $scheduleId): void {
+        DB::transaction(function () use ($actor, $event, $scheduleId): void {
             $schedule = ScheduledEventSms::query()->where('event_id', $event->id)
                 ->lockForUpdate()->findOrFail($scheduleId);
             if ($schedule->status !== 'scheduled') {
                 throw ValidationException::withMessages(['schedule' => 'Only pending schedules can be cancelled.']);
             }
+            $recipientIds = $schedule->recipients()->where('status', 'pending')->select('id');
+            $reservations = DB::table('scheduled_sms_resend_authorizations')
+                ->whereIn('recipient_id', $recipientIds)->where('status', 'authorized')
+                ->whereNull('consumed_at');
+            $released = $reservations->update(['status' => 'cancelled', 'updated_at' => now()]);
+            if ($released > 0 && ! AuditLogService::record('sms.resend_cancelled', $schedule, $event->id,
+                'Unconsumed resend authorizations cancelled before submission.',
+                metadata: ['schedule_id' => $schedule->id, 'released_count' => $released], userId: $actor->id)) {
+                throw ValidationException::withMessages(['schedule' => 'Cancellation could not be audited.']);
+            }
+
             $schedule->update(['status' => 'cancelled', 'completed_at' => now()]);
             $schedule->recipients()->where('status', 'pending')->update(['status' => 'cancelled']);
         });
