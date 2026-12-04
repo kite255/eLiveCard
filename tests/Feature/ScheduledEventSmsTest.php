@@ -326,4 +326,37 @@ class ScheduledEventSmsTest extends TestCase
             'recipient_id' => $replacement->recipients()->firstOrFail()->id, 'status' => 'authorized',
         ]);
     }
+
+    public function test_event_deletion_without_sms_campaigns_is_preserved(): void
+    {
+        $event = $this->event();
+        $this->assertNull($event->scheduledSmsDeletionBlockReason());
+        $this->assertTrue($event->delete());
+        $this->assertDatabaseMissing('events', ['id' => $event->id]);
+    }
+
+    public function test_event_with_sms_history_is_protected_even_when_feature_disabled(): void
+    {
+        $event = $this->event();
+        $this->guest($event, 'Guest', '0712345678');
+        $schedule = $this->campaign($event);
+        $this->assertStringContainsString('pending SMS campaigns', $event->scheduledSmsDeletionBlockReason());
+        $schedule->update(['status' => 'processing']);
+        $this->assertStringContainsString('processing or unresolved', $event->scheduledSmsDeletionBlockReason());
+        $schedule->update(['status' => 'review_required']);
+        $this->assertStringContainsString('processing or unresolved', $event->scheduledSmsDeletionBlockReason());
+        $schedule->update(['status' => 'completed']);
+        config(['scheduled_sms.enabled' => false]);
+        $this->assertStringContainsString('history', $event->scheduledSmsDeletionBlockReason());
+
+        try {
+            $event->delete();
+            $this->fail('Protected event was deleted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('event', $exception->errors());
+        }
+
+        $this->assertDatabaseHas('events', ['id' => $event->id]);
+        $this->assertDatabaseHas('scheduled_event_sms', ['id' => $schedule->id]);
+    }
 }
