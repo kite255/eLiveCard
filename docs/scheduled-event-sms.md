@@ -1,7 +1,7 @@
 # Scheduled Reminder and Thank You SMS
 
 Development branch: feature/scheduled-event-sms, based on staging f740e6e.
-Status: persistence foundation only; no UI, dispatch or deployment yet.
+Status: initial UI and guarded processing implemented; validation and deployment pending. Historical checkpoints below describe earlier states.
 
 - Preserve existing invitation, WhatsApp, reminder and automatic thank-you workflows.
 - Store a single event-scoped campaign, immutable request identity, creator, message, audience and scheduled time.
@@ -27,3 +27,12 @@ Status: persistence foundation only; no UI, dispatch or deployment yet.
 - Located SendRsvpPendingReminderSms, SendOneDayBeforeReminderSms and SendEventDayReminderSms. All use ReminderSmsService. RSVP and one-day reminders share reminder_sms_status, which may suppress a later distinct reminder.
 - Added ScheduledSmsDeliveryEvidence as a type-specific log lookup. It is not yet wired into live send paths and is not an atomic claim. Historical ambiguous failures and log-only evidence must be reconciled before enabling dispatch.
 - Next: durable common claim and integrate all standard reminder entry points, then tests. Keep existing automatic commands unchanged until that integration is verified.
+
+## Integration checkpoint (2026-12-04)
+
+- Added editable reminder and thank-you forms in Message Center, Invitees toolbar/individual/bulk actions and RSVP Tracker header/individual actions. Shared eligibility preview, segment estimator and isolated test SMS controls are present.
+- Scheduled Messages tab shows manual campaign history, pending edit/cancel/send-now actions and automatic event settings separately.
+- Standard reminders and typed thank-you sends share persistent delivery claims when enabled. Legacy Invitees typed routing is guarded by the same feature flag.
+- Registered sms:process-scheduled-events every minute, gated by scheduled_sms.enabled, with withoutOverlapping and onOneServer. Recipient jobs use unique queue identity in addition to durable sending claims, and deleted recipient identities are skipped.
+- Feature remains disabled by default. No automated tests have been executed, no live SMS sent, no staging/main merge or deployment.
+- Release blockers: runtime validation of Filament actions and timezones, preview side effects from invitee URL accessors, historical ambiguous failures, deliberate resend flow, audit attribution, event deletion compatibility, exact recipient-scope semantics and worker performance. Confirm PostgreSQL migration and shared cache/queue behavior. Add targeted tests and run full regression before enabling.
