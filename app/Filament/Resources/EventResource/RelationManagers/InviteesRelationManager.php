@@ -2902,6 +2902,52 @@ class InviteesRelationManager extends RelationManager
                                 ->send();
                         }),
 
+                    Tables\Actions\BulkAction::make('mark_selected_not_attending')
+                        ->label('Mark Not Attending')
+                        ->visible(fn (): bool => $this->canManageInviteesForOwner())
+                        ->icon('heroicon-o-x-circle')
+                        ->color('warning')
+                        ->requiresConfirmation()
+                        ->modalDescription('Mark selected invitees as not attending and reset confirmed guests to zero. Checked-in invitees will be skipped.')
+                        ->action(function (Collection $records): void {
+                            abort_unless($this->canManageInviteesForOwner(), 403);
+                            $updated = $skipped = 0;
+                            foreach ($records as $record) {
+                                if (! $record instanceof Invitee || (int) $record->event_id !== (int) $this->getOwnerRecord()->id) {
+                                    $skipped++;
+                                    continue;
+                                }
+                                $changed = DB::transaction(function () use ($record): bool {
+                                    $current = Invitee::query()->whereKey($record->id)
+                                        ->where('event_id', $this->getOwnerRecord()->id)->lockForUpdate()->first();
+                                    if (! $current || $current->checked_in_at || (int) $current->checked_in_count > 0) {
+                                        return false;
+                                    }
+                                    $fields = ['rsvp_status', 'rsvp_confirmed_at', 'confirmed_guests'];
+                                    $old = $current->only($fields);
+                                    $current->update([
+                                        'rsvp_status' => Invitee::RSVP_NOT_ATTENDING,
+                                        'rsvp_confirmed_at' => now(),
+                                        'confirmed_guests' => 0,
+                                    ]);
+                                    AuditLogService::updated(subject: $current, eventId: $current->event_id,
+                                        description: 'Invitee RSVP marked as not attending in bulk.',
+                                        oldValues: $old, newValues: $current->only($fields),
+                                        metadata: ['bulk_action' => true]);
+                                    return true;
+                                });
+                                if ($changed) {
+                                    $updated++;
+                                } else {
+                                    $skipped++;
+                                }
+                            }
+                            $this->brandedNotification()->title('RSVP updated')
+                                ->body("Not attending: {$updated}. Skipped: {$skipped}.")
+                                ->color($skipped ? 'warning' : 'success')->send();
+                            $this->dispatch('$refresh');
+                        }),
+
                     Tables\Actions\BulkAction::make('reset_selected_rsvp')
                         ->label('Reset RSVP')
                         ->visible(fn (): bool => $this->canManageInviteesForOwner())
@@ -2944,6 +2990,22 @@ class InviteesRelationManager extends RelationManager
                 ])->label('RSVP')->icon('heroicon-o-users')->button()->color('gray')->dropdownWidth('xs'),
 
                 Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\BulkAction::make('export_selected_invitees')
+                        ->label('Export Selected Invitees')
+                        ->icon('heroicon-o-arrow-down-tray')
+                        ->visible(fn (): bool => $this->canViewReportsForOwner())
+                        ->action(function (Collection $records) {
+                            abort_unless($this->canViewReportsForOwner(), 403);
+                            $event = $this->getOwnerRecord();
+                            $ids = $records->filter(fn ($record): bool => $record instanceof Invitee
+                                && (int) $record->event_id === (int) $event->id)->modelKeys();
+                            AuditLogService::system(action: 'selected_invitees_exported',
+                                description: 'Selected invitee records exported.',
+                                eventId: $event->id, metadata: ['count' => count($ids), 'format' => 'xlsx']);
+                            return Excel::download(new EventInviteesExport((int) $event->id, $ids),
+                                'event-'.$event->id.'-selected-invitees.xlsx');
+                        }),
+
                     Tables\Actions\BulkAction::make('health_check_selected_invitees')
                         ->label('Health Check')
                         ->visible(fn (): bool => $this->canManageInviteesForOwner())
