@@ -3647,7 +3647,20 @@ class InviteesRelationManager extends RelationManager
                 ->visible(fn (Forms\Get $get): bool => $thankYou && $get('audience') !== 'checked_in'),
             Forms\Components\Textarea::make('message')->required()->maxLength(5000)->rows(5)
                 ->default(fn (): string => (string) ($this->activeMessageTemplate('sms', $thankYou ? 'thank_you' : 'custom')?->content ?? ''))
-                ->helperText(\App\Support\EliveMessagePlaceholders::shortHelperText()),
+                ->helperText(\App\Support\EliveMessagePlaceholders::shortHelperText())->live(onBlur: true),
+            Forms\Components\Placeholder::make('recipient_preview')->label('Recipient and SMS estimate')
+                ->content(function (Forms\Get $get, ?Invitee $record = null) use ($toolbar): string {
+                    abort_unless($this->canComposeInviteeSms(), 403);
+                    $ids = $toolbar
+                        ? $this->toolbarTargetIds((string) ($get('target_scope') ?: 'filtered'))
+                        : ($record ? [$record->id] : $this->toolbarTargetIds('selected'));
+                    $preview = app(\App\Services\ScheduledEventSmsService::class)->preview(
+                        auth()->user(), $this->getOwnerRecord(), (string) $get('purpose'),
+                        (string) $get('audience'), (string) $get('message'), $ids,
+                    );
+                    return number_format($preview['recipients']).' eligible recipients · approximately '
+                        .number_format($preview['segments']).' SMS segments. Eligibility and provider encoding may change before sending.';
+                }),
             Forms\Components\Radio::make('timing')->label('Sending Time')
                 ->options(['now' => 'Send Now', 'later' => 'Schedule for Later'])->default('now')->required()->live(),
             Forms\Components\DateTimePicker::make('scheduled_at')->label('Scheduled Date and Time (EAT)')
