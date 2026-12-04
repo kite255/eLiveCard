@@ -21,6 +21,22 @@ class RsvpController extends Controller
     {
         $invitee = $this->findInvitee($token);
 
+        if ($invitee->event->isCompleted()) {
+            if ($request->routeIs('invitee.rsvp')) {
+                $language = $request->input('lang') === 'sw' ? 'sw' : 'en';
+
+                return redirect()->to(route('invitee.page', [
+                    'shortCode' => $invitee->short_code,
+                    'lang' => $language,
+                    'section' => 'rsvp',
+                ]).'#rsvp')->with('warning', $language === 'sw'
+                    ? 'Tukio limekamilika. Uthibitisho umefungwa.'
+                    : 'This event has ended. Attendance confirmation is closed.');
+            }
+
+            return back()->with('warning', 'This event has ended. Attendance confirmation is closed.');
+        }
+
         /*
          * Support both form field names:
          * - status (used by the private invitee page)
@@ -90,6 +106,7 @@ class RsvpController extends Controller
             return redirect()->to(route('invitee.page', [
                 'shortCode' => $invitee->short_code,
                 'lang' => $language,
+                'section' => 'rsvp',
             ]).'#rsvp')->with('success', $message);
         }
 
