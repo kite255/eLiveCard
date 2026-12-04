@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Invitee;
 use App\Models\SmsLog;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Fail closed on ambiguous legacy failures. A resend must refer to the latest
@@ -32,6 +33,29 @@ class ScheduledSmsResendPolicy
 
         if (! $latest || ! in_array($latest->status, self::TERMINAL, true)) {
             return null;
+        }
+
+        if ($purpose === 'thank_you') {
+            // Legacy automatic thank-you used generic custom SMS records.
+            // Do not infer message identity from text or generic log status.
+            // Unresolved automatic claims are not eligible for resend.
+            $automatic = DB::table('automatic_thank_you_sends')
+                ->where('event_id', $invitee->event_id)->where('invitee_id', $invitee->id)
+                ->where('channel', 'sms')->first();
+            if ($automatic) {
+                if (! in_array($automatic->status, ['sent'], true)) {
+                    return null;
+                }
+
+                // The current automatic path writes its typed log before
+                // finishing the claim. A later generic automatic SMS may be
+                // legacy evidence; do not authorize from an older typed log.
+                if (SmsLog::query()->where('event_id', $invitee->event_id)
+                    ->where('invitee_id', $invitee->id)->where('sms_type', 'custom')
+                    ->where('send_source', 'automatic')->where('id', '>', $latest->id)->exists()) {
+                    return null;
+                }
+            }
         }
 
         $sms = app(SmsService::class);
