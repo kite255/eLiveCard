@@ -56,6 +56,26 @@ class InviteePageController extends Controller
         $coverImageUrl = $this->coverImageUrl($event);
         $allowedGuests = $this->allowedGuests($invitee);
 
+        $showWishes = $this->shouldShowWishes($event);
+        $showPhotos = $this->shouldShowPhotoUpload($event);
+        $defaultSection = $event->isCompleted()
+            ? ($showPhotos ? 'gallery' : ($showWishes ? 'wishes' : 'details'))
+            : ($event->isActive() && $event->starts_at?->lte(now()) ? 'details' : 'rsvp');
+
+        $requestedSection = $request->query('section', $defaultSection);
+        $availableSections = ['rsvp', 'details'];
+        if ($this->shouldShowCountdown($event) && ! $event->isCompleted() && $event->starts_at?->isFuture() && filled($event->start_time)) {
+            $availableSections[] = 'countdown';
+        }
+        if ($this->shouldShowLoveStory($event, $loveStory)) $availableSections[] = 'story';
+        if ($this->shouldShowProgram($event) && ! empty($programItems)) $availableSections[] = 'program';
+        if ($showWishes) $availableSections[] = 'wishes';
+        if ($showPhotos) $availableSections[] = 'gallery';
+        if ($this->shouldShowOrganizerContact($event) && filled(preg_replace('/\\D+/', '', (string) $organizerPhone))) $availableSections[] = 'contact';
+
+        $activeSection = is_string($requestedSection) && in_array($requestedSection, $availableSections, true)
+            ? $requestedSection : $defaultSection;
+
         return view('invitees.show', [
             'invitee' => $invitee,
             'event' => $event,
@@ -73,16 +93,17 @@ class InviteePageController extends Controller
                 $loveStory
             ),
 
-            'approvedWishes' => $this->shouldShowWishes($event)
+            'activeSection' => $activeSection,
+            'approvedWishes' => $showWishes && $activeSection === 'wishes'
                 ? $this->approvedWishes($event?->id)
                 : collect(),
-            'myWishes' => $this->shouldShowWishes($event)
+            'myWishes' => $showWishes && $activeSection === 'wishes'
                 ? $this->inviteeWishes($invitee)
                 : collect(),
-            'approvedPhotos' => $this->shouldShowPhotoUpload($event)
+            'approvedPhotos' => $showPhotos && $activeSection === 'gallery'
                 ? $this->approvedPhotos($event?->id)
                 : collect(),
-            'myPhotos' => $this->shouldShowPhotoUpload($event)
+            'myPhotos' => $showPhotos && $activeSection === 'gallery'
                 ? $this->inviteePhotos($invitee)
                 : collect(),
 
