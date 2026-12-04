@@ -41,4 +41,23 @@ class InvitationGradientSettingsTest extends TestCase
             $this->assertSame(Event::DEFAULT_COVER_GRADIENT_COLOR, Event::normalizeCoverGradientColor($value));
         }
     }
+    public function test_default_opacity_preserves_original_gradient_stops(): void
+    {
+        $event = new Event();
+        $this->assertSame(94, $event->effectiveCoverGradientOpacity());
+        $this->assertSame([0.10, 0.56, 0.94], $event->coverGradientAlphaStops());
+    }
+
+    public function test_custom_opacity_scales_only_gradient_stops(): void
+    {
+        $event = new Event(['cover_gradient_opacity' => 77]);
+        $this->assertSame(77, $event->effectiveCoverGradientOpacity());
+        $this->assertSame([0.0819, 0.4587, 0.77], $event->coverGradientAlphaStops());
+    }
+
+    public function test_opacity_is_bounded_at_render_time(): void
+    {
+        $this->assertSame(40, (new Event(['cover_gradient_opacity' => 0]))->effectiveCoverGradientOpacity());
+        $this->assertSame(100, (new Event(['cover_gradient_opacity' => 150]))->effectiveCoverGradientOpacity());
+    }
 }
