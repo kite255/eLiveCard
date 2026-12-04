@@ -30,6 +30,99 @@ class SendEventMessage extends Page
 
     protected static string $view = 'filament.resources.event-resource.pages.send-event-message';
 
+    public string $messageCenterTab = 'overview';
+
+    public int $schedulePage = 1;
+
+    public function selectMessageCenterTab(string $tab): void
+    {
+        abort_unless(in_array($tab, ['overview', 'scheduled'], true), 404);
+        if ($tab === 'scheduled') {
+            abort_unless($this->canComposeScheduledSms(), 403);
+        }
+        $this->messageCenterTab = $tab;
+        $this->schedulePage = 1;
+    }
+
+    public function changeSchedulePage(int $page): void
+    {
+        abort_unless($this->canComposeScheduledSms(), 403);
+        $this->schedulePage = max(1, $page);
+    }
+
+    public function getScheduledMessagesProperty(): \Illuminate\Pagination\LengthAwarePaginator
+    {
+        abort_unless($this->canComposeScheduledSms(), 403);
+
+        return \App\Models\ScheduledEventSms::query()
+            ->where('event_id', $this->record->id)
+            ->withCount([
+                'recipients',
+                'recipients as submitted_count' => fn ($q) => $q->where('status', 'submitted'),
+                'recipients as logged_count' => fn ($q) => $q->where('status', 'logged'),
+                'recipients as skipped_count' => fn ($q) => $q->where('status', 'skipped'),
+                'recipients as review_count' => fn ($q) => $q->where('status', 'review_required'),
+            ])
+            ->orderByDesc('id')->paginate(15, ['*'], 'schedulePage', max(1, $this->schedulePage));
+    }
+
+    protected function findScheduledMessage(array $arguments): \App\Models\ScheduledEventSms
+    {
+        abort_unless($this->canComposeScheduledSms(), 403);
+
+        return \App\Models\ScheduledEventSms::query()
+            ->where('event_id', $this->record->id)->findOrFail((int) ($arguments['schedule'] ?? 0));
+    }
+
+    public function editScheduledSmsAction(): Action
+    {
+        return Action::make('editScheduledSms')->label('Edit')->icon('heroicon-o-pencil-square')
+            ->visible(fn (): bool => $this->canComposeScheduledSms())
+            ->fillForm(function (array $arguments): array {
+                $schedule = $this->findScheduledMessage($arguments);
+                return ['message' => $schedule->message, 'scheduled_at' => $schedule->scheduled_at->format('Y-m-d H:i:s')];
+            })
+            ->form([
+                \Filament\Forms\Components\Textarea::make('message')->required()->maxLength(5000)->rows(5),
+                \Filament\Forms\Components\DateTimePicker::make('scheduled_at')
+                    ->label('Scheduled Date and Time (EAT)')->timezone('Africa/Dar_es_Salaam')
+                    ->seconds(false)->required()->minDate(fn () => now()),
+            ])
+            ->action(function (array $data, array $arguments): void {
+                $schedule = $this->findScheduledMessage($arguments);
+                $due = \Illuminate\Support\Carbon::parse($data['scheduled_at'], config('app.timezone'));
+                if ($due->isPast()) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['scheduled_at' => 'Choose a future date and time.']);
+                }
+                app(\App\Services\ScheduledEventSmsService::class)->reschedule(auth()->user(), $this->record, $schedule->id, $due, $data['message']);
+                Notification::make()->success()->title('Schedule updated')->send();
+            });
+    }
+
+    public function cancelScheduledSmsAction(): Action
+    {
+        return Action::make('cancelScheduledSms')->label('Cancel')->color('danger')->requiresConfirmation()
+            ->visible(fn (): bool => $this->canComposeScheduledSms())
+            ->modalDescription('Cancel this pending campaign. No pending recipients will be sent.')
+            ->action(function (array $arguments): void {
+                $schedule = $this->findScheduledMessage($arguments);
+                app(\App\Services\ScheduledEventSmsService::class)->cancel(auth()->user(), $this->record, $schedule->id);
+                Notification::make()->success()->title('Schedule cancelled')->send();
+            });
+    }
+
+    public function sendScheduledSmsNowAction(): Action
+    {
+        return Action::make('sendScheduledSmsNow')->label('Send Now')->requiresConfirmation()
+            ->visible(fn (): bool => $this->canComposeScheduledSms())
+            ->modalDescription('Make this pending campaign due immediately. The scheduler will process its recorded recipients.')
+            ->action(function (array $arguments): void {
+                $schedule = $this->findScheduledMessage($arguments);
+                app(\App\Services\ScheduledEventSmsService::class)->makeDueNow(auth()->user(), $this->record, $schedule->id);
+                Notification::make()->success()->title('SMS request ready for processing')->body('Delivery is not yet confirmed.')->send();
+            });
+    }
+
     public function mount(int|string $record): void
     {
         $this->record = $this->resolveRecord($record);
