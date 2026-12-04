@@ -17,6 +17,11 @@ class ScheduledEventSmsRecipient extends Model
         'claimed_at' => 'immutable_datetime',
     ];
 
+    public function resendAuthorization(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(ScheduledSmsResendAuthorization::class, 'recipient_id');
+    }
+
     public function schedule(): BelongsTo
     {
         return $this->belongsTo(ScheduledEventSms::class, 'schedule_id');
