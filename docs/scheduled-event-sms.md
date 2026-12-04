@@ -59,3 +59,7 @@ Status: initial UI and guarded processing implemented; validation and deployment
 ## Local regression result — 2026-12-04
 
 User-reported full local regression run: **263 passed (1583 assertions), 80.48 seconds**, with no failures reported. This matches the previous 253-test baseline plus the ten added regression methods. Exact locally tested HEAD and database driver are not shown in the supplied test output; confirm them before attributing the result to a specific commit or claiming PostgreSQL validation. The latest documented implementation checkpoint before this report is 5a7cc91. Remaining gates: PostgreSQL concurrency/constraints, live Filament composer interaction, scheduled campaign lifecycle, staging acceptance with controlled recipients, and explicit deployment authorization. No deployment or live SMS is evidenced by the test output.
+
+### Confirmed local test provenance
+
+User terminal output confirms clean working tree on feature/scheduled-event-sms at 5a7cc91 (HEAD and origin matched at the time of the check). phpunit.xml specifies DB_CONNECTION=sqlite and DB_DATABASE=:memory:. The reported 263 passing tests (1583 assertions, 80.48s) therefore establish the SQLite baseline for that implementation checkpoint, not PostgreSQL concurrency readiness. Next: isolated PostgreSQL test database, targeted and full database regression, then separate concurrency tests and staging acceptance. Preserve the existing SQLite test configuration.
