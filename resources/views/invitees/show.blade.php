@@ -893,7 +893,32 @@
                 <textarea id="wish-message" name="message" required minlength="3" maxlength="1000" rows="3" class="mt-2 w-full rounded-xl border border-slate-200 p-3">{{ old('message') }}</textarea>
                 <button class="btn mt-2 w-full bg-[#213B73] text-white">{{ $language === 'sw' ? 'Tuma salamu' : 'Submit wish' }}</button>
             </form>
+            @if (collect($myWishes ?? [])->isNotEmpty())
+                <h3 class="mt-5 text-sm font-semibold">{{ $language === 'sw' ? 'Salamu zako' : 'Your wishes' }}</h3>
+                @foreach ($myWishes as $wish)
+                    <article class="mt-2 rounded-xl border border-slate-200 p-3">
+                        <p class="text-xs font-semibold text-slate-600">{{ match($wish->status) {
+                            'approved' => $language === 'sw' ? 'Imeidhinishwa' : 'Approved',
+                            'rejected' => $language === 'sw' ? 'Haijaidhinishwa' : 'Not approved',
+                            default => $language === 'sw' ? 'Inasubiri idhini' : 'Awaiting approval',
+                        } }}</p>
+                        <p class="mt-1 whitespace-pre-wrap text-sm">{{ $wish->message }}</p>
+                        @if ($wish->isPending())
+                            <details class="mt-2">
+                                <summary class="cursor-pointer text-sm font-semibold text-[#213B73]">{{ $language === 'sw' ? 'Hariri' : 'Edit wish' }}</summary>
+                                <form method="POST" action="{{ route('invitee.wish.update', ['shortCode' => $invitee->short_code, 'wish' => $wish->id]) }}" class="mt-2">
+                                    @csrf
+                                    @method('PUT')
+                                    <textarea name="message" required minlength="3" maxlength="1000" rows="3" aria-label="{{ $language === 'sw' ? 'Salamu' : 'Wish' }}" class="w-full rounded-xl border border-slate-200 p-3">{{ $wish->message }}</textarea>
+                                    <button class="btn mt-2 w-full bg-[#213B73] text-white">{{ $language === 'sw' ? 'Hifadhi' : 'Save changes' }}</button>
+                                </form>
+                            </details>
+                        @endif
+                    </article>
+                @endforeach
+            @endif
             @foreach ($approvedWishes ?? [] as $wish)
+                @continue((int) $wish->invitee_id === (int) $invitee->id)
                 <article class="mt-3 border-t border-slate-100 pt-3">
                     <p class="font-semibold text-sm">{{ $wish->display_name }}</p>
                     <p class="whitespace-pre-wrap text-sm">{{ $wish->message }}</p>
@@ -912,6 +937,36 @@
                     @endif
                 @endforeach
             </div>
+            @if (collect($myPhotos ?? [])->isNotEmpty())
+                <h3 class="mt-5 text-sm font-semibold">{{ $language === 'sw' ? 'Picha zako' : 'Your uploads' }}</h3>
+                @foreach ($myPhotos as $photo)
+                    <article class="mt-2 rounded-xl border border-slate-200 p-3">
+                        <p class="text-xs font-semibold text-slate-600">{{ match($photo->status) {
+                            'approved' => $language === 'sw' ? 'Imeidhinishwa' : 'Approved',
+                            'rejected' => $language === 'sw' ? 'Haijaidhinishwa' : 'Not approved',
+                            default => $language === 'sw' ? 'Inasubiri idhini' : 'Awaiting approval',
+                        } }}</p>
+                        @if (filled($photo->message))<p class="mt-1 text-sm">{{ $photo->message }}</p>@endif
+                        @if ($photo->isPending())
+                            <details class="mt-2">
+                                <summary class="cursor-pointer text-sm font-semibold text-[#213B73]">{{ $language === 'sw' ? 'Hariri picha' : 'Edit upload' }}</summary>
+                                <form method="POST" enctype="multipart/form-data" action="{{ route('invitee.photo.update', ['shortCode' => $invitee->short_code, 'photo' => $photo->id]) }}" class="mt-2">
+                                    @csrf
+                                    @method('PUT')
+                                    <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" aria-label="{{ $language === 'sw' ? 'Badili picha' : 'Replace photo' }}" class="block w-full text-sm">
+                                    <input name="caption" maxlength="255" value="{{ $photo->message }}" aria-label="{{ $language === 'sw' ? 'Maelezo ya picha' : 'Photo caption' }}" class="mt-2 w-full rounded-xl border border-slate-200 p-3">
+                                    <button class="btn mt-2 w-full bg-[#213B73] text-white">{{ $language === 'sw' ? 'Hifadhi' : 'Save changes' }}</button>
+                                </form>
+                                <form method="POST" action="{{ route('invitee.photo.delete', ['shortCode' => $invitee->short_code, 'photo' => $photo->id]) }}" class="mt-2" onsubmit="return confirm(this.dataset.confirm)" data-confirm="{{ $language === 'sw' ? 'Ufute picha hii?' : 'Delete this upload?' }}">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button class="btn w-full text-red-700 ring-1 ring-red-200">{{ $language === 'sw' ? 'Futa picha' : 'Delete upload' }}</button>
+                                </form>
+                            </details>
+                        @endif
+                    </article>
+                @endforeach
+            @endif
             <form method="POST" enctype="multipart/form-data" action="{{ route('invitee.photo', $invitee->short_code) }}" class="mt-4">
                 @csrf
                 <label for="guest-photo" class="text-sm font-semibold">{{ $language === 'sw' ? 'Chagua picha' : 'Choose photo' }}</label>
