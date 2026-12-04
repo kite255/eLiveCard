@@ -3648,6 +3648,7 @@ class InviteesRelationManager extends RelationManager
             Forms\Components\Textarea::make('message')->required()->maxLength(5000)->rows(5)
                 ->default(fn (): string => (string) ($this->activeMessageTemplate('sms', $thankYou ? 'thank_you' : 'custom')?->content ?? ''))
                 ->helperText(\App\Support\EliveMessagePlaceholders::shortHelperText())->live(onBlur: true),
+            ...\App\Filament\Support\ScheduledSmsResendFields::make(),
             Forms\Components\Placeholder::make('recipient_preview')->label('Recipient and SMS estimate')
                 ->content(function (Forms\Get $get, ?Invitee $record = null) use ($toolbar): string {
                     abort_unless($this->canComposeInviteeSms(), 403);
@@ -3657,6 +3658,7 @@ class InviteesRelationManager extends RelationManager
                     $preview = app(\App\Services\ScheduledEventSmsService::class)->preview(
                         auth()->user(), $this->getOwnerRecord(), (string) $get('purpose'),
                         (string) $get('audience'), (string) $get('message'), $ids,
+                        resend: \App\Filament\Support\ScheduledSmsResendFields::isResend($get),
                     );
                     return number_format($preview['recipients']).' eligible recipients · approximately '
                         .number_format($preview['segments']).' SMS segments. Eligibility and provider encoding may change before sending.';
@@ -3695,6 +3697,8 @@ class InviteesRelationManager extends RelationManager
         $schedule = app(\App\Services\ScheduledEventSmsService::class)->create(
             auth()->user(), $this->getOwnerRecord(), (string) $data['request_key'], $purpose,
             (string) $data['audience'], (string) $data['message'], $due, $ids,
+            resendReason: \App\Filament\Support\ScheduledSmsResendFields::reason($data),
+            resendConfirmed: \App\Filament\Support\ScheduledSmsResendFields::confirmed($data),
         );
 
         $this->brandedNotification()->success()->title($timing === 'later' ? 'SMS scheduled' : 'SMS request saved')
