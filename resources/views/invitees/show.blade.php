@@ -148,6 +148,14 @@
         ?? true
     );
 
+    $showCoverGradient = $event?->shouldShowCoverGradient() ?? true;
+    $gradientColor = $event?->effectiveCoverGradientColor() ?? \App\Models\Event::DEFAULT_COVER_GRADIENT_COLOR;
+    $hasCover = $showCoverImage && filled($coverImageUrl);
+    $hasGradientCover = $hasCover && $showCoverGradient;
+    $customGradientRgb = $gradientColor !== \App\Models\Event::DEFAULT_COVER_GRADIENT_COLOR
+        ? implode(', ', array_map('hexdec', str_split(substr($gradientColor, 1), 2)))
+        : null;
+
     $showCountdown = (bool) (
         $showCountdown
         ?? $event?->show_countdown
@@ -357,7 +365,7 @@
             position: absolute;
             inset: 0;
             z-index: -1;
-            background: linear-gradient(180deg, rgba(15, 23, 42, .10) 0%, rgba(15, 23, 42, .56) 40%, rgba(12, 23, 44, .94) 100%);
+            background: linear-gradient(180deg, rgba(var(--hero-gradient-top, 15, 23, 42), .10) 0%, rgba(var(--hero-gradient-top, 15, 23, 42), .56) 40%, rgba(var(--hero-gradient-bottom, 12, 23, 44), .94) 100%);
             pointer-events: none;
         }
 
@@ -507,8 +515,14 @@
 </header>
 
 <main id="top" class="page-shell safe-x pb-10 pt-3">
-    <section id="event-hero" class="hero-card rounded-2xl p-4 text-white {{ $showCoverImage && $coverImageUrl ? 'has-cover' : '' }}">
-        @if ($showCoverImage && $coverImageUrl)
+    @if ($hasCover && !$showCoverGradient)
+        <div id="plain-event-cover" class="mb-3 overflow-hidden rounded-2xl bg-white">
+            <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}" class="max-h-56 w-full object-contain" referrerpolicy="no-referrer" fetchpriority="high">
+        </div>
+    @endif
+    <section id="event-hero" class="hero-card rounded-2xl p-4 text-white {{ $hasGradientCover ? 'has-cover' : '' }}"
+        @if ($hasGradientCover && $customGradientRgb !== null) style="--hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }};" @endif>
+        @if ($hasGradientCover)
             <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="" class="hero-cover" referrerpolicy="no-referrer" fetchpriority="high">
         @endif
         <h1 class="hero-heading text-center text-2xl font-semibold leading-tight">{{ $eventName }}</h1>
@@ -935,7 +949,9 @@
         if (cover) {
             const fallback = () => {
                 document.getElementById('event-hero').classList.remove('has-cover');
-                cover.remove();
+                const plainCover = document.getElementById('plain-event-cover');
+                if (plainCover) plainCover.remove();
+                else cover.remove();
             };
             cover.addEventListener('error', fallback, { once: true });
             if (cover.complete && cover.naturalWidth === 0) fallback();
