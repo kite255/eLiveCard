@@ -289,7 +289,8 @@
     <meta name="robots" content="noindex,nofollow,noarchive">
     <meta name="description" content="Private invitation for {{ $eventName }}">
 
-    <script src="https://cdn.tailwindcss.com"></script>
+    @vite('resources/css/app.css')
+    <meta name="referrer" content="no-referrer">
 
     <style>
         :root {
@@ -588,19 +589,17 @@
     @endif
 
     @php
-        $sections = [
+        $labels = [
             'rsvp' => $eventCompleted ? ($language === 'sw' ? 'Jibu lako' : 'Your response') : $t['rsvp'],
             'details' => $t['event_details'],
+            'countdown' => $t['countdown'],
+            'story' => $t['our_story'],
+            'program' => $language === 'sw' ? 'Ratiba' : 'Program',
+            'wishes' => $language === 'sw' ? 'Salamu' : 'Wishes',
+            'gallery' => $language === 'sw' ? 'Picha' : 'Gallery',
+            'contact' => $t['organizer_contact'],
         ];
-        if ($hasCountdown) $sections['countdown'] = $t['countdown'];
-        if ($showLoveStory && filled($loveStory)) $sections['story'] = $t['our_story'];
-        if (($showProgram ?? false) && !empty($programItems)) $sections['program'] = $language === 'sw' ? 'Ratiba' : 'Program';
-        if (($showWishes ?? false)) $sections['wishes'] = $language === 'sw' ? 'Salamu' : 'Wishes';
-        if (($showPhotoUpload ?? false)) $sections['gallery'] = $language === 'sw' ? 'Picha' : 'Gallery';
-        if ($showOrganizerContact && $organizerPhoneClean) $sections['contact'] = $t['organizer_contact'];
-        $defaultSection = $eventCompleted ? (isset($sections['gallery']) ? 'gallery' : (isset($sections['wishes']) ? 'wishes' : 'details')) : ($eventInProgress ? 'details' : 'rsvp');
-        $activeSection = request()->query('section', $defaultSection);
-        if (!is_string($activeSection) || !array_key_exists($activeSection, $sections)) $activeSection = $defaultSection;
+        $sections = array_intersect_key($labels, array_flip($availableSections));
     @endphp
     <nav aria-label="{{ $language === 'sw' ? 'Sehemu za mwaliko' : 'Invitation sections' }}" class="mt-4 flex flex-wrap gap-2">
         @foreach ($sections as $key => $label)
