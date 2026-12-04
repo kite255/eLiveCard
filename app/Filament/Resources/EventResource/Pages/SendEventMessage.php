@@ -324,6 +324,7 @@ class SendEventMessage extends Page
                 ->default(fn (): string => $this->scheduledSmsTemplate($thankYou ? 'thank_you' : 'custom_reminder'))
                 ->helperText(EliveMessagePlaceholders::shortHelperText())
                 ->required()->maxLength(5000)->rows(5)->live(onBlur: true),
+            ...\App\Filament\Support\ScheduledSmsResendFields::make(),
             \Filament\Forms\Components\Placeholder::make('recipient_preview')
                 ->label('Recipient and SMS estimate')
                 ->content(function (\Filament\Forms\Get $get): string {
@@ -331,6 +332,7 @@ class SendEventMessage extends Page
                     $preview = app(\App\Services\ScheduledEventSmsService::class)->preview(
                         auth()->user(), $this->record, (string) $get('purpose'),
                         (string) $get('audience'), (string) $get('message'),
+                        null, resend: \App\Filament\Support\ScheduledSmsResendFields::isResend($get),
                     );
                     return number_format($preview['recipients']).' eligible recipients · approximately '
                         .number_format($preview['segments']).' SMS segments. Eligibility and provider encoding may change before sending.';
@@ -382,6 +384,8 @@ class SendEventMessage extends Page
         $schedule = app(\App\Services\ScheduledEventSmsService::class)->create(
             auth()->user(), $this->record, (string) $data['request_key'], $purpose,
             (string) $data['audience'], (string) $data['message'], $due,
+            resendReason: \App\Filament\Support\ScheduledSmsResendFields::reason($data),
+            resendConfirmed: \App\Filament\Support\ScheduledSmsResendFields::confirmed($data),
         );
 
         Notification::make()->success()->title($timing === 'later' ? 'SMS scheduled' : 'SMS request saved')
