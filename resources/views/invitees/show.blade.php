@@ -566,7 +566,9 @@
 
             </div>
         @endif
-        @php($calendarAvailable = \App\Support\InvitationCalendar::available($event))
+        @php
+            $calendarAvailable = \App\Support\InvitationCalendar::available($event);
+        @endphp
         @if ((!$eventCompleted && $hasDirections) || $calendarAvailable)
             <div class="mt-3 flex flex-wrap gap-2">
                 @if (!$eventCompleted && $hasDirections)
