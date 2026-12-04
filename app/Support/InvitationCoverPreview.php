@@ -80,4 +80,50 @@ final class InvitationCoverPreview
             return '';
         }
     }
+    public static function pageSections(array $state): array
+    {
+        $completed = ($state['status'] ?? null) === Event::STATUS_COMPLETED;
+        $startsAt = null;
+        try {
+            if (filled($state['event_date'] ?? null) && filled($state['start_time'] ?? null)) {
+                $startsAt = Carbon::parse(Carbon::parse($state['event_date'])->toDateString().' '.Carbon::parse($state['start_time'])->format('H:i:s'));
+            }
+        } catch (Throwable) {
+            // Incomplete form dates do not prevent previewing.
+        }
+
+        $story = ($state['love_story_en'] ?? null) ?: ($state['love_story_sw'] ?? null);
+        $program = trim((string) ($state['program'] ?? ''));
+        $phone = preg_replace('/\D+/', '', (string) ($state['organizer_phone'] ?? ''));
+        $enabled = fn (string $key): bool => (bool) ($state[$key] ?? true);
+        $sections = [];
+
+        if (! $completed) {
+            $sections['rsvp'] = 'RSVP';
+        }
+        if (($state['show_love_story'] ?? false) && filled($story)) {
+            $sections['story'] = 'Our Story';
+        }
+        if ($enabled('show_program') && $program !== '') {
+            $sections['program'] = 'Program';
+        }
+        if ($enabled('show_wishes')) {
+            $sections['wishes'] = 'Wishes';
+        }
+        if ($enabled('show_photo_upload')) {
+            $sections['gallery'] = 'Gallery';
+        }
+        if ($enabled('show_organizer_contact') && $phone !== '') {
+            $sections['contact'] = 'Organizer Contact';
+        }
+
+        return [
+            'completed' => $completed,
+            'inProgress' => ! $completed && ($state['status'] ?? null) === Event::STATUS_ACTIVE && $startsAt && $startsAt->lte(now()),
+            'sections' => $sections,
+            'story' => $story,
+            'programItems' => $program === '' ? [] : preg_split('/\r\n|\r|\n/', $program),
+            'countdown' => ! $completed && $enabled('show_countdown') && $startsAt?->isFuture() ? $startsAt->toIso8601String() : null,
+        ];
+    }
 }
