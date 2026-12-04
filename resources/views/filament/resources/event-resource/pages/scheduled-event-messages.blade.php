@@ -47,6 +47,7 @@
                         <tr wire:key="scheduled-sms-{{ $schedule->id }}" class="align-top">
                             <td class="p-3">
                                 <div class="font-medium">{{ $purposeLabels[$schedule->purpose] ?? str($schedule->purpose)->headline() }}</div>
+                                <div class="text-xs text-gray-500 dark:text-gray-400">{{ $schedule->resend_count > 0 ? 'Resend' : 'New message' }}</div>
                                 <details class="mt-1 max-w-sm text-gray-500 dark:text-gray-400">
                                     <summary class="cursor-pointer">View message</summary>
                                     <p class="mt-1 whitespace-pre-wrap break-words">{{ $schedule->message }}</p>
