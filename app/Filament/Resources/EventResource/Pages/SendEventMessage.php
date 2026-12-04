@@ -335,6 +335,7 @@ class SendEventMessage extends Page
                     return number_format($preview['recipients']).' eligible recipients · approximately '
                         .number_format($preview['segments']).' SMS segments. Eligibility and provider encoding may change before sending.';
                 }),
+            \App\Filament\Support\ScheduledSmsTestFields::make($this->record),
             \Filament\Forms\Components\Radio::make('timing')->label('Sending Time')
                 ->options(['now' => 'Send Now', 'later' => 'Schedule for Later'])
                 ->default('now')->required()->live(),
