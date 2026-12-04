@@ -53,4 +53,36 @@ class ScheduledSmsDeliveryEvidence
             'updated_at' => now(),
         ]) === 1;
     }
+
+    public function claimThankYou(Invitee $invitee): bool
+    {
+        if (SmsLog::query()->where('event_id', $invitee->event_id)
+            ->where('invitee_id', $invitee->id)
+            ->whereIn('sms_type', ['thank_you', 'thank_you_sms'])
+            ->whereIn('status', ['pending', 'queued', 'sending', 'accepted', 'logged', 'sent', 'delivered', 'unknown'])
+            ->exists()) {
+            return false;
+        }
+
+        return DB::table('automatic_thank_you_sends')->insertOrIgnore([
+            'event_id' => $invitee->event_id,
+            'invitee_id' => $invitee->id,
+            'channel' => 'sms',
+            'status' => 'attempted',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]) === 1;
+    }
+
+    public function finishThankYou(Invitee $invitee, array $result): void
+    {
+        DB::table('automatic_thank_you_sends')->where('event_id', $invitee->event_id)
+            ->where('invitee_id', $invitee->id)->where('channel', 'sms')
+            ->update([
+                'status' => ($result['success'] ?? false) && ($result['status'] ?? '') !== 'logged' ? 'sent' : 'failed',
+                'error' => ($result['success'] ?? false) && ($result['status'] ?? '') !== 'logged'
+                    ? null : 'No confirmed provider submission; review before retry.',
+                'updated_at' => now(),
+            ]);
+    }
 }
