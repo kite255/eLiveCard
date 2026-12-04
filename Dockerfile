@@ -6,6 +6,7 @@ WORKDIR /var/www/html
 RUN printf "memory_limit=512M\n" > /usr/local/etc/php/conf.d/zz-memory-limit.ini
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    gosu \
     git \
     unzip \
     curl \
@@ -69,7 +70,9 @@ RUN mkdir -p \
 
 COPY docker/elive-entrypoint /usr/local/bin/elive-entrypoint
 COPY docker/elive-worker-entrypoint /usr/local/bin/elive-worker-entrypoint
-RUN chmod +x /usr/local/bin/elive-entrypoint /usr/local/bin/elive-worker-entrypoint
+COPY docker/elive-prepare-storage /usr/local/bin/elive-prepare-storage
+RUN chmod +x /usr/local/bin/elive-entrypoint /usr/local/bin/elive-worker-entrypoint /usr/local/bin/elive-prepare-storage \
+    && gosu www-data id
 
 EXPOSE 80
 

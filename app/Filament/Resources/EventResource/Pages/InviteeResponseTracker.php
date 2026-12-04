@@ -5,7 +5,6 @@ namespace App\Filament\Resources\EventResource\Pages;
 use App\Filament\Resources\EventResource;
 use App\Models\Event;
 use App\Models\Invitee;
-use App\Services\InviteeConversationService;
 use App\Services\InviteeInvitationService;
 use Filament\Actions;
 use Filament\Notifications\Notification;
@@ -13,7 +12,6 @@ use Filament\Resources\Pages\Page;
 use Filament\Support\Enums\MaxWidth;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Log;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 class InviteeResponseTracker extends Page
@@ -80,10 +78,10 @@ class InviteeResponseTracker extends Page
                 ])),
 
             Actions\Action::make('export')
-                ->label('Export Responses')
+                ->label('Export Responses (Excel)')
                 ->icon('heroicon-o-arrow-down-tray')
                 ->color('gray')
-                ->action(fn (): StreamedResponse => $this->exportResponses()),
+                ->action(fn () => $this->exportResponses()),
 
             Actions\Action::make('refresh')
                 ->label('Refresh')
@@ -117,7 +115,26 @@ class InviteeResponseTracker extends Page
 
     public function getInviteesProperty(): Collection
     {
+        $delivery = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+
         return Invitee::query()
+            ->select('invitees.*')
+            ->selectRaw('('.$delivery->expression().') as tracker_whatsapp_status')
+            ->selectRaw('('.$delivery->timestampExpression().') as tracker_whatsapp_at')
+            ->addSelect([
+                'tracker_personal_message' => \App\Models\MessageLog::query()->select('message')
+                    ->whereColumn('invitee_id', 'invitees.id')->whereColumn('event_id', 'invitees.event_id')
+                    ->where('channel', 'whatsapp')->where('type', 'message_reply')
+                    ->latest('id')->limit(1),
+                'tracker_personal_at' => \App\Models\MessageLog::query()->select('created_at')
+                    ->whereColumn('invitee_id', 'invitees.id')->whereColumn('event_id', 'invitees.event_id')
+                    ->where('channel', 'whatsapp')->where('type', 'message_reply')
+                    ->latest('id')->limit(1),
+                'tracker_location_at' => \App\Models\MessageLog::query()->select('created_at')
+                    ->whereColumn('invitee_id', 'invitees.id')->whereColumn('event_id', 'invitees.event_id')
+                    ->where('channel', 'whatsapp')->where('type', 'location_request')
+                    ->latest('id')->limit(1),
+            ])
             ->with([
                 'event',
                 'cardType',
@@ -287,36 +304,15 @@ class InviteeResponseTracker extends Page
 
         $total = (clone $baseQuery)->count();
 
-        $smsSent = (clone $baseQuery)
-            ->where(function ($query): void {
-                $query->whereNotNull('last_sms_sent_at')
-                    ->orWhereNotNull('sms_sent_at')
-                    ->orWhere('sms_status', 'sent')
-                    ->orWhere('invitation_sms_status', 'sent');
-            })
-            ->count();
+        $delivery = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+        $smsSubmitted = ['submitted', 'accepted', 'sent', 'logged', 'delivered', 'read'];
+        $smsSent = (clone $baseQuery)->whereIn('invitation_sms_status', $smsSubmitted)->count();
+        $whatsappSent = (clone $baseQuery)->whereRaw($delivery->submittedExpression())->count();
 
-        $whatsappSent = (clone $baseQuery)
-            ->where(function ($query): void {
-                $query->whereNotNull('last_whatsapp_sent_at')
-                    ->orWhereNotNull('whatsapp_message_id')
-                    ->orWhere('last_message_channel', 'whatsapp');
-            })
-            ->count();
-
-        $sent = (clone $baseQuery)
-            ->where(function ($query): void {
-                $query->whereNotNull('last_sms_sent_at')
-                    ->orWhereNotNull('sms_sent_at')
-                    ->orWhere('sms_status', 'sent')
-                    ->orWhere('invitation_sms_status', 'sent')
-                    ->orWhereNotNull('last_whatsapp_sent_at')
-                    ->orWhereNotNull('whatsapp_message_id')
-                    ->orWhere('last_message_status', 'sent')
-                    ->orWhere('last_message_status', 'delivered')
-                    ->orWhere('last_message_status', 'read');
-            })
-            ->count();
+        $sent = (clone $baseQuery)->where(function ($query) use ($delivery, $smsSubmitted): void {
+            $query->whereIn('invitation_sms_status', $smsSubmitted)
+                ->orWhereRaw('('.$delivery->submittedExpression().')');
+        })->count();
 
         $opened = (clone $baseQuery)
             ->whereNotNull('first_opened_at')
@@ -344,13 +340,10 @@ class InviteeResponseTracker extends Page
             })
             ->count();
 
-        $failed = (clone $baseQuery)
-            ->where(function ($query): void {
-                $query->where('last_message_status', 'failed')
-                    ->orWhere('sms_status', 'failed')
-                    ->orWhere('invitation_sms_status', 'failed');
-            })
-            ->count();
+        $failed = (clone $baseQuery)->where(function ($query) use ($delivery): void {
+            $query->whereIn('invitation_sms_status', ['failed', 'error', 'rejected', 'undelivered', 'expired'])
+                ->orWhereRaw('('.$delivery->expression().") = 'failed'");
+        })->count();
 
         $replied = (clone $baseQuery)
             ->where(function ($query): void {
@@ -382,68 +375,40 @@ class InviteeResponseTracker extends Page
 
     public function replyWhatsApp(int $inviteeId): void
     {
+        $user = auth()->user();
+        abort_unless($this->canResendInvitations() && $user
+            && ($user->isSuperAdmin() || $user->isEventAdmin()), 403);
+
+        $invitee = $this->findInviteeForCurrentEvent($inviteeId);
         $message = trim((string) ($this->whatsappMessages[$inviteeId] ?? ''));
 
-        if ($message === '') {
-            Notification::make()
-                ->title('Message is required')
-                ->body('Please write a WhatsApp reply before saving.')
-                ->danger()
-                ->send();
-
+        try {
+            app(\App\Services\InviteeWhatsAppReplyService::class)->send($invitee, $message, (int) $user->id);
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            Notification::make()->title('WhatsApp reply not sent')
+                ->body(collect($error->errors())->flatten()->first() ?? 'Check the reply and messaging window.')
+                ->danger()->send();
+            return;
+        } catch (Throwable $error) {
+            report($error);
+            Notification::make()->title('WhatsApp reply not confirmed')
+                ->body('Check configuration and message history before retrying.')->danger()->send();
             return;
         }
 
-        $invitee = $this->findInviteeForCurrentEvent($inviteeId);
-
-        app(InviteeConversationService::class)
-            ->saveOutgoingWhatsAppReply(
-                invitee: $invitee,
-                message: $message,
-                status: 'sent'
-            );
-
         $this->whatsappMessages[$inviteeId] = '';
         $this->dispatch('$refresh');
-
-        Notification::make()
-            ->title('WhatsApp reply saved')
-            ->body('The reply has been recorded. Real WhatsApp API sending can be connected next.')
-            ->success()
-            ->send();
+        Notification::make()->title('WhatsApp reply accepted')
+            ->body('Provider acceptance does not confirm delivery.')->success()->send();
     }
 
     public function replySms(int $inviteeId): void
     {
-        $message = trim((string) ($this->smsMessages[$inviteeId] ?? ''));
-
-        if ($message === '') {
-            Notification::make()
-                ->title('Message is required')
-                ->body('Please write an SMS reply before saving.')
-                ->danger()
-                ->send();
-
-            return;
-        }
-
-        $invitee = $this->findInviteeForCurrentEvent($inviteeId);
-
-        app(InviteeConversationService::class)
-            ->saveOutgoingSmsReply(
-                invitee: $invitee,
-                message: $message,
-                status: 'sent'
-            );
-
-        $this->smsMessages[$inviteeId] = '';
-        $this->dispatch('$refresh');
-
-        Notification::make()
-            ->title('SMS reply saved')
-            ->body('The reply has been recorded. Real SMS API sending can be connected next.')
-            ->success()
-            ->send();
+        abort_unless($this->canResendInvitations(), 403);
+        // No simulated success: personal SMS replies need an explicitly
+        // approved sending workflow before this action can submit messages.
+        Notification::make()->title('Personal SMS reply unavailable')
+            ->body('Use the invitation SMS actions. No reply was sent.')->warning()->send();
     }
 
     public function resendSmsInvitation(int $inviteeId): void
@@ -489,73 +454,17 @@ class InviteeResponseTracker extends Page
         $notification->send();
     }
 
-    public function exportResponses(): StreamedResponse
+    public function exportResponses(): \Symfony\Component\HttpFoundation\BinaryFileResponse
     {
+        abort_unless(auth()->user()?->canManageEvent($this->record), 403);
+
         $fileName = 'invitee-responses-'
-            .str($this->record->name ?? $this->record->title ?? 'event')
-                ->slug()
-            .'-'
-            .now()->format('Y-m-d-His')
-            .'.csv';
+            .str($this->record->name ?? $this->record->title ?? 'event')->slug()
+            .'-'.now()->format('Y-m-d-His').'.xlsx';
 
-        $invitees = $this->invitees;
-
-        return response()->streamDownload(
-            function () use ($invitees): void {
-                $handle = fopen('php://output', 'wb');
-
-                if ($handle === false) {
-                    throw new \RuntimeException('Unable to open export stream.');
-                }
-
-                fputcsv($handle, [
-                    'Guest Name',
-                    'Phone',
-                    'SMS Status',
-                    'WhatsApp Status',
-                    'Opened',
-                    'Views',
-                    'Last Opened',
-                    'RSVP Status',
-                    'Confirmed Guests',
-                    'Allowed Guests',
-                    'RSVP Date',
-                    'Comment',
-                    'Reply Time',
-                    'Serial Number',
-                    'Short Code',
-                ]);
-
-                foreach ($invitees as $invitee) {
-                    fputcsv($handle, [
-                        $invitee->name,
-                        $invitee->phone,
-                        $invitee->sms_status
-                            ?? $invitee->invitation_sms_status
-                            ?? 'not_sent',
-                        $invitee->last_message_channel === 'whatsapp'
-                            ? ($invitee->last_message_status ?? 'sent')
-                            : 'not_sent',
-                        filled($invitee->first_opened_at) ? 'Yes' : 'No',
-                        (int) ($invitee->open_count ?? 0),
-                        optional($invitee->last_opened_at)?->format('Y-m-d H:i:s'),
-                        $invitee->rsvp_status ?: 'pending',
-                        (int) ($invitee->confirmed_guests ?? 0),
-                        (int) ($invitee->allowed_guests ?? 1),
-                        optional($invitee->rsvp_confirmed_at)?->format('Y-m-d H:i:s'),
-                        $this->safeCsvReply($invitee->meaningful_reply),
-                        $invitee->meaningful_reply_at?->format('Y-m-d H:i:s'),
-                        $invitee->serial_number,
-                        $invitee->short_code,
-                    ]);
-                }
-
-                fclose($handle);
-            },
+        return \Maatwebsite\Excel\Facades\Excel::download(
+            new \App\Exports\EventRsvpExport((int) $this->record->id, $this->invitees->modelKeys()),
             $fileName,
-            [
-                'Content-Type' => 'text/csv; charset=UTF-8',
-            ],
         );
     }
 

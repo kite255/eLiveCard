@@ -78,7 +78,8 @@ class InviteesProfessionalLayoutTest extends TestCase
         $moreActionsPosition = strpos($toolbar, "Action::make('shared_phone_numbers')");
         $this->assertNotFalse($generatePosition);
         $this->assertNotFalse($moreActionsPosition);
-        $this->assertGreaterThan($moreActionsPosition, $generatePosition);
+        $this->assertLessThan($moreActionsPosition, $generatePosition);
+        $this->assertStringContainsString("->label('Reports & Diagnostics')", $toolbar);
         $this->assertStringContainsString("->label('More')", $toolbar);
     }
 }

@@ -386,6 +386,130 @@ class InviteesRelationManager extends RelationManager
             ->selectRaw('('.$service->expression().') AS current_status')->first()?->current_status;
     }
 
+    protected function failedWhatsAppRetryCount(?array $ids = null): int
+    {
+        $event = $this->getOwnerRecord();
+        if (! app(\App\Services\InviteeInvitationService::class)->template($event, 'whatsapp')) {
+            return 0;
+        }
+        $count = 0;
+        app(\App\Services\WhatsAppFailedRetryService::class)->eligibleQuery($event)
+            ->when($ids !== null, fn ($query) => $query->whereKey($ids))
+            ->with('latestGeneratedCard')
+            ->chunkById(100, function ($records) use (&$count, $ids): void {
+                foreach ($records as $record) {
+                    if (filled(WhatsAppPhone::normalize((string) $record->phone))
+                        && ($ids === null || $this->generatedCardFileExists($record))) {
+                        $count++;
+                    }
+                }
+            });
+        return $count;
+    }
+
+    protected function selectedMessagingEligibleCount(string $channel, bool $resend = false): int
+    {
+        $event = $this->getOwnerRecord();
+        $template = app(\App\Services\InviteeInvitationService::class)->template($event, $channel);
+        $ids = $this->getSelectedTableRecords()->modelKeys();
+        if (! $template || empty($ids)) {
+            return 0;
+        }
+
+        $query = Invitee::query()->where('event_id', $event->id)->whereKey($ids)
+            ->where('card_status', Invitee::CARD_STATUS_ACTIVE)
+            ->whereNotNull('phone')->where('phone', '!=', '')
+            ->whereNotNull('short_code')->where('short_code', '!=', '')
+            ->with(['latestGeneratedCard', 'event', 'cardType']);
+
+        if ($channel === 'whatsapp') {
+            $delivery = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+            $query->whereRaw('NOT ('.$delivery->inFlightExpression().')');
+            if ($resend) {
+                $query->whereRaw('('.$delivery->expression().") IN ('submitted','sent','delivered','read')")
+                    ->whereRaw($delivery->submittedExpression())
+                    ->whereNotExists(function ($claim) use ($template): void {
+                        $claim->selectRaw('1')->from('whatsapp_template_sends as ws')
+                            ->whereColumn('ws.event_id', 'invitees.event_id')
+                            ->whereColumn('ws.invitee_id', 'invitees.id')
+                            ->whereColumn('ws.phone_generation', 'invitees.invitation_phone_generation')
+                            ->where('ws.message_template_id', $template->id)
+                            ->whereNotIn('ws.status', ['submitted', 'sent', 'delivered', 'read']);
+                    });
+            } else {
+                $query->whereRaw('('.$delivery->expression().") = 'not_sent'")
+                    ->whereRaw('NOT ('.$delivery->submittedExpression().')');
+            }
+
+            return $query->get()->filter(fn (Invitee $record): bool =>
+                filled(WhatsAppPhone::normalize((string) $record->phone))
+                && $this->generatedCardFileExists($record))->count();
+        }
+
+        $sms = app(\App\Services\SmsInvitationRecipientsService::class);
+        $gateway = app(\App\Services\SmsService::class);
+        return $query->get()->filter(function (Invitee $record) use ($sms, $gateway, $resend, $template): bool {
+            if (! $gateway->isTanzanianMobileNumber($record->phone)) {
+                return false;
+            }
+            $message = \App\Support\EliveMessagePlaceholders::render((string) $template->content, $record);
+            if (trim($message) === '' || preg_match('/#[A-Z_]+#/', $message)) {
+                return false;
+            }
+            if (! $resend) {
+                return $sms->eligible($record, \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT);
+            }
+            return $this->displayHasInvitationSubmission($record, 'sms')
+                && ! ($record->last_message_channel === 'sms'
+                    && in_array((string) $record->last_message_status, ['queued', 'pending', 'sending', 'processing'], true))
+                && ! in_array((string) $record->invitation_sms_status, ['queued', 'pending', 'sending', 'processing'], true);
+        })->count();
+    }
+
+    // Bulk selection is maintained by Filament in the browser. Do not evaluate
+    // selected-record eligibility while building the initial action menu.
+    // Compute it when the confirmation is mounted, after selection reaches Livewire.
+    protected function selectedMessagingConfirmation(string $channel, bool $resend = false): string
+    {
+        $total = count($this->getSelectedTableRecords()->modelKeys());
+        $eligible = $this->selectedMessagingEligibleCount($channel, $resend);
+        return "{$total} selected; {$eligible} currently eligible; ".max(0, $total - $eligible)
+            .' excluded. Eligibility is checked again before queueing. Messaging charges may apply.';
+    }
+
+    protected function selectedFailedWhatsAppRetryCount(): int
+    {
+        return $this->failedWhatsAppRetryCount($this->getSelectedTableRecords()->modelKeys());
+    }
+
+    protected function refreshInviteeDelivery(Invitee $record): array
+    {
+        $record->refresh();
+        $service = app(\App\Services\InvitationSmsDeliveryStatusService::class);
+        $state = $service->forInvitee($record);
+        $log = $state['log'];
+        $verified = false;
+        $detail = 'No SMS provider reference available.';
+        if ($log && filled($log->provider_message_id)) {
+            try {
+                $response = app(\App\Services\SmsService::class)->refreshDeliveryReport((string) $log->provider_message_id);
+                $verified = (bool) ($response['success'] ?? false);
+                $detail = $verified ? 'SMS provider report checked.' : 'SMS provider report unavailable.';
+            } catch (Throwable $error) {
+                report($error);
+                $detail = 'SMS provider report could not be retrieved.';
+            }
+        }
+        $record->refresh();
+        $state = $service->forInvitee($record);
+        return [
+            'whatsapp' => ucfirst((string) ($this->displayWhatsAppStatus($record) ?? 'unknown')),
+            'sms' => $state['label'],
+            'verified' => $verified,
+            'detail' => $detail,
+        ];
+    }
+
     protected function whatsappActionStatus(Invitee $record): string
     {
         $service = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
@@ -428,9 +552,7 @@ class InviteesRelationManager extends RelationManager
                         $others = app(\App\Services\SharedInviteePhoneService::class)->others($record);
                         $parts = array_filter([$record->phone, $record->email]);
                         if ($others !== []) {
-                            $names = implode(', ', array_slice(array_column($others, 'name'), 0, 3));
-                            $parts[] = 'Shared number ('.(count($others) + 1).' invitees): '.$names
-                                .(count($others) > 3 ? ' +'.(count($others) - 3).' more' : '');
+                            $parts[] = 'Shared number · '.(count($others) + 1).' invitees';
                         }
 
                         return implode(' • ', $parts) ?: null;
@@ -1233,13 +1355,12 @@ class InviteesRelationManager extends RelationManager
                     ->modalDescription('Send SMS invitations to eligible invitees in the current filtered results. Shared phone numbers are skipped.')
                     ->modalSubmitActionLabel('Send SMS')
                     ->form([
-                        Forms\Components\Select::make('recipient_scope')
+                        Forms\Components\Radio::make('recipient_scope')
                             ->label('Send To')
                             ->options([
                                 \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT => 'Not Yet Sent SMS',
                                 \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP => 'Failed WhatsApp',
-                                \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED => 'WhatsApp Sent — Not Delivered (24h+)',
-                                \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE => 'All Active Invitees',
+                                \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_SENT => 'WhatsApp Sent',
                             ])
                             ->default(\App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT)
                             ->required()
@@ -1257,8 +1378,7 @@ class InviteesRelationManager extends RelationManager
                         abort_unless(in_array($scope, [
                             \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT,
                             \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP,
-                            \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED,
-                            \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE,
+                            \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_SENT,
                         ], true), 422);
 
                         $this->sendSmsInvitationsFromToolbar($scope, 'skip', $this->toolbarTargetIds('filtered'));
@@ -1407,84 +1527,36 @@ class InviteesRelationManager extends RelationManager
                         ])),
 
                 Tables\Actions\ActionGroup::make([
-                Tables\Actions\Action::make('shared_phone_numbers')
-                    ->label('Shared Phone Numbers')
-                    ->icon('heroicon-o-users')
-                    ->color('gray')
-                    ->visible(fn (): bool => $this->canViewReportsForOwner())
-                    ->modalHeading('Shared Phone Numbers')
-                    ->modalDescription('Find contacts shared by multiple invitees in this event. Each invitee keeps an individual invitation, QR code and RSVP.')
-                    ->modalWidth('4xl')
-                    ->modalSubmitAction(false)
-                    ->modalCancelActionLabel('Close')
-                    ->extraModalFooterActions([
-                        Tables\Actions\Action::make('download_shared_phone_csv')
-                            ->label('Download CSV')
-                            ->icon('heroicon-o-arrow-down-tray')
-                            ->color('primary')
-                            ->action(fn () => $this->downloadSharedPhoneNumbers()),
-                    ])
-                    ->form([
-                        Forms\Components\TextInput::make('shared_phone_search')
-                            ->label('Search by name or phone')
-                            ->placeholder('Enter an invitee name or phone number')
-                            ->prefixIcon('heroicon-o-magnifying-glass')
-                            ->live(debounce: 350),
-                        Forms\Components\Select::make('shared_phone_minimum')
-                            ->label('Number of invitees')
-                            ->options([2 => '2 or more', 3 => '3 or more', 4 => '4 or more'])
-                            ->default(2)
-                            ->live(),
-                        Forms\Components\Select::make('shared_phone_sort')
-                            ->label('Sort by')
-                            ->options([
-                                'count_desc' => 'Most invitees first',
-                                'count_asc' => 'Fewest invitees first',
-                                'phone_asc' => 'Phone number (A–Z)',
-                                'phone_desc' => 'Phone number (Z–A)',
-                            ])
-                            ->default('count_desc')
-                            ->live(),
-                        Forms\Components\Placeholder::make('shared_phone_summary')
-                            ->label('Matching shared contacts')
-                            ->content(fn (Forms\Get $get): \Illuminate\Support\HtmlString => $this->sharedPhoneReportHtml(
-                                (string) ($get('shared_phone_search') ?? ''),
-                                (int) ($get('shared_phone_minimum') ?? 2),
-                                (string) ($get('shared_phone_sort') ?? 'count_desc'),
-                            )),
-                    ]),
-
                     Tables\Actions\Action::make('retry_failed_whatsapp')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
-                        ->label('Retry Failed WhatsApp')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->failedWhatsAppRetryCount() > 0)
+                        ->label(fn (): string => 'Retry Failed WhatsApp ('.$this->failedWhatsAppRetryCount().')')
                         ->icon('heroicon-o-arrow-path')
                         ->color('gray')
                         ->modalHeading('Retry Failed WhatsApp Messages')
-                        ->modalDescription('Retry only failed attempts for the WhatsApp template configured in Event Settings. Accepted messages will not be resent.')
+                        ->modalDescription('Retry eligible failed invitations across previous and current templates using the active invitation template. Accepted and uncertain submissions are excluded.')
                         ->modalSubmitActionLabel('Retry Failed')
                         ->requiresConfirmation()
                         ->action(function (): void {
-                            $templateId = (int) (app(\App\Services\InviteeInvitationService::class)->template($this->getOwnerRecord(), 'whatsapp')?->id ?? 0);
-                            $template = $templateId > 0 ? $this->messageTemplateById($templateId, 'whatsapp') : null;
+                            abort_unless($this->canSendMessagesForOwner(), 403);
+                            $result = app(\App\Services\WhatsAppFailedRetryService::class)->retry($this->getOwnerRecord());
 
-                            if (! $template || $template->type !== MessageTemplate::TYPE_INVITATION) {
-                                $this->brandedNotification()->title('WhatsApp invitation template not configured')
-                                    ->body('Configure an active WhatsApp template in Event Settings.')
-                                    ->danger()->send();
+                            if (isset($result['error'])) {
+                                $this->brandedNotification()->title('WhatsApp retry unavailable')
+                                    ->body($result['error'])->danger()->send();
                                 return;
                             }
 
-                            $this->sendEventMessagesFromToolbar(
-                                channel: 'whatsapp',
-                                templateType: $template->type,
-                                recipientScope: 'retry_failed',
-                                actionTitle: 'Failed WhatsApp messages retried',
-                                messageTemplateId: $template->id,
-                            );
+                            $notification = $this->brandedNotification()->title('WhatsApp retry requests processed')
+                                ->body("Queued: {$result['queued']}; Skipped: {$result['skipped']}; Failed: {$result['failed']}.");
+                            if ($result['failed'] > 0 || $result['queued'] === 0) {
+                                $notification->warning()->send();
+                            } else {
+                                $notification->success()->send();
+                            }
                         }),
 
                 Tables\Actions\Action::make('generate_missing_cards')
-                    ->label('Generate Cards')
+                    ->label('Generate Missing Cards')
                     ->visible(fn (): bool => $this->canGenerateCardsForOwner())
                     ->icon('heroicon-o-sparkles')
                     ->color('warning')
@@ -1493,10 +1565,12 @@ class InviteesRelationManager extends RelationManager
                     ->modalDescription('This will queue card generation only for invitees whose card is missing, failed, or not yet generated.')
                     ->modalSubmitActionLabel('Generate Cards')
                     ->action(function (): void {
+                        abort_unless($this->canGenerateCardsForOwner(), 403);
                         $event = $this->getOwnerRecord();
 
                         $invitees = Invitee::query()
                             ->where('event_id', $event->id)
+                            ->where('card_status', Invitee::CARD_STATUS_ACTIVE)
                             ->with(['latestGeneratedCard'])
                             ->get();
 
@@ -1578,6 +1652,73 @@ class InviteesRelationManager extends RelationManager
                         );
                     }),
 
+                    Tables\Actions\Action::make('refresh_status')
+                        ->label('Refresh Status')
+                        ->icon('heroicon-o-arrow-path')
+                        ->action(function (): void {
+                            $this->dispatch('$refresh');
+                            $this->brandedNotification()
+                                ->title('eLive Card • Status refreshed')
+                                ->body('Latest saved invitee and card statuses loaded. Provider delivery callbacks may still be pending.')
+                                ->success()
+                                ->send();
+                        }),
+
+                ])
+                    ->label('More')
+                    ->tooltip('More Actions')
+                    ->visible(fn (): bool => $this->canViewReportsForOwner() || $this->canManageInviteesForOwner())
+                    ->icon('heroicon-o-ellipsis-horizontal')
+                    ->button()
+                    ->color('gray'),
+
+                Tables\Actions\ActionGroup::make([
+                Tables\Actions\Action::make('shared_phone_numbers')
+                    ->label('Shared Phone Numbers')
+                    ->icon('heroicon-o-users')
+                    ->color('gray')
+                    ->visible(fn (): bool => $this->canViewReportsForOwner())
+                    ->modalHeading('Shared Phone Numbers')
+                    ->modalDescription('Find contacts shared by multiple invitees in this event. Each invitee keeps an individual invitation, QR code and RSVP.')
+                    ->modalWidth('4xl')
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Close')
+                    ->extraModalFooterActions([
+                        Tables\Actions\Action::make('download_shared_phone_csv')
+                            ->label('Download CSV')
+                            ->icon('heroicon-o-arrow-down-tray')
+                            ->color('primary')
+                            ->action(fn () => $this->downloadSharedPhoneNumbers()),
+                    ])
+                    ->form([
+                        Forms\Components\TextInput::make('shared_phone_search')
+                            ->label('Search by name or phone')
+                            ->placeholder('Enter an invitee name or phone number')
+                            ->prefixIcon('heroicon-o-magnifying-glass')
+                            ->live(debounce: 350),
+                        Forms\Components\Select::make('shared_phone_minimum')
+                            ->label('Number of invitees')
+                            ->options([2 => '2 or more', 3 => '3 or more', 4 => '4 or more'])
+                            ->default(2)
+                            ->live(),
+                        Forms\Components\Select::make('shared_phone_sort')
+                            ->label('Sort by')
+                            ->options([
+                                'count_desc' => 'Most invitees first',
+                                'count_asc' => 'Fewest invitees first',
+                                'phone_asc' => 'Phone number (A–Z)',
+                                'phone_desc' => 'Phone number (Z–A)',
+                            ])
+                            ->default('count_desc')
+                            ->live(),
+                        Forms\Components\Placeholder::make('shared_phone_summary')
+                            ->label('Matching shared contacts')
+                            ->content(fn (Forms\Get $get): \Illuminate\Support\HtmlString => $this->sharedPhoneReportHtml(
+                                (string) ($get('shared_phone_search') ?? ''),
+                                (int) ($get('shared_phone_minimum') ?? 2),
+                                (string) ($get('shared_phone_sort') ?? 'count_desc'),
+                            )),
+                    ]),
                     Tables\Actions\Action::make('audit_missing_invitation_sms_logs')
                         ->label('Check Missing SMS Delivery Logs')
                         ->icon('heroicon-o-magnifying-glass')
@@ -1603,23 +1744,10 @@ class InviteesRelationManager extends RelationManager
                                     ->get(['id', 'name', 'phone']),
                             ]);
                         }),
-
-                    Tables\Actions\Action::make('refresh_status')
-                        ->label('Refresh Status')
-                        ->icon('heroicon-o-arrow-path')
-                        ->action(function (): void {
-                            $this->brandedNotification()
-                                ->title('eLive Card • Status refreshed')
-                                ->body('The invitee and card generation statuses have been refreshed.')
-                                ->success()
-                                ->send();
-                        }),
-
                 ])
-                    ->label('More')
-                    ->tooltip('More Actions')
-                    ->visible(fn (): bool => $this->canViewReportsForOwner() || $this->canManageInviteesForOwner())
-                    ->icon('heroicon-o-ellipsis-horizontal')
+                    ->label('Reports & Diagnostics')
+                    ->icon('heroicon-o-chart-bar')
+                    ->visible(fn (): bool => $this->canViewReportsForOwner())
                     ->button()
                     ->color('gray'),
             ])
@@ -1948,41 +2076,64 @@ class InviteesRelationManager extends RelationManager
 
                     // Show Resend instead of Send after the current phone's invitation
                     // has been submitted. Explicit confirmation authorizes an audited resend.
+                    Tables\Actions\Action::make('retry_failed_whatsapp_invitation')
+                        ->label('Retry Failed WhatsApp')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner()
+                            && $record->card_status === Invitee::CARD_STATUS_ACTIVE
+                            && filled($record->short_code)
+                            && filled(WhatsAppPhone::normalize((string) $record->phone))
+                            && ! (bool) $record->whatsapp_in_flight
+                            && ! (bool) $record->whatsapp_ever_submitted
+                            && $this->displayWhatsAppStatus($record) === 'failed'
+                            && $this->failedWhatsAppRetryCount([(int) $record->id]) > 0)
+                        ->requiresConfirmation()
+                        ->modalHeading(fn (Invitee $record): string => 'Retry WhatsApp invitation for '.$record->name.'?')
+                        ->modalDescription('Retry only this invitation using the active invitation template. Pending, accepted and uncertain submissions are excluded.')
+                        ->modalSubmitActionLabel('Retry WhatsApp')
+                        ->action(function (Invitee $record): void {
+                            abort_unless($this->canSendMessagesForOwner()
+                                && (int) $record->event_id === (int) $this->getOwnerRecord()->id, 403);
+                            if (! $this->generatedCardFileExists($record)) {
+                                $this->brandedNotification()->title('Invitation card unavailable')
+                                    ->body('Generate the invitation card before retrying WhatsApp.')->warning()->send();
+                                return;
+                            }
+                            $result = app(\App\Services\WhatsAppFailedRetryService::class)
+                                ->retry($this->getOwnerRecord(), (int) $record->id);
+
+                            $notification = $this->brandedNotification();
+                            if (isset($result['error'])) {
+                                $notification->title('WhatsApp retry unavailable')->body($result['error'])->danger()->send();
+                            } elseif ($result['queued'] === 1) {
+                                $notification->title('WhatsApp retry queued')
+                                    ->body('Only this invitee was queued. Delivery is not yet confirmed.')->success()->send();
+                            } else {
+                                $notification->title('WhatsApp retry not queued')
+                                    ->body('The invitation is no longer eligible or the request failed. Check its current status.')->warning()->send();
+                            }
+                        }),
+
                     $this->resendInvitationAction('whatsapp'),
                     $this->resendInvitationAction('sms'),
 
                     Tables\Actions\Action::make('refresh_sms_delivery')
-                        ->label('Refresh SMS Delivery Status')
+                        ->label('Refresh Delivery Status')
                         ->icon('heroicon-o-arrow-path')
                         ->color('info')
                         ->visible(fn (Invitee $record): bool => $this->canSendMessagesForOwner())
                         ->requiresConfirmation()
-                        ->modalHeading('Check SMS provider delivery report')
-                        ->modalDescription('Fetch the latest available provider delivery report for this invitee. Submitted does not mean delivered, and no provider response will remain unverified.')
+                        ->modalHeading('Refresh invitation delivery status')
+                        ->modalDescription('Check the SMS provider when a reference exists and reload WhatsApp webhook records. No invitations will be sent.')
                         ->action(function (Invitee $record): void {
-                            abort_unless($this->canSendMessagesForOwner(), 403);
-                            $service = app(\App\Services\InvitationSmsDeliveryStatusService::class);
-                            $state = $service->forInvitee($record);
-                            $log = $state['log'];
-
-                            if (! $log || blank($log->provider_message_id)) {
-                                $this->brandedNotification()
-                                    ->title('eLive Card • SMS status unverified')
-                                    ->body('No provider reference exists for this invitation. Cannot verify delivery from the SMS provider.')
-                                    ->warning()->send();
-                                return;
-                            }
-
-                            $result = app(\App\Services\SmsService::class)
-                                ->refreshDeliveryReport((string) $log->provider_message_id);
-                            $fresh = $service->forInvitee($record->fresh());
-                            $this->brandedNotification()
-                                ->title('eLive Card • SMS delivery: '.$fresh['label'])
-                                ->body(($result['success'] ?? false)
-                                    ? $fresh['description']
-                                    : 'Provider report could not be verified. '.$fresh['description'])
-                                ->color(($result['success'] ?? false) ? 'success' : 'warning')
-                                ->persistent()->send();
+                            abort_unless($this->canSendMessagesForOwner()
+                                && (int) $record->event_id === (int) $this->getOwnerRecord()->id, 403);
+                            $result = $this->refreshInviteeDelivery($record);
+                            $this->brandedNotification()->title('Invitation delivery status')
+                                ->body('WhatsApp: '.$result['whatsapp'].' (webhook records). SMS: '.$result['sms'].'. '.$result['detail'])
+                                ->color($result['verified'] ? 'success' : 'warning')->persistent()->send();
+                            $this->dispatch('$refresh');
                         }),
 
                     Tables\Actions\Action::make('update_rsvp')
@@ -2372,8 +2523,284 @@ class InviteesRelationManager extends RelationManager
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\BulkAction::make('send_selected_whatsapp_invitations')
+                        ->label('Send WhatsApp')
+                        ->icon('heroicon-o-chat-bubble-left-right')
+                        ->color('success')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->modalHeading('Send WhatsApp invitations to selected invitees')
+                        ->modalSubmitActionLabel('Confirm & Send')
+                        ->modalWidth('md')
+                        ->modalDescription(fn (): string => $this->selectedMessagingConfirmation('whatsapp', false))
+                        ->modalSubmitActionLabel('Send Unsent Invitations')
+                        ->modalCancelActionLabel('Cancel')
+                        ->requiresConfirmation()
+                        ->deselectRecordsAfterCompletion()
+                        ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'whatsapp')),
+
+                    Tables\Actions\BulkAction::make('resend_selected_whatsapp_invitations')
+                        ->label('Resend WhatsApp')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->modalHeading('Resend WhatsApp Invitations?')
+                        ->modalWidth('md')
+                        ->modalDescription(fn (): string => $this->selectedMessagingConfirmation('whatsapp', true))
+                        ->modalSubmitActionLabel('Resend Selected')
+                        ->modalCancelActionLabel('Cancel')
+                        ->requiresConfirmation()
+                        ->deselectRecordsAfterCompletion()
+                        ->action(function (Collection $records): void {
+                            abort_unless($this->canSendMessagesForOwner(), 403);
+                            $event = $this->getOwnerRecord();
+                            $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
+                            $service = app(\App\Services\WhatsAppSelectedResendService::class);
+                            foreach ($records as $record) {
+                                if (! $record instanceof Invitee || (int) $record->event_id !== (int) $event->id
+                                    || ! $this->generatedCardFileExists($record)) {
+                                    $counts['skipped']++;
+                                    continue;
+                                }
+                                $result = $service->queue($event, $record, 'Selected WhatsApp resend confirmed by administrator.');
+                                $counts[$result]++;
+                            }
+                            $this->brandedNotification()->title('WhatsApp resend requests processed')
+                                ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Queue acceptance does not confirm delivery.")
+                                ->color($counts['failed'] > 0 ? 'warning' : 'success')->persistent()->send();
+                            $this->dispatch('$refresh');
+                        }),
+
+                    Tables\Actions\BulkAction::make('retry_failed_selected_whatsapp')
+                        ->label('Retry Failed WhatsApp')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->requiresConfirmation()
+                        ->modalHeading('Retry selected failed WhatsApp invitations')
+                        ->modalDescription(fn (): string => $this->getSelectedTableRecords()->count().' selected; '.$this->selectedFailedWhatsAppRetryCount().' eligible for retry. Eligibility is checked again before queueing. Additional charges may apply.')
+                        ->deselectRecordsAfterCompletion()
+                        ->action(function (Collection $records): void {
+                            abort_unless($this->canSendMessagesForOwner(), 403);
+                            $event = $this->getOwnerRecord();
+                            $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
+                            $service = app(\App\Services\WhatsAppFailedRetryService::class);
+                            foreach ($records as $record) {
+                                if (! $record instanceof Invitee || (int) $record->event_id !== (int) $event->id
+                                    || ! $this->generatedCardFileExists($record)) {
+                                    $counts['skipped']++;
+                                    continue;
+                                }
+                                $result = $service->retry($event, (int) $record->id);
+                                if (isset($result['error']) || $result['failed'] > 0) {
+                                    $counts['failed']++;
+                                } elseif ($result['queued'] === 1) {
+                                    $counts['queued']++;
+                                } else {
+                                    $counts['skipped']++;
+                                }
+                            }
+                            $this->brandedNotification()->title('WhatsApp retries processed')
+                                ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}.")
+                                ->color($counts['failed'] > 0 || $counts['queued'] === 0 ? 'warning' : 'success')->persistent()->send();
+                            $this->dispatch('$refresh');
+                        }),
+
+                    Tables\Actions\BulkAction::make('send_selected_sms_invitations')
+                        ->label('Send SMS')
+                        ->icon('heroicon-o-envelope')
+                        ->color('primary')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->modalHeading('Send SMS invitations to selected invitees')
+                        ->modalDescription(fn (): string => $this->selectedMessagingConfirmation('sms', false))
+                        ->requiresConfirmation()
+                        ->deselectRecordsAfterCompletion()
+                        ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'sms')),
+
+                    Tables\Actions\BulkAction::make('resend_selected_sms_invitations')
+                        ->label('Resend SMS')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->modalHeading('Resend SMS Invitations')
+                        ->modalDescription(fn (): string => $this->selectedMessagingConfirmation('sms', true))
+                        ->modalSubmitActionLabel('Resend Selected SMS')
+                        ->requiresConfirmation()
+                        ->deselectRecordsAfterCompletion()
+                        ->action(function (Collection $records): void {
+                            abort_unless($this->canSendMessagesForOwner(), 403);
+                            $event = $this->getOwnerRecord();
+                            $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
+                            $sender = app(\App\Services\InviteeInvitationService::class);
+                            foreach ($records as $record) {
+                                if (! $record instanceof Invitee || (int) $record->event_id !== (int) $event->id
+                                    || ! $this->displayHasInvitationSubmission($record, 'sms')) {
+                                    $counts['skipped']++;
+                                    continue;
+                                }
+                                try {
+                                    $result = $sender->forceResendSms($event, $record, 'Selected SMS resend confirmed by administrator.');
+                                    $status = $result['status'] ?? 'failed';
+                                    $counts[array_key_exists($status, $counts) ? $status : 'failed']++;
+                                } catch (Throwable $error) {
+                                    report($error);
+                                    $counts['failed']++;
+                                }
+                            }
+                            $this->brandedNotification()->title('SMS resend requests processed')
+                                ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Queue acceptance does not confirm delivery.")
+                                ->color($counts['failed'] > 0 ? 'warning' : 'success')->persistent()->send();
+                            $this->dispatch('$refresh');
+                        }),
+                    Tables\Actions\BulkAction::make('refresh_selected_delivery')
+                        ->label('Refresh Delivery Status')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('info')
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->requiresConfirmation()
+                        ->modalDescription('Reload WhatsApp webhook records and check available SMS provider references for selected invitees only. No messages will be sent.')
+                        ->action(function (Collection $records): void {
+                            abort_unless($this->canSendMessagesForOwner(), 403);
+                            $checked = $verified = $unverified = $failed = 0;
+                            foreach ($records as $record) {
+                                if (! $record instanceof Invitee || (int) $record->event_id !== (int) $this->getOwnerRecord()->id) {
+                                    continue;
+                                }
+                                try {
+                                    $result = $this->refreshInviteeDelivery($record);
+                                    $checked++;
+                                    if ($result['verified']) {
+                                        $verified++;
+                                    } else {
+                                        $unverified++;
+                                    }
+                                } catch (Throwable $error) {
+                                    report($error);
+                                    $failed++;
+                                }
+                            }
+                            $this->brandedNotification()->title('Delivery status refresh completed')
+                                ->body("Checked: {$checked}. SMS reports verified: {$verified}. SMS reports unavailable: {$unverified}. Errors: {$failed}. WhatsApp reflects recorded webhooks.")
+                                ->color($unverified || $failed ? 'warning' : 'success')->persistent()->send();
+                            $this->dispatch('$refresh');
+                        }),
+                ])->label('Messaging')->icon('heroicon-o-chat-bubble-left-right')->button()->color('gray')->dropdownWidth('xs'),
+
+                Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\BulkAction::make('generate_missing_selected_cards')
+                        ->label('Generate Missing Cards')
+                        ->visible(fn (): bool => $this->canGenerateCardsForOwner())
+                        ->icon('heroicon-o-sparkles')
+                        ->color('warning')
+                        ->requiresConfirmation()
+                        ->modalHeading('Generate missing cards for selected invitees')
+                        ->modalDescription('This will queue only selected invitees whose cards are missing or failed. Already generated, sent, or currently generating cards will be skipped.')
+                        ->modalSubmitActionLabel('Generate Missing Selected')
+                        ->deselectRecordsAfterCompletion()
+                        ->action(function (Collection $records): void {
+                            $queued = 0;
+                            $skippedGenerated = 0;
+                            $skippedGenerating = 0;
+                            $failed = 0;
+
+                            foreach ($records as $record) {
+                                try {
+                                    if (! $record instanceof Invitee) {
+                                        continue;
+                                    }
+
+                                    if ($this->isInviteeCardGenerating($record)) {
+                                        $skippedGenerating++;
+                                        continue;
+                                    }
+
+                                    if ($this->inviteeHasUsableGeneratedCard($record)) {
+                                        $skippedGenerated++;
+                                        continue;
+                                    }
+
+                                    $this->prepareGeneratedCardForQueue($record);
+                                    GenerateInviteeCardJob::dispatch($record->id);
+                                    $queued++;
+                                } catch (Throwable $e) {
+                                    $failed++;
+                                }
+                            }
+
+                            AuditLogService::system(
+                                action: 'selected_cards_generate_missing',
+                                description: 'Missing cards for selected invitees were processed.',
+                                eventId: $this->getOwnerRecord()->id,
+                                metadata: [
+                                    'queued' => $queued,
+                                    'already_generated' => $skippedGenerated,
+                                    'already_generating' => $skippedGenerating,
+                                    'failed' => $failed,
+                                ],
+                            );
+
+                            $this->brandedNotification()
+                                ->title('eLive Card • ' . ($queued > 0 ? 'Missing selected cards queued' : 'No missing selected cards'))
+                                ->body("Queued: {$queued}. Already generated/sent: {$skippedGenerated}. Already generating: {$skippedGenerating}. Failed: {$failed}.")
+                                ->color($failed > 0 ? 'warning' : ($queued > 0 ? 'success' : 'info'))
+                                ->persistent()
+                                ->send();
+                        }),
+
+                    Tables\Actions\BulkAction::make('regenerate_selected_cards')
+                        ->label('Regenerate Cards')
+                        ->visible(fn (): bool => $this->canGenerateCardsForOwner())
+                        ->icon('heroicon-o-photo')
+                        ->color('success')
+                        ->requiresConfirmation()
+                        ->modalHeading('Regenerate selected invitation cards')
+                        ->modalDescription('This will replace/rebuild cards for the selected invitees. Use this only after editing names, card type, table number, or template positions.')
+                        ->modalSubmitActionLabel('Regenerate Selected Cards')
+                        ->deselectRecordsAfterCompletion()
+                        ->action(function (Collection $records): void {
+                            $queued = 0;
+                            $skippedGenerating = 0;
+                            $failed = 0;
+
+                            foreach ($records as $record) {
+                                try {
+                                    if (! $record instanceof Invitee) {
+                                        continue;
+                                    }
+
+                                    if ($this->isInviteeCardGenerating($record)) {
+                                        $skippedGenerating++;
+                                        continue;
+                                    }
+
+                                    $this->prepareGeneratedCardForQueue($record);
+                                    GenerateInviteeCardJob::dispatch($record->id);
+                                    $queued++;
+                                } catch (Throwable $e) {
+                                    $failed++;
+                                }
+                            }
+
+                            AuditLogService::system(
+                                action: 'selected_cards_regenerated',
+                                description: 'Selected invitation cards were queued for regeneration.',
+                                eventId: $this->getOwnerRecord()->id,
+                                metadata: [
+                                    'queued' => $queued,
+                                    'already_generating' => $skippedGenerating,
+                                    'failed' => $failed,
+                                ],
+                            );
+
+                            $this->brandedNotification()
+                                ->title('eLive Card • Selected card regeneration started')
+                                ->body("Queued: {$queued}. Already generating: {$skippedGenerating}. Failed: {$failed}.")
+                                ->color($failed > 0 ? 'warning' : 'success')
+                                ->persistent()
+                                ->send();
+                        }),
+
                     Tables\Actions\BulkAction::make('regenerate_missing_qr_codes')
-                        ->label('Regenerate Missing QR Codes')
+                        ->label('Generate Missing QR')
                         ->visible(fn (): bool => $this->canManageInviteesForOwner())
                         ->icon('heroicon-o-qr-code')
                         ->color('warning')
@@ -2435,9 +2862,155 @@ class InviteesRelationManager extends RelationManager
                                 ->persistent()
                                 ->send();
                         }),
+                ])->label('Cards')->icon('heroicon-o-credit-card')->button()->color('gray')->dropdownWidth('xs'),
+
+                Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\BulkAction::make('mark_selected_attending')
+                        ->label('Mark Attending')
+                        ->visible(fn (): bool => $this->canManageInviteesForOwner())
+                        ->icon('heroicon-o-check-circle')
+                        ->color('success')
+                        ->requiresConfirmation()
+                        ->action(function ($records) {
+                            $records->each(function (Invitee $record): void {
+                                $oldValues = $record->only([
+                                    'rsvp_status',
+                                    'rsvp_confirmed_at',
+                                    'confirmed_guests',
+                                ]);
+
+                                $record->update([
+                                    'rsvp_status' => Invitee::RSVP_ATTENDING,
+                                    'rsvp_confirmed_at' => now(),
+                                    'confirmed_guests' => max(1, (int) ($record->confirmed_guests ?: 1)),
+                                ]);
+
+                                AuditLogService::updated(
+                                    subject: $record,
+                                    eventId: $record->event_id,
+                                    description: 'Invitee RSVP was marked as attending in bulk.',
+                                    oldValues: $oldValues,
+                                    newValues: $record->only([
+                                        'rsvp_status',
+                                        'rsvp_confirmed_at',
+                                        'confirmed_guests',
+                                    ]),
+                                    metadata: ['bulk_action' => true],
+                                );
+                            });
+
+                            $this->brandedNotification()
+                                ->title('eLive Card • Selected invitees marked as attending')
+                                ->success()
+                                ->send();
+                        }),
+
+                    Tables\Actions\BulkAction::make('mark_selected_not_attending')
+                        ->label('Mark Not Attending')
+                        ->visible(fn (): bool => $this->canManageInviteesForOwner())
+                        ->icon('heroicon-o-x-circle')
+                        ->color('warning')
+                        ->requiresConfirmation()
+                        ->modalDescription('Mark selected invitees as not attending and reset confirmed guests to zero. Checked-in invitees will be skipped.')
+                        ->action(function (Collection $records): void {
+                            abort_unless($this->canManageInviteesForOwner(), 403);
+                            $updated = $skipped = 0;
+                            foreach ($records as $record) {
+                                if (! $record instanceof Invitee || (int) $record->event_id !== (int) $this->getOwnerRecord()->id) {
+                                    $skipped++;
+                                    continue;
+                                }
+                                $changed = DB::transaction(function () use ($record): bool {
+                                    $current = Invitee::query()->whereKey($record->id)
+                                        ->where('event_id', $this->getOwnerRecord()->id)->lockForUpdate()->first();
+                                    if (! $current || $current->checked_in_at || (int) $current->checked_in_count > 0) {
+                                        return false;
+                                    }
+                                    $fields = ['rsvp_status', 'rsvp_confirmed_at', 'confirmed_guests'];
+                                    $old = $current->only($fields);
+                                    $current->update([
+                                        'rsvp_status' => Invitee::RSVP_NOT_ATTENDING,
+                                        'rsvp_confirmed_at' => now(),
+                                        'confirmed_guests' => 0,
+                                    ]);
+                                    AuditLogService::updated(subject: $current, eventId: $current->event_id,
+                                        description: 'Invitee RSVP marked as not attending in bulk.',
+                                        oldValues: $old, newValues: $current->only($fields),
+                                        metadata: ['bulk_action' => true]);
+                                    return true;
+                                });
+                                if ($changed) {
+                                    $updated++;
+                                } else {
+                                    $skipped++;
+                                }
+                            }
+                            $this->brandedNotification()->title('RSVP updated')
+                                ->body("Not attending: {$updated}. Skipped: {$skipped}.")
+                                ->color($skipped ? 'warning' : 'success')->send();
+                            $this->dispatch('$refresh');
+                        }),
+
+                    Tables\Actions\BulkAction::make('reset_selected_rsvp')
+                        ->label('Reset RSVP')
+                        ->visible(fn (): bool => $this->canManageInviteesForOwner())
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->requiresConfirmation()
+                        ->action(function ($records) {
+                            $records->each(function (Invitee $record): void {
+                                $oldValues = $record->only([
+                                    'rsvp_status',
+                                    'rsvp_confirmed_at',
+                                    'confirmed_guests',
+                                ]);
+
+                                $record->update([
+                                    'rsvp_status' => Invitee::RSVP_PENDING,
+                                    'rsvp_confirmed_at' => null,
+                                    'confirmed_guests' => 0,
+                                ]);
+
+                                AuditLogService::updated(
+                                    subject: $record,
+                                    eventId: $record->event_id,
+                                    description: 'Invitee RSVP was reset in bulk.',
+                                    oldValues: $oldValues,
+                                    newValues: $record->only([
+                                        'rsvp_status',
+                                        'rsvp_confirmed_at',
+                                        'confirmed_guests',
+                                    ]),
+                                    metadata: ['bulk_action' => true],
+                                );
+                            });
+
+                            $this->brandedNotification()
+                                ->title('eLive Card • Selected RSVP records reset')
+                                ->success()
+                                ->send();
+                        }),
+                ])->label('RSVP')->icon('heroicon-o-users')->button()->color('gray')->dropdownWidth('xs'),
+
+                Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\BulkAction::make('export_selected_invitees')
+                        ->label('Export Selected Invitees')
+                        ->icon('heroicon-o-arrow-down-tray')
+                        ->visible(fn (): bool => $this->canViewReportsForOwner())
+                        ->action(function (Collection $records) {
+                            abort_unless($this->canViewReportsForOwner(), 403);
+                            $event = $this->getOwnerRecord();
+                            $ids = $records->filter(fn ($record): bool => $record instanceof Invitee
+                                && (int) $record->event_id === (int) $event->id)->modelKeys();
+                            AuditLogService::system(action: 'selected_invitees_exported',
+                                description: 'Selected invitee records exported.',
+                                eventId: $event->id, metadata: ['count' => count($ids), 'format' => 'xlsx']);
+                            return Excel::download(new EventInviteesExport((int) $event->id, $ids),
+                                'event-'.$event->id.'-selected-invitees.xlsx');
+                        }),
 
                     Tables\Actions\BulkAction::make('health_check_selected_invitees')
-                        ->label('Health Check Selected Invitees')
+                        ->label('Health Check')
                         ->visible(fn (): bool => $this->canManageInviteesForOwner())
                         ->icon('heroicon-o-shield-check')
                         ->color('info')
@@ -2536,122 +3109,8 @@ class InviteesRelationManager extends RelationManager
                                 ->send();
                         }),
 
-
-                    Tables\Actions\BulkAction::make('generate_missing_selected_cards')
-                        ->label('Generate Missing Selected Cards')
-                        ->visible(fn (): bool => $this->canGenerateCardsForOwner())
-                        ->icon('heroicon-o-sparkles')
-                        ->color('warning')
-                        ->requiresConfirmation()
-                        ->modalHeading('Generate missing cards for selected invitees')
-                        ->modalDescription('This will queue only selected invitees whose cards are missing or failed. Already generated, sent, or currently generating cards will be skipped.')
-                        ->modalSubmitActionLabel('Generate Missing Selected')
-                        ->deselectRecordsAfterCompletion()
-                        ->action(function (Collection $records): void {
-                            $queued = 0;
-                            $skippedGenerated = 0;
-                            $skippedGenerating = 0;
-                            $failed = 0;
-
-                            foreach ($records as $record) {
-                                try {
-                                    if (! $record instanceof Invitee) {
-                                        continue;
-                                    }
-
-                                    if ($this->isInviteeCardGenerating($record)) {
-                                        $skippedGenerating++;
-                                        continue;
-                                    }
-
-                                    if ($this->inviteeHasUsableGeneratedCard($record)) {
-                                        $skippedGenerated++;
-                                        continue;
-                                    }
-
-                                    $this->prepareGeneratedCardForQueue($record);
-                                    GenerateInviteeCardJob::dispatch($record->id);
-                                    $queued++;
-                                } catch (Throwable $e) {
-                                    $failed++;
-                                }
-                            }
-
-                            AuditLogService::system(
-                                action: 'selected_cards_generate_missing',
-                                description: 'Missing cards for selected invitees were processed.',
-                                eventId: $this->getOwnerRecord()->id,
-                                metadata: [
-                                    'queued' => $queued,
-                                    'already_generated' => $skippedGenerated,
-                                    'already_generating' => $skippedGenerating,
-                                    'failed' => $failed,
-                                ],
-                            );
-
-                            $this->brandedNotification()
-                                ->title('eLive Card • ' . ($queued > 0 ? 'Missing selected cards queued' : 'No missing selected cards'))
-                                ->body("Queued: {$queued}. Already generated/sent: {$skippedGenerated}. Already generating: {$skippedGenerating}. Failed: {$failed}.")
-                                ->color($failed > 0 ? 'warning' : ($queued > 0 ? 'success' : 'info'))
-                                ->persistent()
-                                ->send();
-                        }),
-
-                    Tables\Actions\BulkAction::make('regenerate_selected_cards')
-                        ->label('Regenerate Selected Cards')
-                        ->visible(fn (): bool => $this->canGenerateCardsForOwner())
-                        ->icon('heroicon-o-photo')
-                        ->color('success')
-                        ->requiresConfirmation()
-                        ->modalHeading('Regenerate selected invitation cards')
-                        ->modalDescription('This will replace/rebuild cards for the selected invitees. Use this only after editing names, card type, table number, or template positions.')
-                        ->modalSubmitActionLabel('Regenerate Selected Cards')
-                        ->deselectRecordsAfterCompletion()
-                        ->action(function (Collection $records): void {
-                            $queued = 0;
-                            $skippedGenerating = 0;
-                            $failed = 0;
-
-                            foreach ($records as $record) {
-                                try {
-                                    if (! $record instanceof Invitee) {
-                                        continue;
-                                    }
-
-                                    if ($this->isInviteeCardGenerating($record)) {
-                                        $skippedGenerating++;
-                                        continue;
-                                    }
-
-                                    $this->prepareGeneratedCardForQueue($record);
-                                    GenerateInviteeCardJob::dispatch($record->id);
-                                    $queued++;
-                                } catch (Throwable $e) {
-                                    $failed++;
-                                }
-                            }
-
-                            AuditLogService::system(
-                                action: 'selected_cards_regenerated',
-                                description: 'Selected invitation cards were queued for regeneration.',
-                                eventId: $this->getOwnerRecord()->id,
-                                metadata: [
-                                    'queued' => $queued,
-                                    'already_generating' => $skippedGenerating,
-                                    'failed' => $failed,
-                                ],
-                            );
-
-                            $this->brandedNotification()
-                                ->title('eLive Card • Selected card regeneration started')
-                                ->body("Queued: {$queued}. Already generating: {$skippedGenerating}. Failed: {$failed}.")
-                                ->color($failed > 0 ? 'warning' : 'success')
-                                ->persistent()
-                                ->send();
-                        }),
-
                     Tables\Actions\BulkAction::make('mark_generated_cards_as_sent')
-                        ->label('Mark Generated Cards as Sent')
+                        ->label('Mark Cards as Sent')
                         ->visible(fn (): bool => $this->canGenerateCardsForOwner())
                         ->icon('heroicon-o-paper-airplane')
                         ->color('info')
@@ -2688,88 +3147,8 @@ class InviteesRelationManager extends RelationManager
                                 ->send();
                         }),
 
-                    Tables\Actions\BulkAction::make('mark_selected_attending')
-                        ->label('Mark Selected Attending')
-                        ->visible(fn (): bool => $this->canManageInviteesForOwner())
-                        ->icon('heroicon-o-check-circle')
-                        ->color('success')
-                        ->requiresConfirmation()
-                        ->action(function ($records) {
-                            $records->each(function (Invitee $record): void {
-                                $oldValues = $record->only([
-                                    'rsvp_status',
-                                    'rsvp_confirmed_at',
-                                    'confirmed_guests',
-                                ]);
-
-                                $record->update([
-                                    'rsvp_status' => Invitee::RSVP_ATTENDING,
-                                    'rsvp_confirmed_at' => now(),
-                                    'confirmed_guests' => max(1, (int) ($record->confirmed_guests ?: 1)),
-                                ]);
-
-                                AuditLogService::updated(
-                                    subject: $record,
-                                    eventId: $record->event_id,
-                                    description: 'Invitee RSVP was marked as attending in bulk.',
-                                    oldValues: $oldValues,
-                                    newValues: $record->only([
-                                        'rsvp_status',
-                                        'rsvp_confirmed_at',
-                                        'confirmed_guests',
-                                    ]),
-                                    metadata: ['bulk_action' => true],
-                                );
-                            });
-
-                            $this->brandedNotification()
-                                ->title('eLive Card • Selected invitees marked as attending')
-                                ->success()
-                                ->send();
-                        }),
-
-                    Tables\Actions\BulkAction::make('reset_selected_rsvp')
-                        ->label('Reset Selected RSVP')
-                        ->visible(fn (): bool => $this->canManageInviteesForOwner())
-                        ->icon('heroicon-o-arrow-path')
-                        ->color('warning')
-                        ->requiresConfirmation()
-                        ->action(function ($records) {
-                            $records->each(function (Invitee $record): void {
-                                $oldValues = $record->only([
-                                    'rsvp_status',
-                                    'rsvp_confirmed_at',
-                                    'confirmed_guests',
-                                ]);
-
-                                $record->update([
-                                    'rsvp_status' => Invitee::RSVP_PENDING,
-                                    'rsvp_confirmed_at' => null,
-                                    'confirmed_guests' => 0,
-                                ]);
-
-                                AuditLogService::updated(
-                                    subject: $record,
-                                    eventId: $record->event_id,
-                                    description: 'Invitee RSVP was reset in bulk.',
-                                    oldValues: $oldValues,
-                                    newValues: $record->only([
-                                        'rsvp_status',
-                                        'rsvp_confirmed_at',
-                                        'confirmed_guests',
-                                    ]),
-                                    metadata: ['bulk_action' => true],
-                                );
-                            });
-
-                            $this->brandedNotification()
-                                ->title('eLive Card • Selected RSVP records reset')
-                                ->success()
-                                ->send();
-                        }),
-
                     Tables\Actions\BulkAction::make('cancel_selected_invitees')
-                        ->label('Cancel Selected Invitees')
+                        ->label('Cancel Invitees')
                         ->visible(fn (): bool => $this->canManageInviteesForOwner())
                         ->icon('heroicon-o-no-symbol')
                         ->color('warning')
@@ -2799,7 +3178,7 @@ class InviteesRelationManager extends RelationManager
                         }),
 
                     Tables\Actions\BulkAction::make('delete_selected_invitees')
-                        ->label('Delete Selected Invitees')
+                        ->label('Delete Invitees')
                         ->visible(fn (): bool => $this->canDeleteInviteesForOwner())
                         ->icon('heroicon-o-trash')
                         ->color('danger')
@@ -2835,65 +3214,7 @@ class InviteesRelationManager extends RelationManager
                                 ->persistent()
                                 ->send();
                         }),
-
-                    Tables\Actions\BulkAction::make('send_selected_whatsapp_invitations')
-                        ->label('Send WhatsApp Invitations to Selected')
-                        ->icon('heroicon-o-chat-bubble-left-right')
-                        ->color('success')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
-                        ->modalHeading('Send WhatsApp invitations to selected invitees')
-                        ->modalSubmitActionLabel('Confirm & Send')
-                        ->modalWidth('md')
-                        ->modalContent(fn () => view('filament.components.whatsapp-bulk-summary', $this->whatsappBulkSummary($this->getSelectedTableRecords()->modelKeys(), 'Selected invitees')))
-                        ->modalSubmitActionLabel('Send Unsent Invitations')
-                        ->modalCancelActionLabel('Cancel')
-                        ->requiresConfirmation()
-                        ->deselectRecordsAfterCompletion()
-                        ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'whatsapp')),
-
-                    Tables\Actions\BulkAction::make('resend_selected_whatsapp_invitations')
-                        ->label('Resend Selected WhatsApp')
-                        ->icon('heroicon-o-arrow-path')
-                        ->color('warning')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
-                        ->modalHeading('Resend WhatsApp Invitations?')
-                        ->modalWidth('md')
-                        ->modalDescription(fn (): string => $this->getSelectedTableRecords()->count().' selected invitees. Only active cards with verified previous submissions and no pending sends are eligible. Another invitation and additional charges may result.')
-                        ->modalSubmitActionLabel('Resend Selected')
-                        ->modalCancelActionLabel('Cancel')
-                        ->requiresConfirmation()
-                        ->deselectRecordsAfterCompletion()
-                        ->action(function (Collection $records): void {
-                            abort_unless($this->canSendMessagesForOwner(), 403);
-                            $event = $this->getOwnerRecord();
-                            $counts = ['queued' => 0, 'skipped' => 0, 'failed' => 0];
-                            $service = app(\App\Services\WhatsAppSelectedResendService::class);
-                            foreach ($records as $record) {
-                                if (! $record instanceof Invitee || (int) $record->event_id !== (int) $event->id
-                                    || ! $this->generatedCardFileExists($record)) {
-                                    $counts['skipped']++;
-                                    continue;
-                                }
-                                $result = $service->queue($event, $record, 'Selected WhatsApp resend confirmed by administrator.');
-                                $counts[$result]++;
-                            }
-                            $this->brandedNotification()->title('WhatsApp resend requests processed')
-                                ->body("Queued: {$counts['queued']}. Skipped: {$counts['skipped']}. Failed: {$counts['failed']}. Queue acceptance does not confirm delivery.")
-                                ->color($counts['failed'] > 0 ? 'warning' : 'success')->persistent()->send();
-                            $this->dispatch('$refresh');
-                        }),
-
-                    Tables\Actions\BulkAction::make('send_selected_sms_invitations')
-                        ->label('Send SMS Invitations to Selected')
-                        ->icon('heroicon-o-envelope')
-                        ->color('primary')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
-                        ->modalHeading('Send SMS invitations to selected invitees')
-                        ->modalDescription('Uses the active SMS Invitation template. Already sent and queued invitations are skipped.')
-                        ->requiresConfirmation()
-                        ->deselectRecordsAfterCompletion()
-                        ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'sms')),
-                ]),
+                ])->label('More')->icon('heroicon-o-ellipsis-horizontal')->button()->color('gray')->dropdownWidth('xs'),
             ]);
     }
 
@@ -3183,8 +3504,7 @@ class InviteesRelationManager extends RelationManager
         if (! in_array($scope, [
             \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT,
             \App\Services\SmsInvitationRecipientsService::SCOPE_FAILED_WHATSAPP,
-            \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_UNCONFIRMED,
-            \App\Services\SmsInvitationRecipientsService::SCOPE_ALL_ACTIVE,
+            \App\Services\SmsInvitationRecipientsService::SCOPE_WHATSAPP_SENT,
         ], true)) {
             return 0;
         }

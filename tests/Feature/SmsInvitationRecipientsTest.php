@@ -64,10 +64,10 @@ class SmsInvitationRecipientsTest extends TestCase
         ]);
     }
 
-    public function test_sms_scopes_include_five_separate_recipient_options(): void
+    public function test_sms_scopes_include_manual_whatsapp_sent_and_legacy_fallback_options(): void
     {
         $this->assertSame([
-            'not_sent', 'failed_whatsapp', 'whatsapp_unconfirmed', 'failed_sms', 'all_active',
+            'not_sent', 'failed_whatsapp', 'whatsapp_unconfirmed', 'whatsapp_sent', 'failed_sms', 'all_active',
         ], array_keys(SmsInvitationRecipientsService::scopes()));
     }
 
@@ -96,6 +96,22 @@ class SmsInvitationRecipientsTest extends TestCase
         $this->assertFalse($recipients->eligible($invitee, 'whatsapp_unconfirmed'));
     }
 
+    public function test_manual_whatsapp_sent_scope_includes_recent_submission_and_read_without_waiting(): void
+    {
+        $invitee = $this->invitee();
+        $this->whatsappTracking($invitee, 'submitted', now()->toDateTimeString());
+        $recipients = app(SmsInvitationRecipientsService::class);
+        $this->assertTrue($recipients->eligible($invitee, 'whatsapp_sent'));
+        $this->assertFalse($recipients->eligible($invitee, 'whatsapp_unconfirmed'));
+
+        DB::table('whatsapp_template_sends')->where('invitee_id', $invitee->id)
+            ->update(['status' => 'read']);
+        $this->assertTrue($recipients->eligible($invitee->fresh(), 'whatsapp_sent'));
+
+        $invitee->forceFill(['invitation_sms_status' => 'delivered'])->save();
+        $this->assertFalse($recipients->eligible($invitee->fresh(), 'whatsapp_sent'));
+    }
+
     public function test_sent_sms_without_logs_is_not_requeued_as_fallback(): void
     {
         Queue::fake();
@@ -122,6 +138,23 @@ class SmsInvitationRecipientsTest extends TestCase
         $result = app(InviteeInvitationService::class)->send($invitee->event, $invitee, 'sms');
         $this->assertSame('skipped', $result['status']);
         Queue::assertNotPushed(SendInvitationSmsJob::class);
+    }
+
+    public function test_queued_sms_does_not_send_after_phone_change(): void
+    {
+        $invitee = $this->invitee();
+        $job = new SendInvitationSmsJob($invitee->event_id, $invitee->id);
+        $this->assertSame((int) $invitee->invitation_phone_generation, (int) $job->phoneGeneration);
+
+        $invitee->update(['phone' => '255700000011']);
+        $this->assertNotSame((int) $job->phoneGeneration, (int) $invitee->fresh()->invitation_phone_generation);
+
+        $sms = \Mockery::mock(\App\Services\SmsService::class);
+        $sms->shouldNotReceive('sendInvitation');
+        $job->handle($sms);
+
+        $freshJob = new SendInvitationSmsJob($invitee->event_id, $invitee->id);
+        $this->assertSame((int) $invitee->fresh()->invitation_phone_generation, (int) $freshJob->phoneGeneration);
     }
 
     public function test_cancelled_invitee_and_queued_sms_are_excluded(): void

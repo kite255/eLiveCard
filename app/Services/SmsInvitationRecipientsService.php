@@ -18,6 +18,7 @@ class SmsInvitationRecipientsService
     public const SCOPE_NOT_SENT = 'not_sent';
     public const SCOPE_FAILED_WHATSAPP = 'failed_whatsapp';
     public const SCOPE_WHATSAPP_UNCONFIRMED = 'whatsapp_unconfirmed';
+    public const SCOPE_WHATSAPP_SENT = 'whatsapp_sent';
     public const SCOPE_FAILED_SMS = 'failed_sms';
     public const SCOPE_ALL_ACTIVE = 'all_active';
 
@@ -27,6 +28,7 @@ class SmsInvitationRecipientsService
             self::SCOPE_NOT_SENT => 'Not Yet Sent SMS',
             self::SCOPE_FAILED_WHATSAPP => 'Failed WhatsApp Invitations',
             self::SCOPE_WHATSAPP_UNCONFIRMED => 'WhatsApp Not Delivered (24h+)',
+            self::SCOPE_WHATSAPP_SENT => 'WhatsApp Sent',
             self::SCOPE_FAILED_SMS => 'Failed SMS Invitations',
             self::SCOPE_ALL_ACTIVE => 'All Active Invitees',
         ];
@@ -93,6 +95,8 @@ class SmsInvitationRecipientsService
         }
 
         return match ($scope) {
+            self::SCOPE_WHATSAPP_SENT => Invitee::query()->whereKey($invitee->id)
+                ->whereRaw('('.app(InvitationWhatsAppDeliveryStatusService::class)->expression().") IN ('submitted','sent','delivered','read')")->exists(),
             self::SCOPE_FAILED_SMS => $this->smsFailed($invitee),
             self::SCOPE_FAILED_WHATSAPP => $this->whatsappCondition($invitee, true),
             self::SCOPE_WHATSAPP_UNCONFIRMED => $this->whatsappCondition($invitee, false),
