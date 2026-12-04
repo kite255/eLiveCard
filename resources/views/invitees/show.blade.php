@@ -931,8 +931,8 @@
             <h2 class="section-title">{{ $sections['gallery'] }}</h2>
             <div class="mt-3 grid grid-cols-2 gap-2">
                 @foreach ($approvedPhotos ?? [] as $photo)
-                    @if ($photo->file_url)
-                        <figure><img src="{{ $photo->file_url }}" alt="{{ $photo->message ?: ($language === 'sw' ? 'Picha ya tukio' : 'Event photo') }}" loading="lazy" class="aspect-square w-full rounded-xl object-cover">
+                    @if ($photo->hasStoredFile())
+                        <figure><img src="{{ route('invitee.media', ['shortCode' => $invitee->short_code, 'photo' => $photo->id]) }}" alt="{{ $photo->message ?: ($language === 'sw' ? 'Picha ya tukio' : 'Event photo') }}" loading="lazy" class="aspect-square w-full rounded-xl object-cover">
                         @if (filled($photo->message))<figcaption class="text-xs">{{ $photo->message }}</figcaption>@endif</figure>
                     @endif
                 @endforeach
@@ -946,6 +946,9 @@
                             'rejected' => $language === 'sw' ? 'Haijaidhinishwa' : 'Not approved',
                             default => $language === 'sw' ? 'Inasubiri idhini' : 'Awaiting approval',
                         } }}</p>
+                        @if ($photo->hasStoredFile())
+                            <img src="{{ route('invitee.media', ['shortCode' => $invitee->short_code, 'photo' => $photo->id]) }}" alt="{{ $language === 'sw' ? 'Picha yako' : 'Your photo' }}" loading="lazy" class="mt-2 h-24 w-24 rounded-lg object-cover">
+                        @endif
                         @if (filled($photo->message))<p class="mt-1 text-sm">{{ $photo->message }}</p>@endif
                         @if ($photo->isPending())
                             <details class="mt-2">
