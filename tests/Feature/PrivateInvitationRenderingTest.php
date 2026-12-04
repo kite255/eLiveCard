@@ -73,6 +73,27 @@ class PrivateInvitationRenderingTest extends TestCase
             ->assertDontSee('We look forward to celebrating with you.');
     }
 
+    public function test_original_aspect_ratio_renders_with_and_without_gradient(): void
+    {
+        $this->withoutVite();
+        $invitee = $this->makeInvitee();
+        Storage::disk('public')->put('events/cover-images/original.jpg', 'test');
+        $invitee->event->update([
+            'cover_image' => 'events/cover-images/original.jpg',
+            'cover_image_fit' => 'original',
+            'show_cover_gradient' => true,
+        ]);
+        $url = route('invitee.page', ['shortCode' => $invitee->short_code, 'lang' => 'en']);
+        $this->get($url)->assertOk()
+            ->assertSee('class="hero-original-content"', false)
+            ->assertSee('id="event-hero-cover"', false);
+
+        $invitee->event->update(['show_cover_gradient' => false]);
+        $this->get($url)->assertOk()
+            ->assertSee('class="w-full h-auto"', false)
+            ->assertDontSee('class="hero-original-content"', false);
+    }
+
     public function test_completed_invitation_renders_without_calendar_action(): void
     {
         $this->withoutVite();

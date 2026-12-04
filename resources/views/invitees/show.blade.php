@@ -419,6 +419,29 @@
             }
         }
 
+        .hero-card.has-cover.has-original-cover {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            min-height: 0;
+            padding: 0;
+        }
+
+        .hero-card.has-cover.has-original-cover .hero-cover {
+            position: relative;
+            grid-area: 1 / 1;
+            align-self: start;
+            width: 100%;
+            height: auto;
+            object-fit: contain;
+        }
+
+        .hero-card.has-cover.has-original-cover .hero-original-content {
+            grid-area: 1 / 1;
+            align-self: end;
+            min-width: 0;
+            padding: 1rem;
+        }
+
         .btn {
             display: inline-flex;
             align-items: center;
@@ -542,14 +565,15 @@
 <main id="top" class="page-shell safe-x pb-4 pt-3">
     @if ($hasCover && !$showCoverGradient)
         <div id="plain-event-cover" class="mb-3 overflow-hidden rounded-2xl bg-white">
-            <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}" class="max-h-56 w-full object-contain" referrerpolicy="no-referrer" fetchpriority="high">
+            <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}" class="{{ $coverFit === 'original' ? 'w-full h-auto' : 'max-h-56 w-full object-contain' }}" referrerpolicy="no-referrer" fetchpriority="high">
         </div>
     @endif
-    <section id="event-hero" class="hero-card rounded-2xl p-4 text-white {{ $hasGradientCover ? 'has-cover' : '' }} {{ $hasGradientCover && $gradientAlphas[2] < 0.75 ? 'low-opacity' : '' }}"
-        @if ($hasGradientCover) style="--hero-cover-fit: {{ $coverFit }}; --hero-cover-position: {{ $coverPosition }}; --hero-alpha-top: {{ $gradientAlphas[0] }}; --hero-alpha-middle: {{ $gradientAlphas[1] }}; --hero-alpha-bottom: {{ $gradientAlphas[2] }}; @if ($customGradientRgb !== null) --hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }}; @endif" @endif>
+    <section id="event-hero" class="hero-card rounded-2xl p-4 text-white {{ $hasGradientCover ? 'has-cover' : '' }} {{ $hasGradientCover && $coverFit === 'original' ? 'has-original-cover' : '' }} {{ $hasGradientCover && $gradientAlphas[2] < 0.75 ? 'low-opacity' : '' }}"
+        @if ($hasGradientCover) style="--hero-cover-fit: {{ $coverFit === 'original' ? 'contain' : $coverFit }}; --hero-cover-position: {{ $coverPosition }}; --hero-alpha-top: {{ $gradientAlphas[0] }}; --hero-alpha-middle: {{ $gradientAlphas[1] }}; --hero-alpha-bottom: {{ $gradientAlphas[2] }}; @if ($customGradientRgb !== null) --hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }}; @endif" @endif>
         @if ($hasGradientCover)
             <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="" class="hero-cover" referrerpolicy="no-referrer" fetchpriority="high">
         @endif
+        @if ($hasGradientCover && $coverFit === 'original')<div class="hero-original-content">@endif
         <h1 class="hero-heading text-center text-xl font-semibold leading-tight sm:text-2xl">{{ $eventName }}</h1>
         @if ($eventDate || (!$eventCompleted && $eventTime))
             <div class="hero-date mt-2 flex flex-wrap items-center justify-center gap-2 text-sm">
@@ -591,6 +615,7 @@
             {{ $eventCompleted ? ($language === 'sw' ? 'Asante kwa kuwa sehemu ya tukio letu.' : 'Thank you for being part of our celebration.') : ($eventInProgress ? ($language === 'sw' ? 'Karibu kwenye tukio letu.' : 'Welcome to our celebration.') : ($language === 'sw' ? 'Tunatarajia kusherehekea pamoja nawe.' : 'We look forward to celebrating with you.')) }}
         </p>
         @endif
+        @if ($hasGradientCover && $coverFit === 'original')</div>@endif
     </section>
     @if ($calendarAvailable)
         @include('invitees.partials.calendar-options', ['providerUrls' => \App\Support\InvitationCalendar::providerUrls($event)])

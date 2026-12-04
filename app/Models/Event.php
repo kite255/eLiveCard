@@ -1368,7 +1368,7 @@ class Event extends Model
 
     public static function coverImageFits(): array
     {
-        return ['cover' => 'Fill banner', 'contain' => 'Fit entire image'];
+        return ['cover' => 'Fill banner', 'contain' => 'Fit entire image', 'original' => 'Original aspect ratio'];
     }
 
     public function effectiveCoverImageHorizontalPosition(): string

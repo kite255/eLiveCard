@@ -421,8 +421,8 @@ class EventResource extends Resource
                             ->default('cover')
                             ->required()
                             ->live()
-                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient'))
-                            ->helperText('Fill crops the edges if needed. Fit keeps the entire photo with possible space around it.')
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image'))
+                            ->helperText('Fill may crop; Fit keeps the whole photo within a fixed frame; Original adapts the height to the photo. Without a gradient, Fill and Fit retain the existing contained display.')
                             ->hintAction(
                                 Forms\Components\Actions\Action::make('resetCoverFraming')
                                     ->label('Reset position')
@@ -439,7 +439,8 @@ class EventResource extends Resource
                             ->default('center')
                             ->required()
                             ->live()
-                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient'))
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient') && $get('cover_image_fit') !== 'original')
+                            ->dehydratedWhenHidden()
                             ->helperText('Align the photo to the left, centre or right.'),
 
                         Forms\Components\Select::make('cover_image_position')
@@ -448,7 +449,8 @@ class EventResource extends Resource
                             ->default('center')
                             ->required()
                             ->live()
-                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient'))
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient') && $get('cover_image_fit') !== 'original')
+                            ->dehydratedWhenHidden()
                             ->helperText('Choose which vertical part of the cropped cover photo stays in view.'),
 
                         Forms\Components\Toggle::make('show_hero_message')

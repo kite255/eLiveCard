@@ -118,6 +118,13 @@ class InvitationCoverPreviewTest extends TestCase
         }
     }
 
+    public function test_preview_accepts_original_aspect_ratio(): void
+    {
+        $preview = InvitationCoverPreview::appearance(['cover_image_fit' => 'original']);
+        $this->assertSame('original', $preview['coverFit']);
+        $this->assertSame('cover', InvitationCoverPreview::appearance([])['coverFit']);
+    }
+
     public function test_invalid_framing_values_cannot_inject_css(): void
     {
         $preview = InvitationCoverPreview::appearance([
