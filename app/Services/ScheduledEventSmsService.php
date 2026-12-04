@@ -191,4 +191,18 @@ class ScheduledEventSmsService
             $schedule->update(['scheduled_at' => $scheduledAt->copy()->utc(), 'message' => $message]);
         });
     }
+
+    public function makeDueNow(User $actor, Event $event, int $scheduleId): void
+    {
+        $this->authorize($actor, $event);
+
+        DB::transaction(function () use ($event, $scheduleId): void {
+            $schedule = ScheduledEventSms::query()->where('event_id', $event->id)
+                ->lockForUpdate()->findOrFail($scheduleId);
+            if ($schedule->status !== 'scheduled') {
+                throw ValidationException::withMessages(['schedule' => 'Only pending schedules can be sent now.']);
+            }
+            $schedule->update(['scheduled_at' => now()->utc()]);
+        });
+    }
 }
