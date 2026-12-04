@@ -42,6 +42,7 @@ class Event extends Model
         'show_cover_image',
         'show_cover_gradient',
         'cover_gradient_color',
+        'cover_gradient_opacity',
         'show_love_story',
         'show_program',
         'show_countdown',
@@ -110,6 +111,7 @@ class Event extends Model
         // Invitee digital page toggles
         'show_cover_image' => 'boolean',
         'show_cover_gradient' => 'boolean',
+        'cover_gradient_opacity' => 'integer',
         'show_love_story' => 'boolean',
         'show_program' => 'boolean',
         'show_countdown' => 'boolean',
@@ -1262,6 +1264,23 @@ class Event extends Model
     */
 
     public const DEFAULT_COVER_GRADIENT_COLOR = '#0C172C';
+    public const DEFAULT_COVER_GRADIENT_OPACITY = 94;
+
+    public function effectiveCoverGradientOpacity(): int
+    {
+        return max(40, min(100, (int) ($this->cover_gradient_opacity ?? self::DEFAULT_COVER_GRADIENT_OPACITY)));
+    }
+
+    public function coverGradientAlphaStops(): array
+    {
+        $scale = $this->effectiveCoverGradientOpacity() / self::DEFAULT_COVER_GRADIENT_OPACITY;
+
+        return [
+            round(0.10 * $scale, 4),
+            round(0.56 * $scale, 4),
+            round(0.94 * $scale, 4),
+        ];
+    }
 
     public function shouldShowCoverGradient(): bool
     {
