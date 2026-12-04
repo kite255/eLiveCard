@@ -48,7 +48,9 @@ class ScheduledEventSmsService
             // Serialize creation for this event; the global UUID constraint is
             // also enforced by the database, including across events.
             $currentEvent = Event::query()->lockForUpdate()->findOrFail($event->getKey());
-            $this->authorize($actor->fresh() ?? $actor, $currentEvent);
+            $currentActor = $actor->fresh();
+            abort_unless($currentActor, 403);
+            $this->authorize($currentActor, $currentEvent);
             $this->validateInput($currentEvent, $purpose, $audience, $message, $requestKey);
 
             $existing = ScheduledEventSms::query()->where('request_key', $requestKey)->first();
@@ -117,7 +119,7 @@ class ScheduledEventSmsService
                 ->where(fn (Builder $q) => $q->whereNull('rsvp_status')->orWhereIn('rsvp_status', ['', Invitee::RSVP_PENDING, Invitee::RSVP_MAYBE])),
             'attending' => $query->where('rsvp_status', Invitee::RSVP_ATTENDING),
             'checked_in' => $query->where(fn (Builder $q) => $q->whereNotNull('checked_in_at')->orWhere('checked_in_count', '>', 0)),
-            'all_active' => $query->where('card_status', Invitee::CARD_STATUS_ACTIVE),
+            'all_active' => $query,
             default => throw ValidationException::withMessages(['audience' => 'Invalid recipient audience.']),
         };
     }
@@ -193,7 +195,7 @@ class ScheduledEventSmsService
         $segments = 0;
         foreach ($this->eligibleRecipients($event, $purpose, $audience, $inviteeIds) as $invitee) {
             $count++;
-            $segments += SmsSegmentEstimate::count(trim(EliveMessagePlaceholders::render($message, $invitee)));
+            $segments += SmsSegmentEstimate::count(trim(EliveMessagePlaceholders::render($message, $invitee, readOnly: true)));
         }
 
         return ['recipients' => $count, 'segments' => $segments];
