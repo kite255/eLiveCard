@@ -35,10 +35,13 @@
         ?? 'Venue will be shared';
 
     $venueAddress = $event?->venue_address ?? null;
+    $hasVenue = filled($event?->venue_name) || filled($venueAddress);
     $dressCode = $event?->dress_code ?? null;
     $googleMapsLink = $event?->google_maps_link
         ?? $event?->map_link
         ?? null;
+
+    $hasDirections = $hasVenue || (is_string($googleMapsLink) && filter_var($googleMapsLink, FILTER_VALIDATE_URL) && in_array(parse_url($googleMapsLink, PHP_URL_SCHEME), ['https', 'http'], true));
 
     $cardTypeName = $invitee->cardType->name
         ?? $invitee->card_type
@@ -135,7 +138,7 @@
 
     $coverImageUrl = $coverImageUrl ?? null;
 
-    if (! $coverImageUrl && $event && filled($event->cover_image ?? null)) {
+    if (! $coverImageUrl && $event && filled($event->cover_image ?? null) && Storage::disk('public')->exists($event->cover_image)) {
         $coverImageUrl = Storage::disk('public')->url(
             $event->cover_image
         );
@@ -169,6 +172,7 @@
     $countdownTarget = $eventDateTime?->toIso8601String();
     $eventCompleted = $event?->isCompleted() ?? false;
     $eventInProgress = ($event?->isActive() ?? false) && $eventDateTime && $eventDateTime->lte(now());
+    $hasCountdown = $showCountdown && !$eventCompleted && $eventDateTime?->isFuture() && filled($eventTime);
 
     $language = in_array(($language ?? 'en'), ['en', 'sw'], true)
         ? $language
@@ -451,12 +455,14 @@
                 </a>
             </div>
 
+            @unless ($eventCompleted)
             <a
                 href="{{ request()->fullUrlWithQuery(['section' => 'rsvp']) }}#rsvp"
                 class="rounded-full bg-[#FD9618] px-3 py-2 text-xs font-black text-white"
             >
                 {{ $t['rsvp'] }}
             </a>
+            @endunless
         </div>
     </div>
 </header>
@@ -570,12 +576,12 @@
     </section>
 
 
-    @if ($eventInProgress && ($googleMapsLink || $tableNumber))
+    @if ($eventInProgress && ($hasDirections || filled($tableNumber)))
         <section class="soft-card mt-3 rounded-2xl p-4">
-            @if ($tableNumber)
+            @if (filled($tableNumber))
                 <p class="text-sm font-semibold">{{ $t['table'] }}: {{ $tableNumber }}</p>
             @endif
-            @if ($googleMapsLink)
+            @if ($hasDirections)
                 <a href="{{ route('invitee.location', $invitee->short_code) }}" target="_blank" rel="noopener noreferrer" class="btn mt-2 w-full bg-[#213B73] text-white">{{ $t['open_location'] }}</a>
             @endif
         </section>
@@ -583,9 +589,10 @@
 
     @php
         $sections = [
-            'rsvp' => $t['rsvp'],
+            'rsvp' => $eventCompleted ? ($language === 'sw' ? 'Jibu lako' : 'Your response') : $t['rsvp'],
             'details' => $t['event_details'],
         ];
+        if ($hasCountdown) $sections['countdown'] = $t['countdown'];
         if ($showLoveStory && filled($loveStory)) $sections['story'] = $t['our_story'];
         if (($showProgram ?? false) && !empty($programItems)) $sections['program'] = $language === 'sw' ? 'Ratiba' : 'Program';
         if (($showWishes ?? false)) $sections['wishes'] = $language === 'sw' ? 'Salamu' : 'Wishes';
@@ -599,11 +606,12 @@
         @foreach ($sections as $key => $label)
             <a href="{{ request()->fullUrlWithQuery(['section' => $key]) }}#{{ $key }}"
                 @if ($activeSection === $key) aria-current="page" @endif
-                class="rounded-xl px-3 py-2 text-sm font-semibold {{ $activeSection === $key ? 'bg-[#213B73] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200' }}">
+                class="flex-1 basis-auto rounded-xl px-3 py-2.5 text-center text-sm font-semibold {{ $activeSection === $key ? 'bg-[#213B73] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200' }}">
                 {{ $label }}
             </a>
         @endforeach
     </nav>
+    @if (session('success') || session('warning') || $errors->any())
     <div class="mt-4 space-y-3">
         @if (session('success'))
             <div class="rounded-3xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800">
@@ -631,6 +639,7 @@
             </div>
         @endif
     </div>
+    @endif
 
     @if (
         ($showCoverImage && $coverImageUrl)
@@ -731,7 +740,7 @@
                 </div>
             @endif
 
-            @if ($dressCode)
+            @if (filled($dressCode))
                 <div class="detail-tile">
                     <p class="detail-label">{{ $t['dress_code'] }}</p>
                     <p class="detail-value">{{ $dressCode }}</p>
@@ -747,9 +756,9 @@
             </div>
         </div>
 
-        @if ($googleMapsLink)
+        @if ($hasDirections)
             <a
-                href="{{ $googleMapsLink }}"
+                href="{{ route('invitee.location', $invitee->short_code) }}"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="btn mt-4 w-full bg-[#FD9618] text-white"
@@ -783,8 +792,8 @@
         </section>
     @endif
 
-    @if ($showCountdown && !$eventCompleted && $countdownTarget && $eventDateTime?->isFuture() && $eventTime && $activeSection === 'rsvp')
-        <section class="mt-4 rounded-[28px] bg-[#213B73] p-5 text-white shadow-xl">
+    @if ($hasCountdown && $activeSection === 'countdown')
+        <section id="countdown" class="mt-4 rounded-[28px] bg-[#213B73] p-5 text-white shadow-xl">
             <div class="flex items-start justify-between gap-3">
                 <div>
                     <h2 class="text-lg font-black">
