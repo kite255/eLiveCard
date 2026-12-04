@@ -7,12 +7,13 @@ use App\Models\Invitee;
 use App\Services\AuditLogService;
 use App\Services\CardGenerationService;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Str;
 use Throwable;
 
-class GenerateInviteeCardJob implements ShouldQueue
+class GenerateInviteeCardJob implements ShouldQueue, ShouldBeUnique
 {
     use Queueable;
 
@@ -23,6 +24,16 @@ class GenerateInviteeCardJob implements ShouldQueue
     public int $timeout = 120;
 
     public int $backoff = 10;
+
+    // Keep one outstanding generation request per invitee. The lock is
+    // released by Laravel after completion or terminal failure.
+    public int $uniqueFor = 3600;
+
+    public function uniqueId(): string
+    {
+        return (string) $this->inviteeId;
+    }
+
 
     public function __construct(
         public int $inviteeId
