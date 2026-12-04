@@ -121,6 +121,20 @@ class InviteeResponseTracker extends Page
             ->select('invitees.*')
             ->selectRaw('('.$delivery->expression().') as tracker_whatsapp_status')
             ->selectRaw('('.$delivery->timestampExpression().') as tracker_whatsapp_at')
+            ->addSelect([
+                'tracker_personal_message' => \App\Models\MessageLog::query()->select('message')
+                    ->whereColumn('invitee_id', 'invitees.id')->whereColumn('event_id', 'invitees.event_id')
+                    ->where('channel', 'whatsapp')->where('type', 'message_reply')
+                    ->latest('id')->limit(1),
+                'tracker_personal_at' => \App\Models\MessageLog::query()->select('created_at')
+                    ->whereColumn('invitee_id', 'invitees.id')->whereColumn('event_id', 'invitees.event_id')
+                    ->where('channel', 'whatsapp')->where('type', 'message_reply')
+                    ->latest('id')->limit(1),
+                'tracker_location_at' => \App\Models\MessageLog::query()->select('created_at')
+                    ->whereColumn('invitee_id', 'invitees.id')->whereColumn('event_id', 'invitees.event_id')
+                    ->where('channel', 'whatsapp')->where('type', 'location_request')
+                    ->latest('id')->limit(1),
+            ])
             ->with([
                 'event',
                 'cardType',
