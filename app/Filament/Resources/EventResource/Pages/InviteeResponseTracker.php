@@ -284,36 +284,15 @@ class InviteeResponseTracker extends Page
 
         $total = (clone $baseQuery)->count();
 
-        $smsSent = (clone $baseQuery)
-            ->where(function ($query): void {
-                $query->whereNotNull('last_sms_sent_at')
-                    ->orWhereNotNull('sms_sent_at')
-                    ->orWhere('sms_status', 'sent')
-                    ->orWhere('invitation_sms_status', 'sent');
-            })
-            ->count();
+        $delivery = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+        $smsSubmitted = ['submitted', 'accepted', 'sent', 'logged', 'delivered', 'read'];
+        $smsSent = (clone $baseQuery)->whereIn('invitation_sms_status', $smsSubmitted)->count();
+        $whatsappSent = (clone $baseQuery)->whereRaw($delivery->submittedExpression())->count();
 
-        $whatsappSent = (clone $baseQuery)
-            ->where(function ($query): void {
-                $query->whereNotNull('last_whatsapp_sent_at')
-                    ->orWhereNotNull('whatsapp_message_id')
-                    ->orWhere('last_message_channel', 'whatsapp');
-            })
-            ->count();
-
-        $sent = (clone $baseQuery)
-            ->where(function ($query): void {
-                $query->whereNotNull('last_sms_sent_at')
-                    ->orWhereNotNull('sms_sent_at')
-                    ->orWhere('sms_status', 'sent')
-                    ->orWhere('invitation_sms_status', 'sent')
-                    ->orWhereNotNull('last_whatsapp_sent_at')
-                    ->orWhereNotNull('whatsapp_message_id')
-                    ->orWhere('last_message_status', 'sent')
-                    ->orWhere('last_message_status', 'delivered')
-                    ->orWhere('last_message_status', 'read');
-            })
-            ->count();
+        $sent = (clone $baseQuery)->where(function ($query) use ($delivery, $smsSubmitted): void {
+            $query->whereIn('invitation_sms_status', $smsSubmitted)
+                ->orWhereRaw('('.$delivery->submittedExpression().')');
+        })->count();
 
         $opened = (clone $baseQuery)
             ->whereNotNull('first_opened_at')
@@ -341,13 +320,10 @@ class InviteeResponseTracker extends Page
             })
             ->count();
 
-        $failed = (clone $baseQuery)
-            ->where(function ($query): void {
-                $query->where('last_message_status', 'failed')
-                    ->orWhere('sms_status', 'failed')
-                    ->orWhere('invitation_sms_status', 'failed');
-            })
-            ->count();
+        $failed = (clone $baseQuery)->where(function ($query) use ($delivery): void {
+            $query->whereIn('invitation_sms_status', ['failed', 'error', 'rejected', 'undelivered', 'expired'])
+                ->orWhereRaw('('.$delivery->expression().") = 'failed'");
+        })->count();
 
         $replied = (clone $baseQuery)
             ->where(function ($query): void {
