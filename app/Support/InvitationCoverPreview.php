@@ -31,7 +31,12 @@ final class InvitationCoverPreview
 
         $url = $record?->cover_image_url;
 
-        return is_string($url) && in_array(parse_url($url, PHP_URL_SCHEME), ['http', 'https'], true)
+        if (! is_string($url)) {
+            return null;
+        }
+
+        return in_array(parse_url($url, PHP_URL_SCHEME), ['http', 'https'], true)
+            || (str_starts_with($url, '/') && ! str_starts_with($url, '//'))
             ? $url
             : null;
     }
