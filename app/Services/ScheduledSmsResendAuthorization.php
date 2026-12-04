@@ -23,9 +23,9 @@ class ScheduledSmsResendAuthorization
     public function reserve(User $actor, ScheduledEventSmsRecipient $recipient, string $reason, bool $confirmed): int
     {
         abort_unless(config('scheduled_sms.enabled', false), 403);
-        $reason = trim($reason);
-        if (! $confirmed || mb_strlen($reason) < 10 || mb_strlen($reason) > 500) {
-            throw ValidationException::withMessages(['resend_reason' => 'Confirm additional SMS charges and provide a reason of 10–500 characters.']);
+        $reason = trim($reason) ?: 'Manual SMS resend confirmed by administrator.';
+        if (! $confirmed || mb_strlen($reason) > 500) {
+            throw ValidationException::withMessages(['resend_reason' => 'Confirm additional SMS charges and use a reason of at most 500 characters.']);
         }
 
         return DB::transaction(function () use ($actor, $recipient, $reason): int {
