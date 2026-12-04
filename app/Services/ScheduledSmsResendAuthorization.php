@@ -38,7 +38,7 @@ class ScheduledSmsResendAuthorization
             $current = $schedule->recipients()->lockForUpdate()->findOrFail($recipient->id);
             $invitee = app(ScheduledEventSmsService::class)->audienceQuery($event, $schedule->audience)
                 ->whereKey($current->invitee_id)->first();
-            if ($schedule->status !== 'scheduled' || $current->status !== 'pending' || ! $invitee
+            if ($schedule->send_mode !== ScheduledEventSms::MODE_RESEND || $schedule->status !== 'scheduled' || $current->status !== 'pending' || ! $invitee
                 || ! $this->matchesPhone($invitee, $current)) {
                 throw ValidationException::withMessages(['resend_reason' => 'Recipient or campaign is no longer eligible.']);
             }
@@ -87,7 +87,7 @@ class ScheduledSmsResendAuthorization
 
         return DB::transaction(function () use ($recipient): bool {
             $schedule = ScheduledEventSms::query()->lockForUpdate()->find($recipient->schedule_id);
-            if (! $schedule || $schedule->status !== 'processing') {
+            if (! $schedule || $schedule->send_mode !== ScheduledEventSms::MODE_RESEND || $schedule->status !== 'processing') {
                 return false;
             }
 
