@@ -48,3 +48,10 @@ Status: initial UI and guarded processing implemented; validation and deployment
 - Added persistent prior-log/recipient unique authorization, audited reserve and single-use consumption, transactional campaign creation and authorized SMS worker route. Integrated shared resend fields and preview into Invitees, Message Center and RSVP Tracker.
 - Normal first-send claims remain in place. Resend requires terminal typed prior evidence, same normalized phone, explicit reason and additional-charge confirmation. Generic failed records are treated as ambiguous.
 - Remaining before enabling: test the complete flow (including repeated jobs, automatic/manual overlap and new log attribution), cancellation reservation lifecycle, event deletion compatibility, PostgreSQL concurrency, UI runtime checks and Scheduled Messages identification. Existing 253-pass baseline predates these changes. No deployment or live sends.
+
+## UI and cancellation checkpoint
+
+- Simplified shared SMS composer: Send SMS / Resend SMS, optional reason (default audit reason), no redundant message or resend checkbox, dynamic submit labels. Existing toolbar recipient-scope confirmation retained.
+- Added resend labels in scheduled campaign history, cancellation of unconsumed reservations with retained authorization records, and partial unique index for active authorizations.
+- Event deletion preserves events with any scheduled SMS history, including cancelled campaigns, independently of the feature flag. Model guard and edit/list/bulk Filament warnings added. Existing deletion of events without scheduled SMS history is retained. Database foreign keys remain the final safeguard. Concurrent creation/deletion race and direct query deletion exception handling still need PostgreSQL and runtime validation; no historical rows removed.
+- Targeted test suite now contains 23 methods (including 10 added since baseline); execution pending. Previous verified baseline: 253 passed, 1538 assertions at 9bd0f63. Feature flag remains disabled. No staging/main merge or live SMS.
