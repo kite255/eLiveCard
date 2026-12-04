@@ -289,8 +289,9 @@ class InviteeInvitationService
                             $eligible->whereRaw('('.$delivery->expression().") = 'not_sent'")
                                 ->whereRaw('NOT ('.$delivery->submittedExpression().')');
                         } else {
-                            $eligible->whereRaw('('.$delivery->expression().") IN ('submitted','sent','delivered','read')")
-                                ->whereRaw($delivery->submittedExpression());
+                            // A successful provider submission may be recorded in the claim
+                            // before its receipt is available. Never infer delivery from it.
+                            $eligible->whereRaw('('.$delivery->expression().") IN ('submitted','sent','delivered','read')");
                         }
                         if (! $eligible->exists()) {
                             return 0;
