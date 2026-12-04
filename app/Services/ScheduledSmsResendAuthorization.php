@@ -75,6 +75,65 @@ class ScheduledSmsResendAuthorization
         });
     }
 
+    /**
+     * Consume an authorization exactly once, before any external side effect.
+     * A crash after consumption requires reconciliation, never automatic reuse.
+     */
+    public function consume(ScheduledEventSmsRecipient $recipient): bool
+    {
+        if (! config('scheduled_sms.enabled', false)) {
+            return false;
+        }
+
+        return DB::transaction(function () use ($recipient): bool {
+            $schedule = ScheduledEventSms::query()->lockForUpdate()->find($recipient->schedule_id);
+            if (! $schedule || $schedule->status !== 'processing') {
+                return false;
+            }
+
+            $current = $schedule->recipients()->lockForUpdate()->find($recipient->id);
+            if (! $current || $current->status !== 'sending' || ! $current->invitee_id) {
+                return false;
+            }
+
+            $authorization = DB::table('scheduled_sms_resend_authorizations')
+                ->where('recipient_id', $current->id)->lockForUpdate()->first();
+            $event = $schedule->event;
+            $actor = $schedule->creator;
+            if (! $authorization || $authorization->status !== 'authorized'
+                || ! $actor || ! $event || (int) $authorization->authorized_by !== (int) $actor->id
+                || ! $actor->canSendMessages() || ! $actor->canManageEvent($event)
+                || in_array($event->status, [\App\Models\Event::STATUS_DRAFT, \App\Models\Event::STATUS_CANCELLED], true)) {
+                return false;
+            }
+
+            $invitee = app(ScheduledEventSmsService::class)->audienceQuery($event, $schedule->audience)
+                ->whereKey($current->invitee_id)->first();
+            if (! $invitee || ! $this->matchesPhone($invitee, $current)) {
+                return false;
+            }
+
+            $prior = $this->policy->candidate($invitee, $schedule->purpose);
+            if (! $prior || (int) $prior->id !== (int) $authorization->prior_sms_log_id) {
+                return false;
+            }
+
+            // Audit and consumption commit together. Do not release the
+            // authorization when the provider outcome cannot be established.
+            if (! AuditLogService::record('sms.resend_consumed', $invitee, $event->id,
+                'Single-use authorization consumed before SMS submission.',
+                metadata: ['authorization_id' => $authorization->id, 'prior_sms_log_id' => $prior->id,
+                    'schedule_id' => $schedule->id], userId: $actor->id)) {
+                return false;
+            }
+
+            return DB::table('scheduled_sms_resend_authorizations')->where('id', $authorization->id)
+                ->where('status', 'authorized')->update([
+                    'status' => 'consumed', 'consumed_at' => now(), 'updated_at' => now(),
+                ]) === 1;
+        });
+    }
+
     private function matchesPhone(Invitee $invitee, ScheduledEventSmsRecipient $recipient): bool
     {
         return $this->sms->isTanzanianMobileNumber($invitee->phone)
