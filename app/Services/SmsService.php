@@ -161,6 +161,13 @@ class SmsService
             ];
         }
 
+        $thankYouClaim = config('scheduled_sms.enabled', false)
+            && in_array($type, ['thank_you', 'thank_you_sms'], true);
+        if ($thankYouClaim && ! app(ScheduledSmsDeliveryEvidence::class)->claimThankYou($invitee)) {
+            return ['success' => false, 'status' => 'skipped', 'type' => $type,
+                'error' => 'A prior thank-you attempt already exists.'];
+        }
+
         $auditOldValues = $invitee->only([
             'message_status',
             'sms_status',
@@ -251,6 +258,10 @@ class SmsService
                 ],
             );
 
+            if ($thankYouClaim) {
+                app(ScheduledSmsDeliveryEvidence::class)->finishThankYou($invitee, ['success' => true, 'status' => $status]);
+            }
+
             return array_merge($response, [
                 'success' => true,
                 'status' => $status,
@@ -318,6 +329,10 @@ class SmsService
                 'reference' => $reference,
                 'error' => $e->getMessage(),
             ]);
+
+            if ($thankYouClaim) {
+                app(ScheduledSmsDeliveryEvidence::class)->finishThankYou($invitee, ['success' => false]);
+            }
 
             return [
                 'success' => false,
