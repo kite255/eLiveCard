@@ -95,21 +95,10 @@ class SendScheduledEventSmsRecipient implements ShouldQueue
                 return;
             }
 
-            if ($schedule->purpose === 'thank_you') {
-                // Share the existing automatic thank-you claim. Do not
-                // release it after an uncertain provider response.
-                $claimed = DB::table('automatic_thank_you_sends')->insertOrIgnore([
-                    'event_id' => $event->id,
-                    'invitee_id' => $invitee->id,
-                    'channel' => 'sms',
-                    'status' => 'attempted',
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-                if (! $claimed) {
-                    $this->finish('skipped', 'Thank-you SMS already attempted.');
-                    return;
-                }
+            if ($schedule->purpose === 'thank_you'
+                && ! app(ScheduledSmsDeliveryEvidence::class)->claimThankYou($invitee)) {
+                $this->finish('skipped', 'Thank-you SMS already attempted.');
+                return;
             }
 
             $result = $sms->sendCustomMessage($invitee, $schedule->message, $schedule->purpose);
@@ -120,15 +109,7 @@ class SendScheduledEventSmsRecipient implements ShouldQueue
             }
 
             if ($schedule->purpose === 'thank_you') {
-                DB::table('automatic_thank_you_sends')
-                    ->where('event_id', $event->id)
-                    ->where('invitee_id', $invitee->id)
-                    ->where('channel', 'sms')
-                    ->update([
-                        'status' => ($result['success'] ?? false) ? 'sent' : 'failed',
-                        'error' => ($result['success'] ?? false) ? null : 'Submission not confirmed; manual review required.',
-                        'updated_at' => now(),
-                    ]);
+                app(ScheduledSmsDeliveryEvidence::class)->finishThankYou($invitee, $result);
             }
             // A negative outcome can be ambiguous after a provider timeout.
             // Never automatically release a sending claim for retry.
