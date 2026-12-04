@@ -150,9 +150,9 @@ class InviteeUploadsRelationManager extends RelationManager
                         Forms\Components\FileUpload::make('file_path')
                             ->label('Photo')
                             ->image()
-                            ->disk('public')
-                            ->directory(fn (): string => 'events/' . $this->getOwnerRecord()->id . '/invitee-uploads')
-                            ->visibility('public')
+                            ->disk(fn (?InviteeUpload $record): string => $record?->file_path ? $record->storageDisk() : 'local')
+                            ->directory(fn (?InviteeUpload $record): string => $record?->storageDisk() === 'public' ? 'events/' . $this->getOwnerRecord()->id . '/invitee-uploads' : 'invitee-media/events/' . $this->getOwnerRecord()->id)
+                            ->visibility('private')
                             ->imageEditor()
                             ->maxSize(5120)
                             ->columnSpanFull(),
