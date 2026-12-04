@@ -33,19 +33,16 @@
         ? $formattedTime.' - '.$formattedEndTime
         : $formattedTime;
 
-    $venue = $event?->venue_name
-        ?? $event?->venue
-        ?? $event?->location
-        ?? ($language === 'sw' ? 'Mahali patatajwa' : 'Venue will be shared');
+    $venue = collect([$event?->venue_name, $event?->venue, $event?->location])->first(fn ($value) => filled($value));
 
     $venueAddress = $event?->venue_address ?? null;
-    $hasVenue = filled($event?->venue_name) || filled($venueAddress);
+    $hasVenue = filled($venue) || filled($venueAddress);
     $dressCode = $event?->dress_code ?? null;
     $googleMapsLink = $event?->google_maps_link
         ?? $event?->map_link
         ?? null;
 
-    $hasDirections = $hasVenue || (is_string($googleMapsLink) && filter_var($googleMapsLink, FILTER_VALIDATE_URL) && in_array(parse_url($googleMapsLink, PHP_URL_SCHEME), ['https', 'http'], true));
+    $hasDirections = (is_string($googleMapsLink) && filter_var($googleMapsLink, FILTER_VALIDATE_URL) && in_array(parse_url($googleMapsLink, PHP_URL_SCHEME), ['https', 'http'], true));
 
     $cardTypeName = $invitee->cardType->name
         ?? $invitee->card_type
@@ -329,7 +326,7 @@
         .soft-card {
             background: #FFFFFF;
             border: 1px solid #E5E7EB;
-            box-shadow: 0 14px 35px rgba(15, 23, 42, 0.07);
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.035);
         }
 
         .hero-card {
@@ -340,11 +337,11 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            min-height: 48px;
+            min-height: 44px;
             border-radius: 16px;
             padding: 0.75rem 1rem;
             font-size: 0.92rem;
-            font-weight: 800;
+            font-weight: 600;
             text-align: center;
             transition: transform 0.16s ease, opacity 0.16s ease;
         }
@@ -356,7 +353,7 @@
         .section-title {
             color: var(--elive-blue);
             font-size: 1.08rem;
-            font-weight: 900;
+            font-weight: 600;
             line-height: 1.3;
         }
 
@@ -423,16 +420,6 @@
             >
         </a>
 
-        <div class="min-w-0 flex-1 px-3">
-            <h1 class="truncate text-lg font-black text-white">
-                {{ $t['private_invitation'] }}
-            </h1>
-
-            <p class="truncate text-xs font-semibold text-white/70">
-                {{ $invitee->name }}
-            </p>
-        </div>
-
         <div class="flex shrink-0 items-center gap-2">
             <div class="flex rounded-full bg-white/10 p-1 ring-1 ring-white/15">
                 <a
@@ -458,115 +445,75 @@
                 </a>
             </div>
 
-            @unless ($eventCompleted)
-            <a
-                href="{{ request()->fullUrlWithQuery(['section' => 'rsvp']) }}#rsvp"
-                class="rounded-full bg-[#FD9618] px-3 py-2 text-xs font-black text-white"
-            >
-                {{ $t['rsvp'] }}
-            </a>
-            @endunless
         </div>
     </div>
 </header>
 
 <main id="top" class="page-shell safe-x pb-10 pt-3">
-    <section class="hero-card relative overflow-hidden rounded-[30px] px-5 py-6 text-white shadow-xl">
-        <div class="absolute -right-14 -top-14 h-44 w-44 rounded-full bg-white/[0.08]"></div>
-        <div class="absolute -bottom-20 -left-20 h-56 w-56 rounded-full bg-[#FD9618]/15"></div>
-
-        <div class="relative text-center">
-            <p class="text-xs font-black uppercase tracking-[0.24em] text-[#FD9618]">
-                {{ $eventCompleted ? ($language === 'sw' ? 'Kumbukumbu za tukio' : 'Event memories') : ($eventInProgress ? ($language === 'sw' ? 'Karibu' : 'Welcome') : $t['you_are_invited']) }}
-            </p>
-
-            <h1 class="mt-3 text-2xl font-black leading-tight sm:text-3xl">
-                {{ $eventName }}
-            </h1>
-
-            <p class="mt-3 text-sm font-semibold text-white/80">
-                {{ $t['hello'] }} {{ $invitee->name }}
-            </p>
-            @if ($eventCompleted)
-                <p class="mt-2 text-sm text-white/80">{{ $language === 'sw' ? 'Asante kwa kuwa sehemu ya tukio letu.' : 'Thank you for being part of our event.' }}</p>
-            @endif
-
-
-            <div class="mt-5 grid grid-cols-1 gap-3 text-left sm:grid-cols-2">
-                <div class="rounded-3xl bg-white/10 p-4 ring-1 ring-white/10">
-                    <p class="text-[11px] font-black uppercase text-white/70">
-                        {{ $t['date'] }}
-                    </p>
-
-                    <p class="mt-1 text-sm font-black">
-                        {{ $formattedDate }}
-                    </p>
-                </div>
-
-                <div class="rounded-3xl bg-white/10 p-4 ring-1 ring-white/10">
-                    <p class="text-[11px] font-black uppercase text-white/70">
-                        {{ $t['time'] }}
-                    </p>
-
-                    <p class="mt-1 text-sm font-black">
-                        {{ $timeDisplay }}
-                    </p>
-                </div>
+    <section class="hero-card rounded-2xl p-4 text-white">
+        <h1 class="text-center text-xl font-semibold leading-tight">{{ $eventName }}</h1>
+        <p class="mt-1 text-center text-sm text-white/80">
+            {{ $eventCompleted ? ($language === 'sw' ? 'Asante kwa kuwa sehemu ya tukio letu.' : 'Thank you for being part of our celebration.') : ($eventInProgress ? ($language === 'sw' ? 'Karibu kwenye tukio letu.' : 'Welcome to our celebration.') : ($language === 'sw' ? 'Tunatarajia kusherehekea pamoja nawe.' : 'We look forward to celebrating with you.')) }}
+        </p>
+        @if ($eventDate || (!$eventCompleted && $eventTime))
+            <div class="mt-4 flex items-center gap-2 text-sm">
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>
+                <span>{{ $eventDate ? $formattedDate : '' }}{{ $eventDate && !$eventCompleted && $eventTime ? ' · ' : '' }}{{ !$eventCompleted && $eventTime ? $formattedTime : '' }}</span>
             </div>
-
-            <div class="mt-3 rounded-3xl bg-white/10 p-4 text-left ring-1 ring-white/10">
-                <p class="text-[11px] font-black uppercase text-white/70">
-                    {{ $t['venue'] }}
-                </p>
-
-                <p class="mt-1 text-base font-black">
-                    {{ $venue }}
-                </p>
-
-                @if ($venueAddress)
-                    <p class="mt-1 text-xs font-semibold text-white/65">
-                        {{ $venueAddress }}
-                    </p>
+        @endif
+        @if ($hasVenue || (!$eventCompleted && $hasDirections))
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+                @if ($hasVenue)
+                    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                    <div class="min-w-0 flex-1 text-sm">
+                        @if (filled($venue))<p class="font-medium break-words">{{ $venue }}</p>@endif
+                        @if (filled($venueAddress) && $venueAddress !== $venue)<p class="text-xs text-white/80 break-words">{{ $venueAddress }}</p>@endif
+                    </div>
+                @endif
+                @if (!$eventCompleted && $hasDirections)
+                    <a href="{{ route('invitee.location', $invitee->short_code) }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-[44px] items-center gap-1 rounded-lg bg-[#FD9618] px-3 text-xs font-semibold text-[#213B73]">{{ $language === 'sw' ? 'Maelekezo' : 'Directions' }}</a>
                 @endif
             </div>
-        </div>
+        @endif
     </section>
+    @if ($eventCompleted && (($showPhotoUpload ?? false) || ($showWishes ?? false)))
+        <nav class="mt-3 flex gap-2" aria-label="{{ $language === 'sw' ? 'Kumbukumbu' : 'Memories' }}">
+            @if ($showPhotoUpload ?? false)
+                <a href="{{ request()->fullUrlWithQuery(['section' => 'gallery']) }}#gallery" class="soft-card flex-1 rounded-xl p-3 text-center text-sm font-semibold text-[#213B73]">{{ $language === 'sw' ? 'Picha' : 'Photo gallery' }}</a>
+            @endif
+            @if ($showWishes ?? false)
+                <a href="{{ request()->fullUrlWithQuery(['section' => 'wishes']) }}#wishes" class="soft-card flex-1 rounded-xl p-3 text-center text-sm font-semibold text-[#213B73]">{{ $language === 'sw' ? 'Salamu' : 'Share wishes' }}</a>
+            @endif
+        </nav>
+    @endif
 
-    <section id="invitation" class="soft-card mt-4 rounded-[28px] p-5">
+    <section id="invitation" class="soft-card mt-3 rounded-2xl p-4">
         <h2 class="section-title">
-            {{ $t['invitation_card'] }}
+            {{ $language === 'sw' ? 'Mwaliko wako' : 'Your invitation' }}
         </h2>
 
         <p class="mt-1 text-sm muted">
-            {{ $t['view_card_help'] }}
+            {{ $t['hello'] }}, {{ $invitee->name }}
         </p>
 
         @if ($generatedCardUrl)
-            <details class="mt-3"><summary class="cursor-pointer text-sm font-semibold">{{ $language === 'sw' ? 'Onyesha picha ya kadi' : 'Preview card' }}</summary>
-            <div class="mt-3 overflow-hidden rounded-[24px] bg-slate-50 ring-1 ring-slate-200">
-                <img
-                    src="{{ $generatedCardUrl }}"
-                    alt="{{ $language === 'sw' ? 'Kadi ya mwaliko ya' : 'Invitation card for' }} {{ $invitee->name }}"
-                    class="h-auto w-full object-contain"
-                    loading="lazy"
-                >
-            </div></details>
-
+            <div class="mt-3 flex gap-2">
             <a
                 href="{{ $publicCardUrl ?: $generatedCardUrl }}"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="btn mt-4 w-full bg-[#213B73] text-white"
+                class="btn min-w-0 flex-1 bg-[#213B73] text-white"
             >
                 {{ $eventInProgress ? ($language === 'sw' ? 'Fungua kadi kwa ajili ya kuingia' : 'Open card for entry') : $t['view_invitation_card'] }}
             </a>
             @if (filled($invitee->serial_number))
-                <a href="{{ route('public.card.download', $invitee->serial_number) }}" class="btn mt-2 w-full ring-1 ring-slate-200">
-                    {{ $language === 'sw' ? 'Pakua kadi' : 'Save card' }}
+                <a href="{{ route('public.card.download', $invitee->serial_number) }}" class="btn shrink-0 ring-1 ring-slate-200 text-[#213B73]">
+                    {{ $language === 'sw' ? 'Pakua' : 'Save' }}
                 </a>
             @endif
+            </div>
         @else
-            <div class="mt-5 rounded-[24px] bg-slate-50 p-5 text-center ring-1 ring-slate-200">
+            <div class="mt-3 rounded-xl bg-slate-50 p-5 text-center ring-1 ring-slate-200">
                 <p class="font-black text-slate-800">
                     {{ $t['card_preparing'] }}
                 </p>
@@ -579,14 +526,10 @@
     </section>
 
 
-    @if ($eventInProgress && ($hasDirections || filled($tableNumber)))
-        <section class="soft-card mt-3 rounded-2xl p-4">
-            @if (filled($tableNumber))
-                <p class="text-sm font-semibold">{{ $t['table'] }}: {{ $tableNumber }}</p>
-            @endif
-            @if ($hasDirections)
-                <a href="{{ route('invitee.location', $invitee->short_code) }}" target="_blank" rel="noopener noreferrer" class="btn mt-2 w-full bg-[#213B73] text-white">{{ $t['open_location'] }}</a>
-            @endif
+    @if ($eventInProgress && filled($tableNumber))
+        <section class="soft-card mt-3 rounded-xl p-3 text-sm">
+            <span class="text-slate-500">{{ $t['table'] }}</span>
+            <strong class="ml-2 text-[#213B73]">{{ $tableNumber }}</strong>
         </section>
     @endif
 
@@ -602,9 +545,11 @@
             'contact' => $t['organizer_contact'],
         ];
         $sections = array_intersect_key($labels, array_flip($availableSections));
+        $navigation = array_diff_key($sections, array_flip(['details', 'countdown', ...($eventCompleted ? ['rsvp', 'gallery', 'wishes'] : [])]));
     @endphp
+    @if ($navigation)
     <nav aria-label="{{ $language === 'sw' ? 'Sehemu za mwaliko' : 'Invitation sections' }}" class="mt-4 flex flex-wrap gap-2">
-        @foreach ($sections as $key => $label)
+        @foreach ($navigation as $key => $label)
             <a href="{{ request()->fullUrlWithQuery(['section' => $key]) }}#{{ $key }}"
                 @if ($activeSection === $key) aria-current="page" @endif
                 class="flex-1 basis-auto rounded-xl px-3 py-2.5 text-center text-sm font-semibold {{ $activeSection === $key ? 'bg-[#213B73] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200' }}">
@@ -612,6 +557,7 @@
             </a>
         @endforeach
     </nav>
+    @endif
     @if (session('success') || session('warning') || $errors->any())
     <div class="mt-4 space-y-3">
         @if (session('success'))
@@ -669,7 +615,7 @@
         </section>
     @endif
 
-    @if ($activeSection === 'rsvp')
+    @if (!$eventCompleted && $activeSection === 'rsvp')
     <section id="rsvp" class="soft-card mt-4 rounded-[28px] p-5 scroll-mt-24">
         @if ($eventCompleted)
             <h2 class="section-title">{{ $language === 'sw' ? 'Uthibitisho umefungwa' : 'Attendance confirmation closed' }}</h2>
@@ -717,59 +663,37 @@
     </section>
     @endif
 
-    @if ($activeSection === 'details')
-    <section id="details" class="soft-card mt-4 rounded-[28px] p-5">
-        <h2 class="section-title">
-            {{ $t['event_details'] }}
-        </h2>
-
-        <div class="details-grid mt-5">
-            <div class="detail-tile">
-                <p class="detail-label">{{ $t['card_type'] }}</p>
-                <p class="detail-value">{{ $cardTypeName }}</p>
+    @if ($hasCountdown)
+        <section id="countdown" class="soft-card mt-3 rounded-xl p-3">
+            <p class="text-center text-xs text-slate-500">{{ $t['event_starts_in'] }}</p>
+            <div id="countdownBox" data-target="{{ $countdownTarget }}" class="mt-2 grid grid-cols-4 gap-2 text-center">
+                @foreach (['Days' => $t['days'], 'Hours' => $t['hours'], 'Minutes' => $t['minutes'], 'Seconds' => ($language === 'sw' ? 'Sekunde' : 'Seconds')] as $unit => $label)
+                    <div class="rounded-lg bg-slate-50 py-2">
+                        <p id="countdown{{ $unit }}" class="text-xl font-semibold tabular-nums text-[#213B73]">--</p>
+                        <p class="text-[10px] text-slate-500">{{ $label }}</p>
+                    </div>
+                @endforeach
             </div>
-
-            <div class="detail-tile">
-                <p class="detail-label">{{ $t['allowed_guests'] }}</p>
-                <p class="detail-value">{{ $allowedGuests }}</p>
-            </div>
-
-            @if ($tableNumber)
-                <div class="detail-tile">
-                    <p class="detail-label">{{ $t['table'] }}</p>
-                    <p class="detail-value">{{ $tableNumber }}</p>
-                </div>
-            @endif
-
-            @if (filled($dressCode))
-                <div class="detail-tile">
-                    <p class="detail-label">{{ $t['dress_code'] }}</p>
-                    <p class="detail-value">{{ $dressCode }}</p>
-                </div>
-            @endif
-
-            <div class="detail-tile sm:col-span-2">
-                <p class="detail-label">{{ $t['serial_number'] }}</p>
-
-                <p class="detail-value font-mono tracking-wide">
-                    {{ filled($serialNumber) ? $serialNumber : $t['not_assigned'] }}
-                </p>
-            </div>
-        </div>
-
-        @if ($hasDirections)
-            <a
-                href="{{ route('invitee.location', $invitee->short_code) }}"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="btn mt-4 w-full bg-[#FD9618] text-white"
-            >
-                {{ $t['open_location'] }}
-            </a>
-        @endif
-    </section>
-
+            <p id="countdownMessage" class="sr-only"></p>
+        </section>
     @endif
+
+    <details id="details" class="soft-card mt-3 rounded-xl p-3 scroll-mt-20" @if(request()->query('section') === 'details') open @endif>
+        <summary class="cursor-pointer text-sm font-semibold text-[#213B73]">{{ $t['event_details'] }}</summary>
+        <dl class="mt-3 divide-y divide-slate-100 text-sm">
+            <div class="flex justify-between gap-3 py-2"><dt class="muted">{{ $t['card_type'] }}</dt><dd class="text-right font-medium">{{ $cardTypeName }}</dd></div>
+            <div class="flex justify-between gap-3 py-2"><dt class="muted">{{ $t['allowed_guests'] }}</dt><dd class="font-medium">{{ $allowedGuests }}</dd></div>
+            @if (!$eventCompleted && !$eventInProgress && filled($tableNumber))
+                <div class="flex justify-between gap-3 py-2"><dt class="muted">{{ $t['table'] }}</dt><dd>{{ $tableNumber }}</dd></div>
+            @endif
+            @if (!$eventCompleted && filled($dressCode))
+                <div class="flex justify-between gap-3 py-2"><dt class="muted">{{ $t['dress_code'] }}</dt><dd class="text-right">{{ $dressCode }}</dd></div>
+            @endif
+            @if (filled($serialNumber))
+                <div class="flex justify-between gap-3 py-2"><dt class="muted">{{ $t['serial_number'] }}</dt><dd class="break-all text-right font-medium">{{ $serialNumber }}</dd></div>
+            @endif
+        </dl>
+    </details>
 
     @if ($activeSection === 'story' && $showLoveStory && filled($loveStory))
         <section id="story" class="soft-card mt-4 rounded-[28px] p-5">
@@ -790,55 +714,6 @@
                     @endif
                 @endforeach
             </div>
-        </section>
-    @endif
-
-    @if ($hasCountdown && $activeSection === 'countdown')
-        <section id="countdown" class="mt-4 rounded-[28px] bg-[#213B73] p-5 text-white shadow-xl">
-            <div class="flex items-start justify-between gap-3">
-                <div>
-                    <h2 class="text-lg font-black">
-                        {{ $t['countdown'] }}
-                    </h2>
-
-                    <p class="mt-1 text-sm text-white/65">
-                        {{ $t['event_starts_in'] }}
-                    </p>
-                </div>
-
-                <span class="rounded-2xl bg-[#FD9618] px-3 py-2 text-right text-xs font-black text-white">
-                    <span class="block">{{ $formattedDate }}</span>
-                    <span class="block text-[11px] text-white/85">
-                        {{ $timeDisplay }}
-                    </span>
-                </span>
-            </div>
-
-            <div
-                id="countdownBox"
-                data-target="{{ $countdownTarget }}"
-                class="countdown-grid mt-5"
-            >
-                <div class="rounded-3xl bg-white/10 p-4 text-center ring-1 ring-white/10">
-                    <p id="countdownDays" class="text-2xl font-black">--</p>
-                    <p class="mt-1 text-[11px] font-bold text-white/55">{{ $t['days'] }}</p>
-                </div>
-
-                <div class="rounded-3xl bg-white/10 p-4 text-center ring-1 ring-white/10">
-                    <p id="countdownHours" class="text-2xl font-black">--</p>
-                    <p class="mt-1 text-[11px] font-bold text-white/55">{{ $t['hours'] }}</p>
-                </div>
-
-                <div class="rounded-3xl bg-white/10 p-4 text-center ring-1 ring-white/10">
-                    <p id="countdownMinutes" class="text-2xl font-black">--</p>
-                    <p class="mt-1 text-[11px] font-bold text-white/55">{{ $t['minutes'] }}</p>
-                </div>
-            </div>
-
-            <p
-                id="countdownMessage"
-                class="mt-4 text-center text-sm font-bold text-white/75"
-            ></p>
         </section>
     @endif
 
@@ -1018,6 +893,7 @@
         const daysEl = document.getElementById('countdownDays');
         const hoursEl = document.getElementById('countdownHours');
         const minutesEl = document.getElementById('countdownMinutes');
+        const secondsEl = document.getElementById('countdownSeconds');
 
         if (!targetValue) {
             message.textContent = @json($language === 'sw' ? 'Tarehe ya tukio itatolewa hivi karibuni.' : 'Event date will be shared soon.');
@@ -1057,11 +933,12 @@
             daysEl.textContent = twoDigits(days);
             hoursEl.textContent = twoDigits(hours);
             minutesEl.textContent = twoDigits(minutes);
+            secondsEl.textContent = twoDigits(Math.floor((distance / 1000) % 60));
             message.textContent = @json($language === 'sw' ? 'Tunatarajia kukuona.' : 'We look forward to seeing you.');
         }
 
         updateCountdown();
-        setInterval(updateCountdown, 60000);
+        setInterval(updateCountdown, 1000);
     })();
 </script>
 </body>
