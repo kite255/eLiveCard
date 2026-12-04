@@ -11,7 +11,7 @@
             @if ($imageUrl && $showGradient)
                 <img src="{{ $imageUrl }}" alt="" referrerpolicy="no-referrer"
                     x-show="!failed" x-on:error="failed = true"
-                    style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:{{ $coverPosition }};z-index:-2">
+                    style="position:absolute;inset:0;width:100%;height:100%;object-fit:{{ $coverFit }};object-position:{{ $coverObjectPosition }};z-index:-2">
                 <div x-show="!failed" aria-hidden="true"
                     style="position:absolute;inset:0;z-index:-1;background:{{ $gradient }}"></div>
             @endif
