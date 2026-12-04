@@ -35,7 +35,7 @@ class ScheduledSmsTestService
         ]);
         $sample->setRelation('event', $event);
         $sample->setRelation('cardType', null);
-        $values = EliveMessagePlaceholders::replacements($sample);
+        $values = EliveMessagePlaceholders::replacements($sample, readOnly: true);
         $values['#PRIVATE_INVITATION_URL#'] = 'https://example.invalid/invitation';
         $values['#RSVP_URL#'] = 'https://example.invalid/rsvp';
         $values['#CARD_TYPE#'] = 'Sample Card';
