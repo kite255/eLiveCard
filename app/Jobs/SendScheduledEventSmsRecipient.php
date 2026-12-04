@@ -107,8 +107,13 @@ class SendScheduledEventSmsRecipient implements ShouldQueue, ShouldBeUnique
                 return;
             }
 
-            $isResend = DB::table('scheduled_sms_resend_authorizations')
-                ->where('recipient_id', $recipient->id)->exists();
+            $hasAuthorization = $recipient->resendAuthorization()->exists();
+            $isResend = $schedule->send_mode === ScheduledEventSms::MODE_RESEND;
+            if (! in_array($schedule->send_mode, [ScheduledEventSms::MODE_NORMAL, ScheduledEventSms::MODE_RESEND], true)
+                || $isResend !== $hasAuthorization) {
+                $this->finish('review_required', 'Campaign sending mode and authorization do not match.');
+                return;
+            }
 
             $result = $isResend
                 ? $sms->sendAuthorizedScheduledResend($recipient)
