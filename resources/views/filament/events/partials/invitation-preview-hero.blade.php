@@ -7,7 +7,7 @@
 
         <div class="relative isolate overflow-hidden rounded-xl p-4 text-white"
             style="background:#213B73;overflow-wrap:anywhere;"
-            x-bind:style="{{ $imageUrl && $showGradient ? "!failed ? 'display:flex;flex-direction:column;justify-content:flex-end;min-height:220px' : ''" : "''" }}">
+            x-bind:style="{{ $imageUrl && $showGradient ? "!failed ? 'display:flex;flex-direction:column;justify-content:flex-end;min-height:220px;padding-top:5rem' : ''" : "''" }}">
             @if ($imageUrl && $showGradient)
                 <img src="{{ $imageUrl }}" alt="" referrerpolicy="no-referrer"
                     x-show="!failed" x-on:error="failed = true"
@@ -27,11 +27,18 @@
                         <p class="text-xs">{{ $venueAddress }}</p>
                     @endif
                 @endif
-                @if ($calendarAvailable)
-                    <div class="mt-2">
-                        <button type="button" disabled class="inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3 text-xs font-semibold" style="color:white;border-color:rgba(255,255,255,.4)">
-                            <x-heroicon-o-calendar-days class="h-4 w-4"/> Add to calendar
-                        </button>
+                @if (($directionsAvailable ?? false) || $calendarAvailable)
+                    <div class="mt-3 flex gap-2">
+                        @if ($directionsAvailable ?? false)
+                            <button type="button" disabled class="flex flex-1 min-h-[44px] items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold" style="color:white;border-color:rgba(255,255,255,.55);background:rgba(12,23,44,.35)">
+                                <x-heroicon-o-map-pin class="h-4 w-4"/> Directions
+                            </button>
+                        @endif
+                        @if ($calendarAvailable)
+                            <button type="button" disabled class="flex flex-1 min-h-[44px] items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold" style="color:white;border-color:rgba(255,255,255,.55);background:rgba(12,23,44,.35)">
+                                <x-heroicon-o-calendar-days class="h-4 w-4"/> Add to calendar
+                            </button>
+                        @endif
                     </div>
                 @endif
                 @if ($showHeroMessage)
