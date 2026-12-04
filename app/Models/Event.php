@@ -189,6 +189,27 @@ class Event extends Model
 
     protected static function booted(): void
     {
+        static::saving(function (Event $event): void {
+            // Filament/Livewire can submit null for a cleared toggle. The database
+            // requires a boolean, and an explicitly cleared toggle means disabled.
+            foreach (['show_hero_message', 'show_cover_gradient'] as $field) {
+                if (array_key_exists($field, $event->getAttributes()) && $event->getAttribute($field) === null) {
+                    $event->setAttribute($field, false);
+                }
+            }
+
+            // Do not replace an omitted setting on a partial update or hidden form field.
+            if (array_key_exists('cover_image_position', $event->getAttributes())
+                && $event->getAttribute('cover_image_position') === null) {
+                $event->setAttribute('cover_image_position', 'center');
+            }
+            if (array_key_exists('cover_gradient_opacity', $event->getAttributes())
+                && $event->getAttribute('cover_gradient_opacity') === null) {
+                $event->setAttribute('cover_gradient_opacity', self::DEFAULT_COVER_GRADIENT_OPACITY);
+            }
+        });
+
+
         static::deleting(function (Event $event): void {
             if ($reason = $event->scheduledSmsDeletionBlockReason()) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['event' => $reason]);
