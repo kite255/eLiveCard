@@ -1488,10 +1488,12 @@ class InviteesRelationManager extends RelationManager
                     ->modalDescription('This will queue card generation only for invitees whose card is missing, failed, or not yet generated.')
                     ->modalSubmitActionLabel('Generate Cards')
                     ->action(function (): void {
+                        abort_unless($this->canGenerateCardsForOwner(), 403);
                         $event = $this->getOwnerRecord();
 
                         $invitees = Invitee::query()
                             ->where('event_id', $event->id)
+                            ->where('card_status', Invitee::CARD_STATUS_ACTIVE)
                             ->with(['latestGeneratedCard'])
                             ->get();
 
@@ -1603,9 +1605,10 @@ class InviteesRelationManager extends RelationManager
                         ->label('Refresh Status')
                         ->icon('heroicon-o-arrow-path')
                         ->action(function (): void {
+                            $this->dispatch('$refresh');
                             $this->brandedNotification()
                                 ->title('eLive Card • Status refreshed')
-                                ->body('The invitee and card generation statuses have been refreshed.')
+                                ->body('Latest saved invitee and card statuses loaded. Provider delivery callbacks may still be pending.')
                                 ->success()
                                 ->send();
                         }),
