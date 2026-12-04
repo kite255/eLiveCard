@@ -11,22 +11,24 @@
             @if ($imageUrl && $showGradient)
                 <img src="{{ $imageUrl }}" alt="" referrerpolicy="no-referrer"
                     x-show="!failed" x-on:error="failed = true"
-                    style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;z-index:-2">
+                    style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:{{ $coverPosition }};z-index:-2">
                 <div x-show="!failed" aria-hidden="true"
                     style="position:absolute;inset:0;z-index:-1;background:{{ $gradient }}"></div>
             @endif
             <div x-bind:style="{{ $imageUrl && $showGradient ? "!failed ? 'text-align:left' : 'text-align:center'" : "'text-align:center'" }}"
                 @if ($imageUrl && $showGradient && $lowOpacity) style="text-shadow:0 1px 3px #000,0 0 7px rgba(0,0,0,.9)" @endif>
-                <p class="text-2xl font-semibold leading-tight">{{ $eventTitle }}</p>
+                <p class="text-xl font-semibold leading-tight">{{ $eventTitle }}</p>
                 @if (filled($dateLabel))
                     <p class="mt-2 text-sm">{{ $dateLabel }}</p>
                 @endif
-                <p class="mt-2 text-sm">{{ $message }}</p>
                 @if (filled($venue) || filled($venueAddress ?? null))
-                    <p class="mt-3 text-sm">{{ $venue }}</p>
+                    <p class="mt-2 text-sm">{{ $venue }}</p>
                     @if (filled($venueAddress ?? null) && $venueAddress !== $venue)
                         <p class="text-xs">{{ $venueAddress }}</p>
                     @endif
+                @endif
+                @if ($showHeroMessage)
+                    <p class="mt-2 text-sm">{{ $message }}</p>
                 @endif
             </div>
         </div>
