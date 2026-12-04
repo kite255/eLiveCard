@@ -42,6 +42,8 @@ class Event extends Model
         'show_cover_image',
         'show_hero_message',
         'cover_image_position',
+        'cover_image_horizontal_position',
+        'cover_image_fit',
         'show_cover_gradient',
         'cover_gradient_color',
         'cover_gradient_opacity',
@@ -202,6 +204,14 @@ class Event extends Model
             if (array_key_exists('cover_image_position', $event->getAttributes())
                 && $event->getAttribute('cover_image_position') === null) {
                 $event->setAttribute('cover_image_position', 'center');
+            }
+            foreach ([
+                'cover_image_horizontal_position' => $event->effectiveCoverImageHorizontalPosition(),
+                'cover_image_fit' => $event->effectiveCoverImageFit(),
+            ] as $field => $value) {
+                if (array_key_exists($field, $event->getAttributes())) {
+                    $event->setAttribute($field, $value);
+                }
             }
             if (array_key_exists('cover_gradient_opacity', $event->getAttributes())
                 && $event->getAttribute('cover_gradient_opacity') === null) {
@@ -1349,6 +1359,39 @@ class Event extends Model
         return is_string($position) && array_key_exists($position, self::coverImagePositions())
             ? $position
             : 'center';
+    }
+
+    public static function coverImageHorizontalPositions(): array
+    {
+        return ['left' => 'Left', 'center' => 'Centre', 'right' => 'Right'];
+    }
+
+    public static function coverImageFits(): array
+    {
+        return ['cover' => 'Fill banner', 'contain' => 'Fit entire image'];
+    }
+
+    public function effectiveCoverImageHorizontalPosition(): string
+    {
+        $position = $this->cover_image_horizontal_position;
+
+        return is_string($position) && array_key_exists($position, self::coverImageHorizontalPositions())
+            ? $position
+            : 'center';
+    }
+
+    public function effectiveCoverImageFit(): string
+    {
+        $fit = $this->cover_image_fit;
+
+        return is_string($fit) && array_key_exists($fit, self::coverImageFits())
+            ? $fit
+            : 'cover';
+    }
+
+    public function effectiveCoverImageObjectPosition(): string
+    {
+        return $this->effectiveCoverImageHorizontalPosition().' '.$this->effectiveCoverImagePosition();
     }
 
     public function shouldShowCoverImage(): bool
