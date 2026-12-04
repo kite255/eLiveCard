@@ -226,7 +226,7 @@ class SendEventMessage extends Page
                 ->visible(fn (): bool => $this->canComposeScheduledSms())
                 ->form(fn (): array => $this->scheduledSmsFields(false))
                 ->modalHeading('Compose Reminder SMS')
-                ->modalSubmitActionLabel('Submit SMS')
+                ->modalSubmitActionLabel(fn (): string => \App\Filament\Support\ScheduledSmsResendFields::submitLabel(end($this->mountedActionsData) ?: []))
                 ->action(fn (array $data) => $this->saveScheduledSms($data, false)),
 
             Action::make('composeScheduledThankYou')
@@ -235,7 +235,7 @@ class SendEventMessage extends Page
                 ->visible(fn (): bool => $this->canComposeScheduledSms())
                 ->form(fn (): array => $this->scheduledSmsFields(true))
                 ->modalHeading('Compose Thank You SMS')
-                ->modalSubmitActionLabel('Submit SMS')
+                ->modalSubmitActionLabel(fn (): string => \App\Filament\Support\ScheduledSmsResendFields::submitLabel(end($this->mountedActionsData) ?: []))
                 ->action(fn (array $data) => $this->saveScheduledSms($data, true)),
 
             Action::make('sendRsvpReminderSms')
