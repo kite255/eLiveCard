@@ -40,6 +40,8 @@ class Event extends Model
         'program',
         'organizer_phone',
         'show_cover_image',
+        'show_cover_gradient',
+        'cover_gradient_color',
         'show_love_story',
         'show_program',
         'show_countdown',
@@ -107,6 +109,7 @@ class Event extends Model
 
         // Invitee digital page toggles
         'show_cover_image' => 'boolean',
+        'show_cover_gradient' => 'boolean',
         'show_love_story' => 'boolean',
         'show_program' => 'boolean',
         'show_countdown' => 'boolean',
@@ -1257,6 +1260,34 @@ class Event extends Model
     | Invitee Digital Page Helpers
     |--------------------------------------------------------------------------
     */
+
+    public const DEFAULT_COVER_GRADIENT_COLOR = '#0C172C';
+
+    public function shouldShowCoverGradient(): bool
+    {
+        return (bool) ($this->show_cover_gradient ?? true);
+    }
+
+    public static function normalizeCoverGradientColor(mixed $color): string
+    {
+        if (! is_string($color) || ! preg_match('/^#[0-9a-fA-F]{6}$/D', $color)) {
+            return self::DEFAULT_COVER_GRADIENT_COLOR;
+        }
+
+        // Darken bright custom colors while retaining their hue for white overlay text.
+        $rgb = array_map('hexdec', str_split(substr($color, 1), 2));
+        $max = max($rgb);
+        if ($max > 112) {
+            $rgb = array_map(fn ($value) => (int) round($value * 112 / $max), $rgb);
+        }
+
+        return strtoupper(sprintf('#%02x%02x%02x', ...$rgb));
+    }
+
+    public function effectiveCoverGradientColor(): string
+    {
+        return self::normalizeCoverGradientColor($this->cover_gradient_color);
+    }
 
     public function shouldShowCoverImage(): bool
     {
