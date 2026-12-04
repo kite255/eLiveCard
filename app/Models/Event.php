@@ -179,6 +179,41 @@ class Event extends Model
     |--------------------------------------------------------------------------
     */
 
+    protected static function booted(): void
+    {
+        static::deleting(function (Event $event): void {
+            if ($reason = $event->scheduledSmsDeletionBlockReason()) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['event' => $reason]);
+            }
+        });
+    }
+
+    public function scheduledSmsDeletionBlockReason(): ?string
+    {
+        // History remains protected even if sending is disabled.
+        if (! \Illuminate\Support\Facades\Schema::hasTable('scheduled_event_sms')) {
+            return null;
+        }
+
+        $schedules = $this->scheduledSmsCampaigns();
+        if ((clone $schedules)->whereIn('status', ['processing', 'review_required'])->exists()) {
+            return 'This event has processing or unresolved SMS campaigns. Review them in Message Center before requesting deletion.';
+        }
+        if ((clone $schedules)->where('status', 'scheduled')->exists()) {
+            return 'This event has pending SMS campaigns. Cancel them in Message Center. Campaign history must still be retained.';
+        }
+        if ($schedules->exists()) {
+            return 'This event has scheduled SMS history that must be retained. Keep the event and use its Completed or Cancelled status instead.';
+        }
+
+        return null;
+    }
+
+    public function scheduledSmsCampaigns(): HasMany
+    {
+        return $this->hasMany(ScheduledEventSms::class, 'event_id');
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

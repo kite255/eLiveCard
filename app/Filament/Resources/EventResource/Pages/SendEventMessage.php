@@ -30,6 +30,103 @@ class SendEventMessage extends Page
 
     protected static string $view = 'filament.resources.event-resource.pages.send-event-message';
 
+    public string $messageCenterTab = 'overview';
+
+    public int $schedulePage = 1;
+
+    public function selectMessageCenterTab(string $tab): void
+    {
+        abort_unless(in_array($tab, ['overview', 'scheduled'], true), 404);
+        if ($tab === 'scheduled') {
+            abort_unless($this->canComposeScheduledSms(), 403);
+        }
+        $this->messageCenterTab = $tab;
+        $this->schedulePage = 1;
+    }
+
+    public function changeSchedulePage(int $page): void
+    {
+        abort_unless($this->canComposeScheduledSms(), 403);
+        $this->schedulePage = max(1, $page);
+    }
+
+    public function getScheduledMessagesProperty(): \Illuminate\Pagination\LengthAwarePaginator
+    {
+        abort_unless($this->canComposeScheduledSms(), 403);
+
+        return \App\Models\ScheduledEventSms::query()
+            ->where('event_id', $this->record->id)
+            ->withCount([
+                'recipients',
+                'recipients as submitted_count' => fn ($q) => $q->where('status', 'submitted'),
+                'recipients as logged_count' => fn ($q) => $q->where('status', 'logged'),
+                'recipients as skipped_count' => fn ($q) => $q->where('status', 'skipped'),
+                'recipients as review_count' => fn ($q) => $q->where('status', 'review_required'),
+            ])
+            ->orderByDesc('id')->paginate(15, ['*'], 'schedulePage', max(1, $this->schedulePage));
+    }
+
+    protected function findScheduledMessage(array $arguments): \App\Models\ScheduledEventSms
+    {
+        abort_unless($this->canComposeScheduledSms(), 403);
+
+        return \App\Models\ScheduledEventSms::query()
+            ->where('event_id', $this->record->id)->findOrFail((int) ($arguments['schedule'] ?? 0));
+    }
+
+    public function editScheduledSmsAction(): Action
+    {
+        return Action::make('editScheduledSms')->label('Edit')->icon('heroicon-o-pencil-square')
+            ->visible(fn (): bool => $this->canComposeScheduledSms())
+            ->fillForm(function (array $arguments): array {
+                $schedule = $this->findScheduledMessage($arguments);
+                return ['message' => $schedule->message, 'scheduled_at' => $schedule->scheduled_at->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s')];
+            })
+            ->form(fn (array $arguments): array => [
+                \Filament\Forms\Components\Textarea::make('message')->required()->maxLength(5000)->rows(5)
+                    ->disabled($this->findScheduledMessage($arguments)->send_mode === 'resend')
+                    ->dehydrated()
+                    ->helperText($this->findScheduledMessage($arguments)->send_mode === 'resend'
+                        ? 'Cancel and create a new resend to change the authorized message.' : null),
+                \Filament\Forms\Components\DateTimePicker::make('scheduled_at')
+                    ->label('Scheduled Date and Time (EAT)')->timezone('Africa/Dar_es_Salaam')
+                    ->seconds(false)->required()->minDate(fn () => now()),
+            ])
+            ->action(function (array $data, array $arguments): void {
+                $schedule = $this->findScheduledMessage($arguments);
+                $due = \Illuminate\Support\Carbon::parse($data['scheduled_at'], config('app.timezone'));
+                if ($due->isPast()) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['scheduled_at' => 'Choose a future date and time.']);
+                }
+                app(\App\Services\ScheduledEventSmsService::class)->reschedule(auth()->user(), $this->record, $schedule->id, $due, $data['message']);
+                Notification::make()->success()->title('Schedule updated')->send();
+            });
+    }
+
+    public function cancelScheduledSmsAction(): Action
+    {
+        return Action::make('cancelScheduledSms')->label('Cancel')->color('danger')->requiresConfirmation()
+            ->visible(fn (): bool => $this->canComposeScheduledSms())
+            ->modalDescription('Cancel this pending campaign. No pending recipients will be sent.')
+            ->action(function (array $arguments): void {
+                $schedule = $this->findScheduledMessage($arguments);
+                app(\App\Services\ScheduledEventSmsService::class)->cancel(auth()->user(), $this->record, $schedule->id);
+                Notification::make()->success()->title('Schedule cancelled')->send();
+            });
+    }
+
+    public function sendScheduledSmsNowAction(): Action
+    {
+        return Action::make('sendScheduledSmsNow')->label('Send Now')->requiresConfirmation()
+            ->visible(fn (): bool => $this->canComposeScheduledSms())
+            ->modalDescription('Make this pending campaign due immediately. The scheduler will process its recorded recipients.')
+            ->action(function (array $arguments): void {
+                $schedule = $this->findScheduledMessage($arguments);
+                app(\App\Services\ScheduledEventSmsService::class)->makeDueNow(auth()->user(), $this->record, $schedule->id);
+                Notification::make()->success()->title('SMS request ready for processing')->body('Delivery is not yet confirmed.')->send();
+            });
+    }
+
     public function mount(int|string $record): void
     {
         $this->record = $this->resolveRecord($record);
@@ -127,7 +224,26 @@ class SendEventMessage extends Page
                 ->disabled(fn (): bool => $this->failedWhatsappSmsEligibleCount === 0)
                 ->action(fn () => $this->sendFailedWhatsappSms()),
 
+            Action::make('composeScheduledReminder')
+                ->label('Reminder SMS')
+                ->icon('heroicon-o-bell-alert')
+                ->visible(fn (): bool => $this->canComposeScheduledSms())
+                ->form(fn (): array => $this->scheduledSmsFields(false))
+                ->modalHeading('Compose Reminder SMS')
+                ->modalSubmitActionLabel(fn (): string => \App\Filament\Support\ScheduledSmsResendFields::submitLabel(end($this->mountedActionsData) ?: []))
+                ->action(fn (array $data) => $this->saveScheduledSms($data, false)),
+
+            Action::make('composeScheduledThankYou')
+                ->label('Thank You SMS')
+                ->icon('heroicon-o-heart')
+                ->visible(fn (): bool => $this->canComposeScheduledSms())
+                ->form(fn (): array => $this->scheduledSmsFields(true))
+                ->modalHeading('Compose Thank You SMS')
+                ->modalSubmitActionLabel(fn (): string => \App\Filament\Support\ScheduledSmsResendFields::submitLabel(end($this->mountedActionsData) ?: []))
+                ->action(fn (array $data) => $this->saveScheduledSms($data, true)),
+
             Action::make('sendRsvpReminderSms')
+                ->visible(fn (): bool => ! config('scheduled_sms.enabled', false))
                 ->label('RSVP Reminder')
                 ->icon('heroicon-o-bell-alert')
                 ->color('primary')
@@ -139,6 +255,7 @@ class SendEventMessage extends Page
                 ->action(fn () => $this->sendRsvpReminderSms()),
 
             Action::make('sendEventDayReminderSms')
+                ->visible(fn (): bool => ! config('scheduled_sms.enabled', false))
                 ->label('Event Day Reminder')
                 ->icon('heroicon-o-calendar-days')
                 ->color('primary')
@@ -150,6 +267,7 @@ class SendEventMessage extends Page
                 ->action(fn () => $this->sendEventDayReminderSms()),
 
             Action::make('sendThankYouSms')
+                ->visible(fn (): bool => ! config('scheduled_sms.enabled', false))
                 ->label('Thank You SMS')
                 ->icon('heroicon-o-heart')
                 ->color('primary')
@@ -160,6 +278,121 @@ class SendEventMessage extends Page
                 ->disabled(fn (): bool => $this->checkedInInviteesCount === 0)
                 ->action(fn () => $this->sendThankYouSms()),
         ];
+    }
+
+    protected function canComposeScheduledSms(): bool
+    {
+        return config('scheduled_sms.enabled', false)
+            && (auth()->user()?->canSendMessages() ?? false)
+            && (auth()->user()?->canManageEvent($this->record) ?? false);
+    }
+
+    protected function scheduledSmsFields(bool $thankYou): array
+    {
+        return [
+            \Filament\Forms\Components\Hidden::make('request_key')
+                ->default(fn (): string => (string) \Illuminate\Support\Str::uuid()),
+            \Filament\Forms\Components\Select::make('purpose')
+                ->label('Message Type')
+                ->options($thankYou ? ['thank_you' => 'Thank You'] : [
+                    'custom_reminder' => 'Customized Reminder',
+                    'rsvp_pending_reminder' => 'RSVP Pending Reminder',
+                    'attending_reminder' => 'One Day Before Reminder',
+                    'event_day_reminder' => 'Event Day Reminder',
+                ])
+                ->default($thankYou ? 'thank_you' : 'custom_reminder')
+                ->required()->live()
+                ->afterStateUpdated(function ($state, \Filament\Forms\Set $set): void {
+                    $set('message', $this->scheduledSmsTemplate((string) $state));
+                    $set('audience', match ($state) {
+                        'thank_you' => 'checked_in',
+                        'rsvp_pending_reminder' => 'pending_rsvp',
+                        'attending_reminder', 'event_day_reminder' => 'attending',
+                        default => 'all_active',
+                    });
+                }),
+            \Filament\Forms\Components\Select::make('audience')
+                ->label('Recipients')
+                ->options(fn (\Filament\Forms\Get $get): array => match ($get('purpose')) {
+                    'rsvp_pending_reminder' => ['pending_rsvp' => 'Pending RSVP'],
+                    'attending_reminder', 'event_day_reminder' => ['attending' => 'Confirmed Attending'],
+                    default => ['all_active' => 'All Active Invitees', 'pending_rsvp' => 'Pending RSVP',
+                        'attending' => 'Confirmed Attending', 'checked_in' => 'Checked-in Guests'],
+                })
+                ->default($thankYou ? 'checked_in' : 'all_active')->required()->live(),
+            \Filament\Forms\Components\Placeholder::make('audience_warning')
+                ->label('Attendance warning')
+                ->content('This audience may include guests who did not attend.')
+                ->visible(fn (\Filament\Forms\Get $get): bool => $thankYou && $get('audience') !== 'checked_in'),
+            \Filament\Forms\Components\Textarea::make('message')->label('Message')
+                ->default(fn (): string => $this->scheduledSmsTemplate($thankYou ? 'thank_you' : 'custom_reminder'))
+                ->helperText(EliveMessagePlaceholders::shortHelperText())
+                ->required()->maxLength(5000)->rows(5)->live(onBlur: true),
+            ...\App\Filament\Support\ScheduledSmsResendFields::make(),
+            \Filament\Forms\Components\Placeholder::make('recipient_preview')
+                ->label('Recipient and SMS estimate')
+                ->content(function (\Filament\Forms\Get $get): string {
+                    abort_unless($this->canComposeScheduledSms(), 403);
+                    $preview = app(\App\Services\ScheduledEventSmsService::class)->preview(
+                        auth()->user(), $this->record, (string) $get('purpose'),
+                        (string) $get('audience'), (string) $get('message'),
+                        null, resend: \App\Filament\Support\ScheduledSmsResendFields::isResend($get),
+                    );
+                    return number_format($preview['recipients']).' eligible recipients · approximately '
+                        .number_format($preview['segments']).' SMS segments. Eligibility and provider encoding may change before sending.';
+                }),
+            \App\Filament\Support\ScheduledSmsTestFields::make($this->record),
+            \Filament\Forms\Components\Radio::make('timing')->label('Sending Time')
+                ->options(['now' => 'Send Now', 'later' => 'Schedule for Later'])
+                ->default('now')->required()->live(),
+            \Filament\Forms\Components\DateTimePicker::make('scheduled_at')
+                ->label('Scheduled Date and Time (EAT)')
+                ->timezone('Africa/Dar_es_Salaam')->seconds(false)
+                ->minDate(fn () => now())
+                ->visible(fn (\Filament\Forms\Get $get): bool => $get('timing') === 'later')
+                ->required(fn (\Filament\Forms\Get $get): bool => $get('timing') === 'later'),
+        ];
+    }
+
+    protected function scheduledSmsTemplate(string $purpose): string
+    {
+        return (string) (MessageTemplate::query()->where('channel', 'sms')
+            ->where('type', $purpose === 'custom_reminder' ? 'custom' : $purpose)
+            ->where('status', MessageTemplate::STATUS_ACTIVE)
+            ->where(fn ($query) => $query->where('event_id', $this->record->id)->orWhereNull('event_id'))
+            ->orderByRaw('CASE WHEN event_id = ? THEN 0 ELSE 1 END', [$this->record->id])
+            ->latest('id')->value('content') ?? '');
+    }
+
+    protected function saveScheduledSms(array $data, bool $thankYou): void
+    {
+        abort_unless($this->canComposeScheduledSms(), 403);
+        $purpose = $data['purpose'] ?? '';
+        abort_unless($thankYou ? $purpose === 'thank_you' : in_array($purpose, [
+            'custom_reminder', 'rsvp_pending_reminder', 'attending_reminder', 'event_day_reminder',
+        ], true), 422);
+        $timing = $data['timing'] ?? '';
+        if (! in_array($timing, ['now', 'later'], true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['timing' => 'Confirm the message and choose a sending time.']);
+        }
+
+        $due = $timing === 'later'
+            ? \Illuminate\Support\Carbon::parse($data['scheduled_at'], config('app.timezone'))
+            : now();
+        if ($timing === 'later' && $due->isPast()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['scheduled_at' => 'Choose a future date and time.']);
+        }
+
+        $schedule = app(\App\Services\ScheduledEventSmsService::class)->create(
+            auth()->user(), $this->record, (string) $data['request_key'], $purpose,
+            (string) $data['audience'], (string) $data['message'], $due,
+            resendReason: \App\Filament\Support\ScheduledSmsResendFields::reason($data),
+            resendConfirmed: \App\Filament\Support\ScheduledSmsResendFields::confirmed($data),
+        );
+
+        Notification::make()->success()->title($timing === 'later' ? 'SMS scheduled' : 'SMS request saved')
+            ->body($schedule->recipients()->count().' recipients recorded. Delivery is not yet confirmed.')
+            ->send();
     }
 
     public function retryFailedWhatsapp(): void

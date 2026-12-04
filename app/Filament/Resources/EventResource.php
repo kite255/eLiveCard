@@ -1459,6 +1459,13 @@ class EventResource extends Resource
                     ),
 
                 Tables\Actions\DeleteAction::make()
+                    ->before(function (Event $record, Tables\Actions\DeleteAction $action): void {
+                        if ($reason = $record->scheduledSmsDeletionBlockReason()) {
+                            \Filament\Notifications\Notification::make()->warning()->title('Event cannot be deleted')
+                                ->body($reason)->persistent()->send();
+                            $action->halt();
+                        }
+                    })
                     ->label('Delete Event')
                     ->icon('heroicon-o-trash')
                     ->visible(fn (): bool =>
@@ -1469,6 +1476,16 @@ class EventResource extends Resource
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
                     Tables\Actions\DeleteBulkAction::make()
+                        ->before(function (\Illuminate\Database\Eloquent\Collection $records, Tables\Actions\DeleteBulkAction $action): void {
+                            foreach ($records as $record) {
+                                if ($record->scheduledSmsDeletionBlockReason()) {
+                                    \Filament\Notifications\Notification::make()->warning()->title('Selected events cannot be deleted')
+                                        ->body('At least one selected event has protected scheduled SMS history. No selected events were deleted. Review Message Center and adjust your selection.')
+                                        ->persistent()->send();
+                                    $action->halt();
+                                }
+                            }
+                        })
                         ->visible(fn (): bool =>
                             auth()->user()?->isSuperAdmin() ?? false
                         ),

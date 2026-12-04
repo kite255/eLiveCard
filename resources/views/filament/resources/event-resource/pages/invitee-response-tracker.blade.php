@@ -781,6 +781,21 @@
                                         >
                                             <x-filament::icon icon="heroicon-o-device-phone-mobile" />
                                         </button>
+
+                                        @if ($this->canComposeScheduledSms())
+                                            <button type="button" class="rsvp-action"
+                                                wire:click="mountAction('composeTrackerReminder', { invitee: {{ $invitee->id }} })"
+                                                wire:loading.attr="disabled"
+                                                title="Compose reminder SMS" aria-label="Compose reminder SMS">
+                                                <x-filament::icon icon="heroicon-o-bell" />
+                                            </button>
+                                            <button type="button" class="rsvp-action"
+                                                wire:click="mountAction('composeTrackerThankYou', { invitee: {{ $invitee->id }} })"
+                                                wire:loading.attr="disabled"
+                                                title="Compose thank-you SMS" aria-label="Compose thank-you SMS">
+                                                <x-filament::icon icon="heroicon-o-heart" />
+                                            </button>
+                                        @endif
                                     </div>
                                 @else
                                     <span class="text-xs text-gray-400">Restricted</span>
