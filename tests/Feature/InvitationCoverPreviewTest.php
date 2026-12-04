@@ -78,4 +78,25 @@ class InvitationCoverPreviewTest extends TestCase
         $this->assertSame(['rsvp', 'story', 'program'], array_keys($page['sections']));
         $this->assertSame(['Arrival', 'Dinner'], $page['programItems']);
     }
+    public function test_mobile_appearance_defaults_and_unsaved_preferences(): void
+    {
+        $defaults = InvitationCoverPreview::appearance([]);
+        $this->assertTrue($defaults['showHeroMessage']);
+        $this->assertSame('center', $defaults['coverPosition']);
+
+        $custom = InvitationCoverPreview::appearance([
+            'show_hero_message' => false,
+            'cover_image_position' => 'top',
+        ]);
+        $this->assertFalse($custom['showHeroMessage']);
+        $this->assertSame('top', $custom['coverPosition']);
+        $this->assertSame('center', InvitationCoverPreview::appearance(['cover_image_position' => 'invalid'])['coverPosition']);
+    }
+
+    public function test_guest_display_name_preserves_mixed_case_and_normalizes_uppercase(): void
+    {
+        $this->assertSame('Sample Guest', InvitationCoverPreview::guestDisplayName('SAMPLE GUEST'));
+        $this->assertSame('Mary McDonald', InvitationCoverPreview::guestDisplayName('Mary McDonald'));
+        $this->assertSame('Jane', InvitationCoverPreview::guestDisplayName('jane'));
+    }
 }
