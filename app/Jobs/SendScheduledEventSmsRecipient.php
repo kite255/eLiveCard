@@ -10,20 +10,27 @@ use App\Services\ScheduledEventSmsService;
 use App\Services\SmsService;
 use App\Services\ScheduledSmsDeliveryEvidence;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
-class SendScheduledEventSmsRecipient implements ShouldQueue
+class SendScheduledEventSmsRecipient implements ShouldQueue, ShouldBeUnique
 {
     use Queueable;
 
     public int $tries = 1;
     public int $timeout = 120;
+    public int $uniqueFor = 3600;
 
     public function __construct(public int $scheduleId, public int $recipientId)
     {
         $this->onQueue(config('messaging.sms_queue', 'communications'));
+    }
+
+    public function uniqueId(): string
+    {
+        return $this->scheduleId.'-'.$this->recipientId;
     }
 
     public function handle(ScheduledEventSmsService $service, SmsService $sms): void
@@ -62,6 +69,11 @@ class SendScheduledEventSmsRecipient implements ShouldQueue
             // Standard reminders use the common claim inside SmsService.
             if (! in_array($schedule->purpose, [...ScheduledSmsDeliveryEvidence::REMINDER_TYPES, 'custom_reminder', 'thank_you'], true)) {
                 $this->finish('skipped', 'Message type is not yet enabled for scheduled delivery.');
+                return;
+            }
+
+            if ($recipient->invitee_id === null) {
+                $this->finish('skipped', 'Invitee no longer exists.');
                 return;
             }
 
