@@ -15,6 +15,9 @@ class ScheduledEventSms extends Model
         'message', 'scheduled_at', 'status', 'claimed_at', 'completed_at',
     ];
 
+    // Preserve explicit offsets when binding PostgreSQL timestamptz values.
+    protected $dateFormat = 'Y-m-d H:i:sP';
+
     protected $casts = [
         'scheduled_at' => 'immutable_datetime',
         'claimed_at' => 'immutable_datetime',
