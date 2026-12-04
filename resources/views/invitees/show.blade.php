@@ -165,29 +165,10 @@
         ?? false
     );
 
-    $eventDateTime = null;
-
-    if ($eventDate) {
-        try {
-            $eventDateTime = Carbon::parse($eventDate);
-
-            if ($eventTime) {
-                $time = Carbon::parse($eventTime);
-
-                $eventDateTime->setTime(
-                    $time->hour,
-                    $time->minute,
-                    0
-                );
-            }
-        } catch (\Throwable) {
-            $eventDateTime = null;
-        }
-    }
-
-    $countdownTarget = $eventDateTime
-        ? $eventDateTime->toIso8601String()
-        : null;
+    $eventDateTime = $event?->starts_at;
+    $countdownTarget = $eventDateTime?->toIso8601String();
+    $eventCompleted = $event?->isCompleted() ?? false;
+    $eventInProgress = ($event?->isActive() ?? false) && $eventDateTime && $eventDateTime->lte(now());
 
     $language = in_array(($language ?? 'en'), ['en', 'sw'], true)
         ? $language
@@ -487,7 +468,7 @@
 
         <div class="relative text-center">
             <p class="text-xs font-black uppercase tracking-[0.24em] text-[#FD9618]">
-                {{ $t['you_are_invited'] }}
+                {{ $eventCompleted ? ($language === 'sw' ? 'Kumbukumbu za tukio' : 'Event memories') : ($eventInProgress ? ($language === 'sw' ? 'Karibu' : 'Welcome') : $t['you_are_invited']) }}
             </p>
 
             <h1 class="mt-3 text-2xl font-black leading-tight sm:text-3xl">
@@ -497,6 +478,10 @@
             <p class="mt-3 text-sm font-semibold text-white/80">
                 {{ $t['hello'] }} {{ $invitee->name }}
             </p>
+            @if ($eventCompleted)
+                <p class="mt-2 text-sm text-white/80">{{ $language === 'sw' ? 'Asante kwa kuwa sehemu ya tukio letu.' : 'Thank you for being part of our event.' }}</p>
+            @endif
+
 
             <div class="mt-5 grid grid-cols-1 gap-3 text-left sm:grid-cols-2">
                 <div class="rounded-3xl bg-white/10 p-4 ring-1 ring-white/10">
@@ -564,7 +549,7 @@
                 rel="noopener noreferrer"
                 class="btn mt-4 w-full bg-[#213B73] text-white"
             >
-                {{ $t['view_invitation_card'] }}
+                {{ $eventInProgress ? ($language === 'sw' ? 'Fungua kadi kwa ajili ya kuingia' : 'Open card for entry') : $t['view_invitation_card'] }}
             </a>
             @if (filled($invitee->serial_number))
                 <a href="{{ route('public.card.download', $invitee->serial_number) }}" class="btn mt-2 w-full ring-1 ring-slate-200">
@@ -585,6 +570,17 @@
     </section>
 
 
+    @if ($eventInProgress && ($googleMapsLink || $tableNumber))
+        <section class="soft-card mt-3 rounded-2xl p-4">
+            @if ($tableNumber)
+                <p class="text-sm font-semibold">{{ $t['table'] }}: {{ $tableNumber }}</p>
+            @endif
+            @if ($googleMapsLink)
+                <a href="{{ route('invitee.location', $invitee->short_code) }}" target="_blank" rel="noopener noreferrer" class="btn mt-2 w-full bg-[#213B73] text-white">{{ $t['open_location'] }}</a>
+            @endif
+        </section>
+    @endif
+
     @php
         $sections = [
             'rsvp' => $t['rsvp'],
@@ -595,9 +591,9 @@
         if (($showWishes ?? false)) $sections['wishes'] = $language === 'sw' ? 'Salamu' : 'Wishes';
         if (($showPhotoUpload ?? false)) $sections['gallery'] = $language === 'sw' ? 'Picha' : 'Gallery';
         if ($showOrganizerContact && $organizerPhoneClean) $sections['contact'] = $t['organizer_contact'];
-        $activeSection = request()->query('section', 'rsvp');
-        if (!is_string($activeSection) || !array_key_exists($activeSection, $sections)) $activeSection = 'rsvp';
-
+        $defaultSection = $eventCompleted ? (isset($sections['gallery']) ? 'gallery' : (isset($sections['wishes']) ? 'wishes' : 'details')) : ($eventInProgress ? 'details' : 'rsvp');
+        $activeSection = request()->query('section', $defaultSection);
+        if (!is_string($activeSection) || !array_key_exists($activeSection, $sections)) $activeSection = $defaultSection;
     @endphp
     <nav aria-label="{{ $language === 'sw' ? 'Sehemu za mwaliko' : 'Invitation sections' }}" class="mt-4 flex flex-wrap gap-2">
         @foreach ($sections as $key => $label)
@@ -665,6 +661,11 @@
 
     @if ($activeSection === 'rsvp')
     <section id="rsvp" class="soft-card mt-4 rounded-[28px] p-5 scroll-mt-24">
+        @if ($eventCompleted)
+            <h2 class="section-title">{{ $language === 'sw' ? 'Uthibitisho umefungwa' : 'Attendance confirmation closed' }}</h2>
+            <p class="mt-2 text-sm muted">{{ $language === 'sw' ? 'Tukio limekamilika.' : 'This event has ended.' }}</p>
+            <p class="mt-2 text-sm font-semibold">{{ $isAttending ? ($language === 'sw' ? 'Ulishathibitisha kuhudhuria' : 'Attendance confirmed') : (in_array($rsvpStatus, ['not_attending', 'declined'], true) ? ($language === 'sw' ? 'Hukuthibitisha kuhudhuria' : 'Not attending') : ($language === 'sw' ? 'Hakuna jibu' : 'No response')) }}</p>
+        @else
         @php
             $hasResponse = $isAttending || in_array($rsvpStatus, ['not_attending', 'declined'], true);
         @endphp
@@ -701,6 +702,7 @@
 
         @if ($hasResponse)
             </details>
+        @endif
         @endif
     </section>
     @endif
@@ -781,7 +783,7 @@
         </section>
     @endif
 
-    @if ($showCountdown && $countdownTarget && $eventDateTime?->isFuture() && $eventTime && $activeSection === 'rsvp')
+    @if ($showCountdown && !$eventCompleted && $countdownTarget && $eventDateTime?->isFuture() && $eventTime && $activeSection === 'rsvp')
         <section class="mt-4 rounded-[28px] bg-[#213B73] p-5 text-white shadow-xl">
             <div class="flex items-start justify-between gap-3">
                 <div>
@@ -1026,7 +1028,7 @@
                 daysEl.textContent = '00';
                 hoursEl.textContent = '00';
                 minutesEl.textContent = '00';
-                message.textContent = 'This event has started or ended.';
+                countdownBox.closest('section').hidden = true;
                 return;
             }
 
