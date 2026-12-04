@@ -13,6 +13,50 @@ final class InvitationCalendar
             && $event->event_date !== null;
     }
 
+    public static function providerUrls(Event $event): array
+    {
+        if (! self::available($event)) {
+            return [];
+        }
+
+        $start = $event->starts_at;
+        // Provider compose forms require an end. Do not silently invent a duration.
+        if ($event->start_time && ! $event->end_time) {
+            return [];
+        }
+
+        $allDay = ! $event->start_time;
+        $end = $allDay ? $start->copy()->addDay() : $event->ends_at;
+        $location = implode(', ', array_filter(array_unique([
+            trim((string) $event->venue_name),
+            trim((string) $event->venue_address),
+        ])));
+        $utcFormat = 'Ymd\\THis\\Z';
+        $dates = $allDay
+            ? $start->format('Ymd').'/'.$end->format('Ymd')
+            : $start->copy()->utc()->format($utcFormat).'/'.$end->copy()->utc()->format($utcFormat);
+        $google = [
+            'action' => 'TEMPLATE',
+            'text' => (string) $event->title,
+            'dates' => $dates,
+            'location' => $location,
+        ];
+        $outlook = [
+            'path' => '/calendar/action/compose',
+            'rru' => 'addevent',
+            'subject' => (string) $event->title,
+            'startdt' => $allDay ? $start->toDateString() : $start->copy()->utc()->toIso8601String(),
+            'enddt' => $allDay ? $end->toDateString() : $end->copy()->utc()->toIso8601String(),
+            'allday' => $allDay ? 'true' : 'false',
+            'location' => $location,
+        ];
+
+        return [
+            'google' => 'https://calendar.google.com/calendar/render?'.http_build_query($google, '', '&', PHP_QUERY_RFC3986),
+            'outlook' => 'https://outlook.live.com/calendar/0/deeplink/compose?'.http_build_query($outlook, '', '&', PHP_QUERY_RFC3986),
+        ];
+    }
+
     public static function contents(Event $event): string
     {
         $start = $event->starts_at;
