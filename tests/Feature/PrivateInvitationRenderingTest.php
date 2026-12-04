@@ -1,0 +1,98 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\CardType;
+use App\Models\Event;
+use App\Models\Invitee;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class PrivateInvitationRenderingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function makeInvitee(string $status = Event::STATUS_ACTIVE): Invitee
+    {
+        Storage::fake('public');
+
+        $event = Event::query()->create([
+            'user_id' => User::factory()->create()->id,
+            'title' => 'Invitation Rendering Test',
+            'event_type' => Event::TYPE_WEDDING,
+            'status' => $status,
+            'event_date' => now()->addDays(5)->toDateString(),
+            'start_time' => '16:00',
+            'end_time' => '20:00',
+            'venue_name' => 'Test Hall',
+            'show_wishes' => false,
+            'show_photo_upload' => false,
+            'show_hero_message' => false,
+        ]);
+
+        $type = CardType::query()->create([
+            'event_id' => $event->id,
+            'name' => 'Single',
+            'allowed_people' => 1,
+            'is_active' => true,
+        ]);
+
+        return Invitee::query()->create([
+            'event_id' => $event->id,
+            'card_type_id' => $type->id,
+            'name' => 'SAMPLE GUEST',
+            'phone' => '255700000010',
+            'allowed_guests' => 1,
+            'card_status' => Invitee::CARD_STATUS_ACTIVE,
+        ]);
+    }
+
+    public function test_upcoming_invitation_renders_calendar_chooser_and_guest_details(): void
+    {
+        $this->withoutVite();
+        $invitee = $this->makeInvitee();
+
+        $this->get(route('invitee.page', ['shortCode' => $invitee->short_code, 'lang' => 'en']))
+            ->assertOk()
+            ->assertSee('Invitation Rendering Test')
+            ->assertSee('Sample Guest')
+            ->assertSee('Test Hall')
+            ->assertSee('Add to calendar')
+            ->assertSee('Choose your calendar')
+            ->assertSee('calendar.google.com')
+            ->assertSee('outlook.live.com')
+            ->assertDontSee('We look forward to celebrating with you.');
+    }
+
+    public function test_completed_invitation_renders_without_calendar_action(): void
+    {
+        $this->withoutVite();
+        $invitee = $this->makeInvitee(Event::STATUS_COMPLETED);
+
+        $this->get(route('invitee.page', ['shortCode' => $invitee->short_code, 'lang' => 'en']))
+            ->assertOk()
+            ->assertSee('Invitation Rendering Test')
+            ->assertDontSee('id="calendar-open"', false)
+            ->assertDontSee('id="calendar-options"', false);
+
+        $this->get(route('invitee.calendar', $invitee->short_code))->assertNotFound();
+    }
+
+    public function test_calendar_download_requires_active_invitation(): void
+    {
+        $invitee = $this->makeInvitee();
+        $url = route('invitee.calendar', $invitee->short_code);
+
+        $response = $this->get($url);
+        $response->assertOk()
+            ->assertHeader('Content-Disposition', 'attachment; filename="event.ics"')
+            ->assertSee('BEGIN:VCALENDAR', false)
+            ->assertSee('LOCATION:Test Hall', false)
+            ->assertDontSee($invitee->short_code, false);
+
+        $invitee->update(['card_status' => Invitee::CARD_STATUS_BLOCKED]);
+        $this->get($url)->assertForbidden();
+    }
+}
