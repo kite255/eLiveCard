@@ -129,7 +129,7 @@ class InviteeResponseTracker extends Page
         return Actions\Action::make('composeTrackerReminder')
             ->label('Reminder SMS')->icon('heroicon-o-bell')
             ->visible(fn (): bool => $this->canComposeScheduledSms())
-            ->modalHeading('Compose Reminder SMS')->modalSubmitActionLabel('Confirm Message')
+            ->modalHeading('Compose Reminder SMS')->modalSubmitActionLabel('Submit SMS')
             ->form(fn (array $arguments): array => $this->scheduledSmsFields(false, $arguments))
             ->action(fn (array $data, array $arguments) => $this->saveScheduledSms($data, false, $arguments));
     }
@@ -139,7 +139,7 @@ class InviteeResponseTracker extends Page
         return Actions\Action::make('composeTrackerThankYou')
             ->label('Thank You SMS')->icon('heroicon-o-heart')
             ->visible(fn (): bool => $this->canComposeScheduledSms())
-            ->modalHeading('Compose Thank You SMS')->modalSubmitActionLabel('Confirm Message')
+            ->modalHeading('Compose Thank You SMS')->modalSubmitActionLabel('Submit SMS')
             ->form(fn (array $arguments): array => $this->scheduledSmsFields(true, $arguments))
             ->action(fn (array $data, array $arguments) => $this->saveScheduledSms($data, true, $arguments));
     }
@@ -215,8 +215,6 @@ class InviteeResponseTracker extends Page
                 ->minDate(fn () => now())
                 ->visible(fn (\Filament\Forms\Get $get): bool => $get('timing') === 'later')
                 ->required(fn (\Filament\Forms\Get $get): bool => $get('timing') === 'later'),
-            \Filament\Forms\Components\Checkbox::make('confirmed')
-                ->label('I confirm the message and recipient audience.')->accepted()->required(),
         ];
     }
 
@@ -238,7 +236,7 @@ class InviteeResponseTracker extends Page
             'custom_reminder', 'rsvp_pending_reminder', 'attending_reminder', 'event_day_reminder',
         ], true), 422);
         $timing = $data['timing'] ?? '';
-        if (! in_array($timing, ['now', 'later'], true) || empty($data['confirmed'])) {
+        if (! in_array($timing, ['now', 'later'], true)) {
             throw \Illuminate\Validation\ValidationException::withMessages(['timing' => 'Confirm the message and choose a sending time.']);
         }
 
