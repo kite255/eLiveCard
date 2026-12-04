@@ -226,7 +226,7 @@ class SendEventMessage extends Page
                 ->visible(fn (): bool => $this->canComposeScheduledSms())
                 ->form(fn (): array => $this->scheduledSmsFields(false))
                 ->modalHeading('Compose Reminder SMS')
-                ->modalSubmitActionLabel('Confirm Message')
+                ->modalSubmitActionLabel('Submit SMS')
                 ->action(fn (array $data) => $this->saveScheduledSms($data, false)),
 
             Action::make('composeScheduledThankYou')
@@ -235,7 +235,7 @@ class SendEventMessage extends Page
                 ->visible(fn (): bool => $this->canComposeScheduledSms())
                 ->form(fn (): array => $this->scheduledSmsFields(true))
                 ->modalHeading('Compose Thank You SMS')
-                ->modalSubmitActionLabel('Confirm Message')
+                ->modalSubmitActionLabel('Submit SMS')
                 ->action(fn (array $data) => $this->saveScheduledSms($data, true)),
 
             Action::make('sendRsvpReminderSms')
@@ -347,8 +347,6 @@ class SendEventMessage extends Page
                 ->minDate(fn () => now())
                 ->visible(fn (\Filament\Forms\Get $get): bool => $get('timing') === 'later')
                 ->required(fn (\Filament\Forms\Get $get): bool => $get('timing') === 'later'),
-            \Filament\Forms\Components\Checkbox::make('confirmed')
-                ->label('I confirm the message and recipient audience.')->accepted()->required(),
         ];
     }
 
@@ -370,7 +368,7 @@ class SendEventMessage extends Page
             'custom_reminder', 'rsvp_pending_reminder', 'attending_reminder', 'event_day_reminder',
         ], true), 422);
         $timing = $data['timing'] ?? '';
-        if (! in_array($timing, ['now', 'later'], true) || empty($data['confirmed'])) {
+        if (! in_array($timing, ['now', 'later'], true)) {
             throw \Illuminate\Validation\ValidationException::withMessages(['timing' => 'Confirm the message and choose a sending time.']);
         }
 
