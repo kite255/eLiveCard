@@ -407,6 +407,73 @@ class InviteesRelationManager extends RelationManager
         return $count;
     }
 
+    protected function selectedMessagingEligibleCount(string $channel, bool $resend = false): int
+    {
+        $event = $this->getOwnerRecord();
+        $template = app(\App\Services\InviteeInvitationService::class)->template($event, $channel);
+        $ids = $this->getSelectedTableRecords()->modelKeys();
+        if (! $template || empty($ids)) {
+            return 0;
+        }
+
+        $query = Invitee::query()->where('event_id', $event->id)->whereKey($ids)
+            ->where('card_status', Invitee::CARD_STATUS_ACTIVE)
+            ->whereNotNull('phone')->where('phone', '!=', '')
+            ->whereNotNull('short_code')->where('short_code', '!=', '')
+            ->with(['latestGeneratedCard', 'event', 'cardType']);
+
+        if ($channel === 'whatsapp') {
+            $delivery = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
+            $query->whereRaw('NOT ('.$delivery->inFlightExpression().')');
+            if ($resend) {
+                $query->whereRaw('('.$delivery->expression().") IN ('submitted','sent','delivered','read')")
+                    ->whereRaw($delivery->submittedExpression())
+                    ->whereNotExists(function ($claim) use ($template): void {
+                        $claim->selectRaw('1')->from('whatsapp_template_sends as ws')
+                            ->whereColumn('ws.event_id', 'invitees.event_id')
+                            ->whereColumn('ws.invitee_id', 'invitees.id')
+                            ->whereColumn('ws.phone_generation', 'invitees.invitation_phone_generation')
+                            ->where('ws.message_template_id', $template->id)
+                            ->whereNotIn('ws.status', ['submitted', 'sent', 'delivered', 'read']);
+                    });
+            } else {
+                $query->whereRaw('('.$delivery->expression().") = 'not_sent'")
+                    ->whereRaw('NOT ('.$delivery->submittedExpression().')');
+            }
+
+            return $query->get()->filter(fn (Invitee $record): bool =>
+                filled(WhatsAppPhone::normalize((string) $record->phone))
+                && $this->generatedCardFileExists($record))->count();
+        }
+
+        $sms = app(\App\Services\SmsInvitationRecipientsService::class);
+        $gateway = app(\App\Services\SmsService::class);
+        return $query->get()->filter(function (Invitee $record) use ($sms, $gateway, $resend, $template): bool {
+            if (! $gateway->isTanzanianMobileNumber($record->phone)) {
+                return false;
+            }
+            $message = \App\Support\EliveMessagePlaceholders::render((string) $template->content, $record);
+            if (trim($message) === '' || preg_match('/#[A-Z_]+#/', $message)) {
+                return false;
+            }
+            if (! $resend) {
+                return $sms->eligible($record, \App\Services\SmsInvitationRecipientsService::SCOPE_NOT_SENT);
+            }
+            return $this->displayHasInvitationSubmission($record, 'sms')
+                && ! ($record->last_message_channel === 'sms'
+                    && in_array((string) $record->last_message_status, ['queued', 'pending', 'sending', 'processing'], true))
+                && ! in_array((string) $record->invitation_sms_status, ['queued', 'pending', 'sending', 'processing'], true);
+        })->count();
+    }
+
+    protected function selectedMessagingConfirmation(string $channel, bool $resend = false): string
+    {
+        $total = count($this->getSelectedTableRecords()->modelKeys());
+        $eligible = $this->selectedMessagingEligibleCount($channel, $resend);
+        return "{$total} selected; {$eligible} currently eligible; ".max(0, $total - $eligible)
+            .' excluded. Eligibility is checked again before queueing. Messaging charges may apply.';
+    }
+
     protected function selectedFailedWhatsAppRetryCount(): int
     {
         return $this->failedWhatsAppRetryCount($this->getSelectedTableRecords()->modelKeys());
@@ -2454,14 +2521,14 @@ class InviteesRelationManager extends RelationManager
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
                     Tables\Actions\BulkAction::make('send_selected_whatsapp_invitations')
-                        ->label('Send WhatsApp')
+                        ->label(fn (): string => 'Send WhatsApp ('.$this->selectedMessagingEligibleCount('whatsapp', false).')')
                         ->icon('heroicon-o-chat-bubble-left-right')
                         ->color('success')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->selectedMessagingEligibleCount('whatsapp', false) > 0)
                         ->modalHeading('Send WhatsApp invitations to selected invitees')
                         ->modalSubmitActionLabel('Confirm & Send')
                         ->modalWidth('md')
-                        ->modalContent(fn () => view('filament.components.whatsapp-bulk-summary', $this->whatsappBulkSummary($this->getSelectedTableRecords()->modelKeys(), 'Selected invitees')))
+                        ->modalDescription(fn (): string => $this->selectedMessagingConfirmation('whatsapp', false))
                         ->modalSubmitActionLabel('Send Unsent Invitations')
                         ->modalCancelActionLabel('Cancel')
                         ->requiresConfirmation()
@@ -2469,13 +2536,13 @@ class InviteesRelationManager extends RelationManager
                         ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'whatsapp')),
 
                     Tables\Actions\BulkAction::make('resend_selected_whatsapp_invitations')
-                        ->label('Resend WhatsApp')
+                        ->label(fn (): string => 'Resend WhatsApp ('.$this->selectedMessagingEligibleCount('whatsapp', true).')')
                         ->icon('heroicon-o-arrow-path')
                         ->color('warning')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->selectedMessagingEligibleCount('whatsapp', true) > 0)
                         ->modalHeading('Resend WhatsApp Invitations?')
                         ->modalWidth('md')
-                        ->modalDescription(fn (): string => $this->getSelectedTableRecords()->count().' selected invitees. Only active cards with verified previous submissions and no pending sends are eligible. Another invitation and additional charges may result.')
+                        ->modalDescription(fn (): string => $this->selectedMessagingConfirmation('whatsapp', true))
                         ->modalSubmitActionLabel('Resend Selected')
                         ->modalCancelActionLabel('Cancel')
                         ->requiresConfirmation()
@@ -2536,23 +2603,23 @@ class InviteesRelationManager extends RelationManager
                         }),
 
                     Tables\Actions\BulkAction::make('send_selected_sms_invitations')
-                        ->label('Send SMS')
+                        ->label(fn (): string => 'Send SMS ('.$this->selectedMessagingEligibleCount('sms', false).')')
                         ->icon('heroicon-o-envelope')
                         ->color('primary')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->selectedMessagingEligibleCount('sms', false) > 0)
                         ->modalHeading('Send SMS invitations to selected invitees')
-                        ->modalDescription('Uses the active SMS Invitation template. Already sent and queued invitations are skipped.')
+                        ->modalDescription(fn (): string => $this->selectedMessagingConfirmation('sms', false))
                         ->requiresConfirmation()
                         ->deselectRecordsAfterCompletion()
                         ->action(fn (Collection $records) => $this->processSelectedInvitations($records, 'sms')),
 
                     Tables\Actions\BulkAction::make('resend_selected_sms_invitations')
-                        ->label('Resend SMS')
+                        ->label(fn (): string => 'Resend SMS ('.$this->selectedMessagingEligibleCount('sms', true).')')
                         ->icon('heroicon-o-arrow-path')
                         ->color('warning')
-                        ->visible(fn (): bool => $this->canSendMessagesForOwner())
+                        ->visible(fn (): bool => $this->canSendMessagesForOwner() && $this->selectedMessagingEligibleCount('sms', true) > 0)
                         ->modalHeading('Resend SMS Invitations')
-                        ->modalDescription(fn (): string => $this->getSelectedTableRecords()->count().' selected invitees. Only previously submitted invitation SMS for active cards will be resent. WhatsApp status does not restrict SMS. Additional SMS charges may apply.')
+                        ->modalDescription(fn (): string => $this->selectedMessagingConfirmation('sms', true))
                         ->modalSubmitActionLabel('Resend Selected SMS')
                         ->requiresConfirmation()
                         ->deselectRecordsAfterCompletion()
