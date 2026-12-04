@@ -877,7 +877,12 @@ class InviteeResource extends Resource
                     ->label('Refresh Status')
                     ->icon('heroicon-o-arrow-path')
                     ->color('gray')
-                    ->action(fn (): null => null),
+                    ->action(function ($livewire): void {
+                        $livewire->dispatch('$refresh');
+                        Notification::make()->title('Status refreshed')
+                            ->body('Latest saved invitee statuses loaded. Provider callbacks may still be pending.')
+                            ->success()->send();
+                    }),
 
                 Tables\Actions\Action::make('export_all_invitees')
                     ->visible(fn (): bool => self::currentUserCanViewReports())
