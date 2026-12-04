@@ -197,8 +197,7 @@ class ScheduledEventSmsService
             $types = $purpose === 'thank_you' ? ['thank_you', 'thank_you_sms'] : [$purpose];
             $query->whereDoesntHave('smsLogs', function ($logs) use ($types): void {
                 $logs->whereColumn('sms_logs.event_id', 'invitees.event_id')
-                    ->whereIn('sms_type', $types)
-                    ->whereIn('status', ['pending', 'queued', 'sending', 'accepted', 'logged', 'sent', 'delivered', 'unknown']);
+                    ->whereIn('sms_type', $types);
             });
         }
 
