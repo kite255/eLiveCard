@@ -37,6 +37,16 @@ class ScheduledSmsResendFields
         return $get('send_mode') === 'resend' && $get('purpose') !== 'custom_reminder';
     }
 
+    public static function submitLabel(array $data): string
+    {
+        $resend = ($data['send_mode'] ?? 'normal') === 'resend'
+            && ($data['purpose'] ?? '') !== 'custom_reminder';
+
+        return ($data['timing'] ?? 'now') === 'later'
+            ? ($resend ? 'Schedule Resend' : 'Schedule SMS')
+            : ($resend ? 'Resend SMS' : 'Send SMS');
+    }
+
     public static function reason(array $data): ?string
     {
         if (($data['send_mode'] ?? 'normal') !== 'resend') {
