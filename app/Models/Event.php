@@ -1603,6 +1603,10 @@ class Event extends Model
 
     public function getPublicSummaryAttribute(): ?string
     {
+        if (! $this->canBeShownPublicly() || ! $this->public_show_welcome) {
+            return null;
+        }
+
         return filled($this->welcome_message)
             ? str($this->welcome_message)->stripTags()->squish()->limit(180)->toString()
             : null;

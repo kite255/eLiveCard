@@ -39,7 +39,7 @@
 @endphp
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ ($language ?? 'en') === 'sw' ? 'sw' : 'en' }}">
 <head>
     <meta charset="UTF-8">
 

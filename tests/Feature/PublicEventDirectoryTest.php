@@ -52,8 +52,15 @@ class PublicEventDirectoryTest extends TestCase
             'contact_person_phone'=>'255712345678',
         ]);
         $url = route('events.show',['event'=>$event,'lang'=>'sw']);
-        $this->get($url)->assertOk()->assertSee('Sherehe ya mfano')->assertDontSee('Private program text')->assertDontSee('Private welcome text')->assertDontSee('255712345678');
+        $this->assertNull($event->fresh()->public_summary);
+        $this->get(route('events.index'))->assertOk()->assertDontSee('Private welcome text')->assertDontSee('Private program text')->assertDontSee('255712345678');
+        $this->get($url)->assertOk()->assertSee('Sherehe ya mfano')->assertSee('<html lang="sw">', false)->assertDontSee('Private program text')->assertDontSee('Private welcome text')->assertDontSee('255712345678');
         $event->update(['public_show_contact'=>true,'public_show_program'=>true,'public_show_welcome'=>true]);
         $this->get($url)->assertOk()->assertSee('Private program text')->assertSee('Private welcome text')->assertSee('255712345678');
+        $this->assertSame('Private welcome text', $event->fresh()->public_summary);
+        $this->get(route('events.index'))->assertOk()->assertSee('Private welcome text');
+        $event->update(['public_show_welcome'=>false]);
+        $this->get($url)->assertOk()->assertDontSee('Private welcome text');
+        $this->get(route('events.index'))->assertOk()->assertDontSee('Private welcome text');
     }
 }
