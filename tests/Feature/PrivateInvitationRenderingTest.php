@@ -82,6 +82,23 @@ class PrivateInvitationRenderingTest extends TestCase
             ->assertDontSee('id="engagement-actions"', false);
     }
 
+    public function test_configured_program_appears_only_when_enabled(): void
+    {
+        $this->withoutVite();
+        $invitee = $this->makeInvitee();
+        $invitee->event->update(['program' => "Guest reception\nWedding ceremony", 'show_program' => true]);
+        $url = route('invitee.page', ['shortCode' => $invitee->short_code, 'lang' => 'en', 'section' => 'program']);
+        $this->get($url)->assertOk()
+            ->assertSee('id="event-detail-actions"', false)
+            ->assertSee('id="program"', false)
+            ->assertSee('Wedding ceremony');
+        $invitee->event->update(['show_program' => false]);
+        $this->get($url)->assertOk()
+            ->assertDontSee('id="event-detail-actions"', false)
+            ->assertDontSee('id="program"', false)
+            ->assertDontSee('Wedding ceremony');
+    }
+
     public function test_card_viewer_returns_not_found_without_file(): void
     {
         $invitee = $this->makeInvitee();

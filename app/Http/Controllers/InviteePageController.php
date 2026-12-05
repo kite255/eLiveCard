@@ -926,10 +926,8 @@ class InviteePageController extends Controller
             return [];
         }
 
-        if (isset($event->program_items) && is_array($event->program_items)) {
-            return $event->program_items;
-        }
-
+        // Only display a schedule actually supplied by the organizer.
+        // The Event accessor otherwise returns a generic sample program.
         if (isset($event->program) && filled($event->program)) {
             return collect(preg_split('/\r\n|\r|\n/', $event->program))
                 ->map(fn ($item) => trim($item))
