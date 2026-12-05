@@ -3,6 +3,9 @@
 namespace App\Filament\Resources\EventResource\RelationManagers;
 
 use App\Models\MessageTemplate;
+use App\Support\DefaultSmsTemplates;
+use App\Support\SmsPreview;
+use App\Support\EliveMessagePlaceholders;
 use App\Services\AuditLogService;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -51,7 +54,95 @@ class MessageTemplatesRelationManager extends RelationManager
          * the parent Event resource. Once they can open this event, allow
          * them to review and edit its message templates.
          */
-        return true;
+        return $user->canManageEvent($ownerRecord);
+    }
+
+    private function standardSmsAction(string $name): Tables\Actions\Action
+    {
+        return Tables\Actions\Action::make($name)
+            ->label('Standard SMS Templates')
+            ->icon('heroicon-o-chat-bubble-left-right')
+            ->color('primary')
+            ->visible(fn (): bool => $this->canManageMessages())
+            ->modalHeading('Standard SMS Templates')
+            ->modalDescription('All six templates are available automatically. Customize a message or restore the current system default.')
+            ->modalWidth('4xl')
+            ->fillForm(fn (): array => [
+                'type' => 'invitation',
+                'mode' => 'keep',
+                'content' => DefaultSmsTemplates::resolve('invitation', (int) $this->getOwnerRecord()->getKey()),
+            ])
+            ->form([
+                Forms\Components\Select::make('type')
+                    ->label('Message type')
+                    ->options(fn (): array => array_intersect_key(self::typeOptions(), DefaultSmsTemplates::ORIGINALS))
+                    ->required()->native(false)->live()
+                    ->afterStateUpdated(function (Forms\Set $set, ?string $state): void {
+                        if (! array_key_exists($state ?? '', DefaultSmsTemplates::ORIGINALS)) {
+                            return;
+                        }
+                        $set('mode', 'keep');
+                        $set('content', DefaultSmsTemplates::resolve($state, (int) $this->getOwnerRecord()->getKey()));
+                    }),
+                Forms\Components\Select::make('mode')
+                    ->label('Template source')
+                    ->options(['keep' => 'Keep current message', 'inherit' => 'Use system default', 'custom' => 'Customize for this event'])
+                    ->required()->native(false)->live()
+                    ->afterStateUpdated(function (Forms\Get $get, Forms\Set $set, ?string $state): void {
+                        $type = (string) $get('type');
+                        if (! array_key_exists($type, DefaultSmsTemplates::ORIGINALS)) {
+                            return;
+                        }
+                        if ($state === 'inherit') {
+                            $set('content', DefaultSmsTemplates::global($type));
+                        } elseif ($state === 'keep') {
+                            $set('content', DefaultSmsTemplates::resolve($type, (int) $this->getOwnerRecord()->getKey()));
+                        }
+                    }),
+                Forms\Components\Textarea::make('content')
+                    ->label('Message')->rows(8)->maxLength(2000)->live(onBlur: true)
+                    ->disabled(fn (Forms\Get $get): bool => $get('mode') !== 'custom')
+                    ->dehydrated()
+                    ->helperText(EliveMessagePlaceholders::shortHelperText()),
+                Forms\Components\Placeholder::make('sample')
+                    ->label('Sample preview')
+                    ->content(fn (Forms\Get $get): HtmlString => new HtmlString(nl2br(e(SmsPreview::render((string) $get('content')))))),
+                Forms\Components\Placeholder::make('usage')
+                    ->label('Estimated SMS usage')
+                    ->content(fn (Forms\Get $get): string => SmsPreview::summary((string) $get('content'))),
+            ])
+            ->action(function (array $data): void {
+                $this->ensureCanManageMessages();
+                $type = $data['type'] ?? '';
+                $mode = $data['mode'] ?? '';
+                abort_unless(array_key_exists($type, DefaultSmsTemplates::ORIGINALS)
+                    && in_array($mode, ['keep', 'inherit', 'custom'], true), 422);
+                if ($mode === 'keep') {
+                    return;
+                }
+                $content = trim((string) ($data['content'] ?? ''));
+                if ($mode === 'custom') {
+                    preg_match_all('/#[A-Za-z0-9_]+#/', $content, $matches);
+                    if ($content === '' || mb_strlen($content) > 2000
+                        || array_diff($matches[0], EliveMessagePlaceholders::keys())) {
+                        throw ValidationException::withMessages(['content' => 'Enter a valid message using supported placeholders.']);
+                    }
+                }
+
+                $event = $this->getOwnerRecord();
+                \Illuminate\Support\Facades\DB::transaction(function () use ($event, $type, $mode, $content): void {
+                    $current = \App\Models\Event::query()->lockForUpdate()->findOrFail($event->getKey());
+                    $old = DefaultSmsTemplates::resolve($type, $current->id);
+                    $overrides = $current->sms_template_overrides ?? [];
+                    $overrides[$type] = $mode === 'inherit' ? DefaultSmsTemplates::INHERIT : $content;
+                    $current->update(['sms_template_overrides' => $overrides]);
+                    AuditLogService::updated(subject: $current, eventId: $current->id,
+                        description: 'Standard SMS template updated.',
+                        oldValues: ['type' => $type, 'content' => $old],
+                        newValues: ['type' => $type, 'content' => DefaultSmsTemplates::resolve($type, $current->id), 'mode' => $mode]);
+                });
+                Notification::make()->title('SMS template saved')->success()->send();
+            });
     }
 
     private const TYPE_WELCOME_CHECKIN = 'welcome_checkin';
@@ -173,7 +264,7 @@ class MessageTemplatesRelationManager extends RelationManager
                     ->icon('heroicon-o-pencil-square')
                     ->schema([
                         Forms\Components\Select::make('starter_template')
-                            ->label('Optional: Load Sample Wording')
+                            ->label('Optional: Load Default Wording')
                             ->dehydrated(false)
                             ->native(false)
                             ->options(fn (Forms\Get $get): array => self::starterOptionsFor(
@@ -197,7 +288,9 @@ class MessageTemplatesRelationManager extends RelationManager
                                 $set('type', $starter['type']);
                                 $set('channel', $starter['channel']);
                                 $set('name', $starter['name']);
-                                $set('content', $starter['content']);
+                                $set('content', $starter['channel'] === MessageTemplate::CHANNEL_SMS
+                                    && array_key_exists($starter['type'], DefaultSmsTemplates::ORIGINALS)
+                                    ? DefaultSmsTemplates::global($starter['type']) : $starter['content']);
                                 $set('whatsapp_template_name', $starter['whatsapp_template_name'] ?? null);
                                 $set('whatsapp_language_code', $starter['whatsapp_language_code'] ?? self::WHATSAPP_LANGUAGE_CODE);
                                 $set('whatsapp_buttons', $starter['whatsapp_buttons'] ?? null);
@@ -213,6 +306,10 @@ class MessageTemplatesRelationManager extends RelationManager
                             ->helperText('Recommended placeholders: #NAME#, #EVENT_NAME#, #EVENT_DATE#, #EVENT_TIME#, #VENUE#, #PRIVATE_INVITATION_URL#, #RSVP_URL#, #SERIAL_NUMBER#.')
                             ->columnSpanFull(),
 
+                        Forms\Components\Placeholder::make('sms_usage')
+                            ->label('Estimated SMS usage')
+                            ->visible(fn (Forms\Get $get): bool => $get('channel') === MessageTemplate::CHANNEL_SMS)
+                            ->content(fn (Forms\Get $get): string => SmsPreview::summary((string) $get('content'))),
                         Forms\Components\Placeholder::make('live_preview')
                             ->label('Preview')
                             ->content(fn (Forms\Get $get): HtmlString => new HtmlString(
@@ -287,17 +384,18 @@ class MessageTemplatesRelationManager extends RelationManager
             ->recordUrl(null)
             ->emptyStateIcon('heroicon-o-chat-bubble-left-right')
             ->emptyStateHeading('No message templates yet')
-            ->emptyStateDescription('Create default templates first, then customize them for this event.')
+            ->emptyStateDescription('All six standard SMS templates are available automatically. Manage them without creating template records.')
             ->emptyStateActions([
+                $this->standardSmsAction('standard_sms_empty'),
                 Tables\Actions\Action::make('create_default_templates_empty')
                     ->visible(fn (): bool => $this->canManageMessages())
-                    ->label('Create Default Templates')
+                    ->label('Create WhatsApp Defaults')
                     ->icon('heroicon-o-sparkles')
                     ->color('warning')
                     ->button()
                     ->requiresConfirmation()
                     ->modalHeading('Create Default Message Templates')
-                    ->modalDescription('This will create missing SMS and WhatsApp templates. Existing templates will not be overwritten.')
+                    ->modalDescription('This will create missing WhatsApp template records. Standard SMS templates are inherited automatically. Existing templates will not be overwritten.')
                     ->action(fn () => $this->createDefaultsAndNotify()),
             ])
             ->columns([
@@ -402,6 +500,7 @@ class MessageTemplatesRelationManager extends RelationManager
                     ->options(self::statusOptions()),
             ])
             ->headerActions([
+                $this->standardSmsAction('standard_sms'),
                 Tables\Actions\CreateAction::make()
                     ->visible(fn (): bool => $this->canManageMessages())
                     ->label('Create Template')
@@ -432,13 +531,13 @@ class MessageTemplatesRelationManager extends RelationManager
 
                 Tables\Actions\Action::make('create_default_templates')
                     ->visible(fn (): bool => $this->canManageMessages())
-                    ->label('Create Defaults')
+                    ->label('Create WhatsApp Defaults')
                     ->icon('heroicon-o-sparkles')
                     ->button()
                     ->color('warning')
                     ->requiresConfirmation()
                     ->modalHeading('Create Default Message Templates')
-                    ->modalDescription('This will create missing SMS and WhatsApp templates. Existing templates will not be overwritten.')
+                    ->modalDescription('This will create missing WhatsApp template records. Standard SMS templates are inherited automatically. Existing templates will not be overwritten.')
                     ->action(fn () => $this->createDefaultsAndNotify()),
 
                 Tables\Actions\Action::make('sync_whatsapp_provider_templates')
@@ -771,7 +870,7 @@ class MessageTemplatesRelationManager extends RelationManager
          * Other messaging roles, such as Event Manager and Message Sender,
          * may edit templates for events they can already access.
          */
-        return true;
+        return $user->canManageEvent($this->getOwnerRecord());
     }
 
     protected function canManageMessageTemplate(?MessageTemplate $record = null): bool
@@ -1085,6 +1184,9 @@ eLive Card",
         $created = 0;
 
         foreach (self::starterTemplates() as $template) {
+            if ($template['channel'] === MessageTemplate::CHANNEL_SMS) {
+                continue;
+            }
             $record = MessageTemplate::firstOrCreate(
                 [
                     'event_id' => $event->getKey(),
@@ -1390,12 +1492,8 @@ eLive Card",
             })
             ->implode('');
 
-        $smsExamples = [
-            'SMS Invitation' => "Habari #NAME#, umealikwa kwenye #EVENT_NAME#.\nTarehe: #EVENT_DATE#\nMuda: #EVENT_TIME#\nUkumbi: #VENUE#\nFungua kadi yako hapa: #PRIVATE_INVITATION_URL#",
-            'SMS RSVP Reminder' => "Habari #NAME#, tunakukumbusha kuthibitisha ushiriki wako kwenye #EVENT_NAME#.\nTafadhali fungua link hii: #RSVP_URL#",
-            'SMS Event Day Reminder' => "Habari #NAME#, leo ni siku ya #EVENT_NAME#.\nUkumbi: #VENUE#\nMuda: #EVENT_TIME#\nNjoo na kadi yako au serial number: #SERIAL_NUMBER#.",
-            'SMS Thank You' => "Habari #NAME#, asante kwa kuhudhuria #EVENT_NAME#.\nTunashukuru sana kwa muda wako, upendo wako, na ushiriki wako.",
-        ];
+        $smsExamples = collect(DefaultSmsTemplates::ORIGINALS)
+            ->mapWithKeys(fn ($body, $type) => [self::typeOptions()[$type] ?? $type => DefaultSmsTemplates::global($type)])->all();
 
         $exampleHtml = collect($smsExamples)
             ->map(fn (string $example, string $title): string => '<div style="background:#FFFFFF;border:1px solid #E5E7EB;border-radius:12px;padding:12px;margin-top:10px;">'
@@ -1422,11 +1520,7 @@ eLive Card",
 
     private function previewMessage(string $content): string
     {
-        return str_replace(
-            array_keys(self::SAMPLE_VALUES),
-            array_values(self::SAMPLE_VALUES),
-            $content,
-        );
+        return SmsPreview::render($content);
     }
 
     private function templateDescription(MessageTemplate $record): string
