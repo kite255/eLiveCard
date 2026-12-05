@@ -21,6 +21,16 @@ class InvitationCoverPreviewTest extends TestCase
         $this->assertSame('center', $preview['heroAlignment']);
     }
 
+    public function test_classic_gradient_is_soft_and_respects_configured_opacity_and_color(): void
+    {
+        $default = InvitationCoverPreview::appearance(['hero_layout' => 'classic']);
+        $this->assertStringContainsString('rgba(12, 23, 44, 0.714) 100%', $default['classicPhotoGradient']);
+        $custom = InvitationCoverPreview::appearance(['hero_layout' => 'classic', 'cover_gradient_color' => '#FF0000', 'cover_gradient_opacity' => 40]);
+        $this->assertStringContainsString('rgba(255, 0, 0, 0.304) 100%', $custom['classicPhotoGradient']);
+        $this->assertNotSame($default['classicPhotoGradient'], $custom['classicPhotoGradient']);
+        $this->assertFalse(InvitationCoverPreview::appearance(['show_cover_gradient' => false])['showGradient']);
+    }
+
     public function test_preview_uses_original_gradient_by_default(): void
     {
         $preview = InvitationCoverPreview::appearance([]);

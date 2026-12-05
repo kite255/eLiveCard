@@ -110,3 +110,5 @@ Regression correction: private invitation controller no longer uses the Event mo
 ## Selectable hero layouts
 
 Event settings now offer Modern Split (default for existing events), Classic Overlay and Minimal Cover, plus automatic or explicit text alignment. Classic uses a full title over the lower cover, with a contrast scrim under the text even if the decorative gradient is off. If no cover is available the text remains in normal flow. Shared layout CSS applies to public and admin previews. Directions/calendar and action grid remain untouched. Additive migration required. Three regression tests added; expected 327, unverified until local run.
+
+Classic Overlay now uses a single continuous photo gradient, without the extra rectangular text scrim. The existing opacity setting is scaled by 0.76 for Classic only; disabling the gradient removes it completely. White text retains a subtle shadow. Preview and public page use the same gradient helper. Bright photos with gradient disabled may have lower text contrast. No migration required.

@@ -50,6 +50,21 @@ final class InvitationCoverPreview
         return $name === Str::upper($name) ? Str::title(Str::lower($name)) : Str::ucfirst($name);
     }
 
+    public static function classicPhotoGradient(?Event $event): string
+    {
+        $color = $event?->effectiveCoverGradientColor() ?? Event::DEFAULT_COVER_GRADIENT_COLOR;
+        $rgb = implode(', ', array_map('hexdec', str_split(substr($color, 1), 2)));
+        $top = $color === Event::DEFAULT_COVER_GRADIENT_COLOR ? '15, 23, 42' : $rgb;
+        $bottom = $color === Event::DEFAULT_COVER_GRADIENT_COLOR ? '12, 23, 44' : $rgb;
+        $alpha = $event?->coverGradientAlphaStops()[2] ?? 0.94;
+        // Scale the configured opacity rather than clamp it, so the slider stays responsive.
+        $end = round($alpha * 0.76, 3);
+        $middle = round($end * 0.48, 3);
+        $start = round($end * 0.12, 3);
+
+        return "linear-gradient(180deg, rgba($top, 0) 0%, rgba($top, $start) 25%, rgba($top, $middle) 58%, rgba($bottom, $end) 100%)";
+    }
+
     public static function appearance(array $state): array
     {
         $event = new Event([
@@ -81,6 +96,7 @@ final class InvitationCoverPreview
             'showCover' => $event->shouldShowCoverImage(),
             'showGradient' => $event->shouldShowCoverGradient(),
             'gradient' => "linear-gradient(180deg, rgba($top, {$alphas[0]}) 0%, rgba($top, {$alphas[1]}) 40%, rgba($bottom, {$alphas[2]}) 100%)",
+            'classicPhotoGradient' => self::classicPhotoGradient($event),
             'photoGradient' => "linear-gradient(180deg, rgba($top, 0) 0%, rgba($top, 0) 45%, rgba($bottom, {$alphas[2]}) 100%)",
             'lowOpacity' => $alphas[2] < 0.75,
         ];

@@ -10,7 +10,7 @@
                     <img src="{{ $imageUrl }}" alt="Event cover" referrerpolicy="no-referrer" x-on:error="failed = true"
                         style="{{ $coverFit === 'original' ? 'display:block;width:100%;height:auto' : (($showGradient || ($heroLayout ?? 'modern') === 'classic') ? 'width:100%;height:100%;object-fit:'.$coverFit.';object-position:'.$coverObjectPosition : 'width:100%;max-height:224px;object-fit:contain') }}">
                     @if ($showGradient)
-                        <div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;background:{{ $photoGradient }}"></div>
+                        <div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;background:{{ ($heroLayout ?? 'modern') === 'classic' ? $classicPhotoGradient : $photoGradient }}"></div>
                     @endif
                 </div>
             @endif

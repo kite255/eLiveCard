@@ -10,6 +10,7 @@
 .hero-overlay-grid > .hero-photo, .hero-overlay-grid > .hero-preview-photo { grid-area:1/1; height:100% !important; min-height:0; position:relative; }
 .hero-overlay-grid > .hero-photo:not(.is-original) img, .hero-overlay-grid > .hero-preview-photo:not(.is-original) img { display:block; width:100%; }
 .hero-overlay-grid > .is-original img { display:block; width:100%; height:auto; }
-.hero-overlay-grid > .hero-layout-info { grid-area:1/1; align-self:end; padding:1rem; color:white; background:linear-gradient(180deg,rgba(15,23,42,.72),rgba(15,23,42,.90)); }
+.hero-overlay-grid > .hero-layout-info { grid-area:1/1; align-self:end; padding:1rem; color:white; background:transparent; text-shadow:0 1px 3px rgba(0,0,0,.65); }
+.hero-overlay-grid .hero-photo.has-gradient::after { background:var(--classic-photo-gradient); }
 .hero-overlay-grid > .hero-layout-info .hero-heading { font-size:clamp(1.125rem,4.5vw,1.6rem); }
 </style>
