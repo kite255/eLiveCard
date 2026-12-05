@@ -213,6 +213,10 @@ class SmsService
     ): array {
         $invitee->loadMissing(['event', 'cardType']);
 
+        if (! $invitee->event()->first()?->allowsSms($type)) {
+            return ['success' => false, 'status' => 'skipped', 'error' => 'SMS disabled for this event.'];
+        }
+
         // SMS is Tanzania-only in eLive Card. Keep international contacts for WhatsApp.
         if (! $this->isTanzanianMobileNumber($invitee->phone)) {
             throw new \InvalidArgumentException('SMS is available only for Tanzanian mobile numbers. Use WhatsApp for international contacts.');
@@ -279,6 +283,10 @@ class SmsService
             ],
             userId: $schedule?->created_by,
         );
+
+        if (! $invitee->event()->first()?->allowsSms($type)) {
+            return ['success' => false, 'status' => 'skipped', 'error' => 'SMS disabled before submission.'];
+        }
 
         // Recheck after durable claims and audit, immediately before submission.
         // Always send to the approved snapshot, never a newly edited phone.

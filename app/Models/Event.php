@@ -93,6 +93,9 @@ class Event extends Model
         'auto_thank_you_time',
 
         // Optional welcome SMS after successful check-in
+        'sms_enabled',
+        'invitation_sms_enabled',
+        'thank_you_sms_enabled',
         'welcome_sms_enabled',
         'welcome_sms_message',
     ];
@@ -110,6 +113,9 @@ class Event extends Model
         'one_day_reminder_time' => 'datetime:H:i',
         'auto_event_day_reminder_enabled' => 'boolean',
         'event_day_reminder_time' => 'datetime:H:i',
+        'sms_enabled' => 'boolean',
+        'invitation_sms_enabled' => 'boolean',
+        'thank_you_sms_enabled' => 'boolean',
         'welcome_sms_enabled' => 'boolean',
         'is_public' => 'boolean',
         'public_show_contact' => 'boolean',
@@ -1281,9 +1287,23 @@ class Event extends Model
     |--------------------------------------------------------------------------
     */
 
+    public function allowsSms(string $type): bool
+    {
+        if ($this->sms_enabled === false) {
+            return false;
+        }
+
+        return match ($type) {
+            'invitation', 'invitation_card' => $this->invitation_sms_enabled !== false,
+            'welcome_sms', 'welcome_checkin' => (bool) $this->welcome_sms_enabled,
+            'thank_you', 'thank_you_sms' => $this->thank_you_sms_enabled !== false,
+            default => true,
+        };
+    }
+
     public function hasWelcomeSmsEnabled(): bool
     {
-        return (bool) $this->welcome_sms_enabled;
+        return $this->allowsSms('welcome_sms');
     }
 
     public function getEffectiveWelcomeSmsMessageAttribute(): string

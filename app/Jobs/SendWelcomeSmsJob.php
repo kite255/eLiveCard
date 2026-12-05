@@ -221,6 +221,11 @@ class SendWelcomeSmsJob implements ShouldQueue
         }
 
         try {
+            $freshEvent = $event->fresh();
+            if (! $freshEvent || ! $this->welcomeSmsEnabled($freshEvent)) {
+                return;
+            }
+
             $result = $smsService->sendCustomMessage(
                 invitee: $invitee,
                 message: $message,
@@ -327,7 +332,7 @@ class SendWelcomeSmsJob implements ShouldQueue
     {
         return filled($event->welcome_sms_message ?? null)
             ? (string) $event->welcome_sms_message
-            : 'Karibu #NAME# kwenye #EVENT_NAME#. Tunafurahi kuwa nawe. Furahia tukio hili maalum.';
+            : \App\Support\DefaultSmsTemplates::resolve('welcome_checkin', (int) $event->id);
     }
 
     protected function alreadySent(int $inviteeId): bool

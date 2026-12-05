@@ -28,6 +28,9 @@ class SendAutomaticThankYouSms extends Command
             ->whereDate('event_date', '<=', today())
             ->chunkById(50, function ($events) use ($sms, $renderer, $policy): void {
                 foreach ($events as $event) {
+                    if (! $event->allowsSms('thank_you')) {
+                        continue;
+                    }
                     // Default: 09:00 on the day after the event, in Tanzania time.
                     // Never send before the event has been completed.
                     $timezone = 'Africa/Dar_es_Salaam';
@@ -51,10 +54,12 @@ class SendAutomaticThankYouSms extends Command
                         ->orderByRaw('CASE WHEN event_id = ? THEN 0 ELSE 1 END', [$event->id])
                         ->first();
 
-                    if (! $template || blank($template->content)) {
+                    if ((! $template || blank($template->content)) && $event->thank_you_sms_enabled !== true) {
                         $this->warn("Event {$event->id}: no active SMS thank-you template; nothing sent.");
                         continue;
                     }
+
+                    $content = filled($template?->content) ? $template->content : \App\Support\DefaultSmsTemplates::original('thank_you');
 
                     $scope = $event->auto_thank_you_scope ?: 'checked_in';
                     $invitees = Invitee::query()
@@ -77,15 +82,24 @@ class SendAutomaticThankYouSms extends Command
                         continue;
                     }
 
-                    $invitees->chunkById(100, function ($batch) use ($event, $template, $sms, $renderer, $policy): void {
+                    $invitees->chunkById(100, function ($batch) use ($event, $content, $sms, $renderer, $policy): void {
                         foreach ($batch as $invitee) {
+                            $current = $event->fresh();
+                            if (! $current || ! $current->allowsSms('thank_you') || $current->thank_you_mode !== 'automatic' || $current->status !== Event::STATUS_COMPLETED) {
+                                break;
+                            }
+                            $due = Carbon::parse($current->event_date->toDateString(), 'Africa/Dar_es_Salaam')
+                                ->addDay()->setTimeFromTimeString($current->auto_thank_you_time?->format('H:i') ?? '09:00');
+                            if (Carbon::now('Africa/Dar_es_Salaam')->lt($due)) {
+                                break;
+                            }
                             if (! $policy->isTanzanianMobileNumber($invitee->phone)) {
                                 continue;
                             }
 
                             if (config('scheduled_sms.enabled', false)) {
                                 try {
-                                    $body = $renderer->render((string) $template->content, $invitee);
+                                    $body = \App\Support\EliveMessagePlaceholders::render($renderer->render((string) $content, $invitee), $invitee);
                                     $policy->sendCustomMessage($invitee, $body, 'thank_you');
                                 } catch (Throwable $exception) {
                                     report($exception);
@@ -107,7 +121,7 @@ class SendAutomaticThankYouSms extends Command
                             }
 
                             try {
-                                $body = $renderer->render((string) $template->content, $invitee);
+                                $body = \App\Support\EliveMessagePlaceholders::render($renderer->render((string) $content, $invitee), $invitee);
                                 $ok = $sms->sendCustomSms($invitee, $body, SmsLog::SOURCE_AUTOMATIC);
 
                                 DB::table('automatic_thank_you_sends')

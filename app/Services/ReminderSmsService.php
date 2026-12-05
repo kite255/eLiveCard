@@ -199,6 +199,10 @@ class ReminderSmsService
         string $sendSource = SmsLog::SOURCE_MANUAL,
         ?string $batchId = null
     ): bool {
+        if (! $invitee->event()->first()?->allowsSms($smsType)) {
+            return false;
+        }
+
         if (! app(SmsService::class)->isTanzanianMobileNumber($invitee->phone)) {
             return false;
         }

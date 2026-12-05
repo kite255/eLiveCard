@@ -641,56 +641,26 @@ class EventResource extends Resource
                     ->columns(2)
                     ->collapsible(),
 
-                Forms\Components\Section::make('Welcome SMS Settings')
-                    ->description('Send an automatic welcome SMS after a successful gate check-in.')
+                Forms\Components\Section::make('SMS Settings')
+                    ->description('Configure event SMS. Changes apply to new sending attempts; submitted messages cannot be recalled.')
                     ->icon('heroicon-o-chat-bubble-left-ellipsis')
                     ->schema([
+                        Forms\Components\Toggle::make('sms_enabled')
+                            ->label('Enable SMS')->default(true)->live(),
+                        Forms\Components\Toggle::make('invitation_sms_enabled')
+                            ->label('Invitation SMS')->default(true)
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('sms_enabled')),
                         Forms\Components\Toggle::make('welcome_sms_enabled')
-                            ->label('Enable Welcome SMS After Check-in')
-                            ->helperText('When enabled, one welcome SMS is queued after a successful check-in. SMS failure will not reverse the check-in.')
-                            ->default(false)
-                            ->live()
-                            ->afterStateUpdated(function (
-                                Forms\Set $set,
-                                ?bool $state
-                            ): void {
-                                if (! $state) {
-                                    $set('welcome_sms_message', null);
-                                }
-                            })
-                            ->columnSpanFull(),
-
+                            ->label('Welcome SMS')->default(true)->live()
+                            ->helperText('Automatically after successful check-in.')
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('sms_enabled')),
                         Forms\Components\Textarea::make('welcome_sms_message')
-                            ->label('Welcome SMS Message')
-                            ->placeholder('Karibu #NAME# kwenye #EVENT_NAME#. Tunafurahi kuwa nawe.')
-                            ->helperText(EliveMessagePlaceholders::helperText())
-                            ->rows(5)
-                            ->maxLength(480)
-                            ->default(null)
-                            ->visible(
-                                fn (Forms\Get $get): bool =>
-                                    filter_var(
-                                        $get('welcome_sms_enabled'),
-                                        FILTER_VALIDATE_BOOLEAN
-                                    )
-                            )
-                            ->required(
-                                fn (Forms\Get $get): bool =>
-                                    filter_var(
-                                        $get('welcome_sms_enabled'),
-                                        FILTER_VALIDATE_BOOLEAN
-                                    )
-                            )
-                            ->dehydrated(
-                                fn (Forms\Get $get): bool =>
-                                    filter_var(
-                                        $get('welcome_sms_enabled'),
-                                        FILTER_VALIDATE_BOOLEAN
-                                    )
-                            )
-                            ->columnSpanFull(),
-                    ])
-                    ->collapsible(),
+                            ->label('Custom Welcome SMS (optional)')
+                            ->placeholder(fn (): string => \App\Support\DefaultSmsTemplates::global('welcome_checkin'))
+                            ->helperText('Leave blank to use the system default. '.EliveMessagePlaceholders::helperText())
+                            ->rows(4)->maxLength(480)
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('sms_enabled') && (bool) $get('welcome_sms_enabled')),
+                    ])->collapsible(),
 
                 Forms\Components\Section::make('WhatsApp Settings')
                     ->description('Choose the single WhatsApp template used by Send WhatsApp in Invitees.')
@@ -743,13 +713,15 @@ class EventResource extends Resource
                     ->description('Configure post-event thank-you SMS here. Manual sending remains available in Invitees.')
                     ->icon('heroicon-o-heart')
                     ->schema([
+                        Forms\Components\Toggle::make('thank_you_sms_enabled')
+                            ->label('Enable Thank-you SMS')->default(true)->live(),
                         Forms\Components\Select::make('thank_you_mode')
                             ->label('Thank You Delivery Mode')
                             ->options([
                                 'manual' => 'Manual — send from Invitees when ready',
                                 'automatic' => 'Automatic — SMS on the day after the event',
                             ])
-                            ->default('manual')
+                            ->default('automatic')
                             ->live()
                             ->required()
                             ->columnSpanFull(),
@@ -771,9 +743,10 @@ class EventResource extends Resource
                             ->label('Automatic Recipients')
                             ->options([
                                 'all_active' => 'All Invitees (active or used cards)',
+                                'attending' => 'Confirmed Attending',
+                                'checked_in' => 'Checked-in Guests',
                             ])
                             ->default('all_active')
-                            ->afterStateHydrated(fn (Forms\Components\Select $component) => $component->state('all_active'))
                             ->helperText('Send to invited cardholders regardless of RSVP or check-in. Used cards count as valid attendees; cancelled cards are excluded.')
                             ->required(fn (Forms\Get $get): bool => $get('thank_you_mode') === 'automatic')
                             ->visible(fn (Forms\Get $get): bool => $get('thank_you_mode') === 'automatic'),
@@ -789,7 +762,7 @@ class EventResource extends Resource
 
                         Forms\Components\Placeholder::make('thank_you_notice')
                             ->label('Sending rules')
-                            ->content('Automatic mode requires an active SMS thank_you template and a running Laravel scheduler. Each eligible invitee gets at most one automatic attempt. Only active or used cards with a phone number qualify. Review the thank-you message so it does not imply every recipient attended.')
+                            ->content('Automatic mode uses the configured template and requires a running Laravel scheduler. Each eligible invitee gets at most one automatic attempt. Only active or used cards with a phone number qualify. Review the thank-you message so it does not imply every recipient attended.')
                             ->visible(fn (Forms\Get $get): bool => $get('thank_you_mode') === 'automatic')
                             ->columnSpanFull(),
                     ])
@@ -809,7 +782,7 @@ class EventResource extends Resource
 
                         Forms\Components\Toggle::make('auto_rsvp_pending_reminder_enabled')
                             ->label('Auto-send RSVP Pending Reminder')
-                            ->default(true)
+                            ->default(false)
                             ->live()
                             ->visible(fn (Forms\Get $get): bool => (bool) $get('auto_sms_reminders_enabled')),
 
@@ -829,7 +802,7 @@ class EventResource extends Resource
 
                         Forms\Components\Toggle::make('auto_one_day_reminder_enabled')
                             ->label('Auto-send One Day Before Reminder')
-                            ->default(true)
+                            ->default(false)
                             ->live()
                             ->visible(fn (Forms\Get $get): bool => (bool) $get('auto_sms_reminders_enabled')),
 
@@ -849,7 +822,7 @@ class EventResource extends Resource
 
                         Forms\Components\Toggle::make('auto_event_day_reminder_enabled')
                             ->label('Auto-send Event Day Reminder')
-                            ->default(true)
+                            ->default(false)
                             ->live()
                             ->visible(fn (Forms\Get $get): bool => (bool) $get('auto_sms_reminders_enabled')),
 
