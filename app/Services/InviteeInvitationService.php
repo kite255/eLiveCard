@@ -11,6 +11,7 @@ use App\Models\Event;
 use App\Models\Invitee;
 use App\Models\MessageTemplate;
 use App\Support\EliveMessagePlaceholders;
+use App\Support\DefaultSmsTemplates;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -46,7 +47,15 @@ class InviteeInvitationService
             return null;
         }
 
-        return MessageTemplate::activeSmsTemplate((int) $event->id, MessageTemplate::TYPE_INVITATION);
+        // SMS content is resolved independently of legacy stored template rows.
+        return new MessageTemplate([
+            'event_id' => $event->id,
+            'channel' => MessageTemplate::CHANNEL_SMS,
+            'type' => MessageTemplate::TYPE_INVITATION,
+            'status' => MessageTemplate::STATUS_ACTIVE,
+            'name' => 'Standard SMS Invitation',
+            'content' => DefaultSmsTemplates::resolve('invitation', (int) $event->id),
+        ]);
     }
 
     public function preview(Invitee $invitee, string $channel): string
@@ -66,7 +75,7 @@ class InviteeInvitationService
                 .'The actual WhatsApp content is defined by the approved Meta template.';
         }
 
-        return EliveMessagePlaceholders::render((string) $template->content, $invitee);
+        return $this->renderSmsInvitation($invitee);
     }
 
     public function send(Event $event, Invitee $invitee, string $channel): array
@@ -112,7 +121,10 @@ class InviteeInvitationService
                             return $this->result('skipped', $exclusion);
                         }
 
-                        $message = EliveMessagePlaceholders::render((string) $template->content, $invitee);
+                        if (! $invitee->event?->allowsSms('invitation_card')) {
+                            return $this->result('skipped', 'Invitation SMS is disabled for this event.');
+                        }
+                        $message = $this->renderSmsInvitation($invitee);
 
                         if (trim($message) === '' || preg_match('/#[A-Z_]+#/', $message)) {
                             return $this->result('failed', 'SMS template contains an empty message or unresolved placeholder.');
@@ -227,7 +239,10 @@ class InviteeInvitationService
                             }
                         }
 
-                        $message = EliveMessagePlaceholders::render((string) $template->content, $invitee);
+                        if (! $invitee->event?->allowsSms('invitation_card')) {
+                            return $this->result('skipped', 'Invitation SMS is disabled for this event.');
+                        }
+                        $message = $this->renderSmsInvitation($invitee);
                         if (trim($message) === '' || preg_match('/#[A-Z_]+#/', $message)) {
                             return $this->result('failed', 'SMS template has an empty message or unresolved placeholders.');
                         }
@@ -406,7 +421,10 @@ class InviteeInvitationService
                     return $this->result('skipped', 'An SMS is already queued or processing. Resolve it before forcing a resend.');
                 }
 
-                $message = EliveMessagePlaceholders::render((string) $template->content, $invitee);
+                if (! $invitee->event?->allowsSms('invitation_card')) {
+                    return $this->result('skipped', 'Invitation SMS is disabled for this event.');
+                }
+                $message = $this->renderSmsInvitation($invitee);
                 if (trim($message) === '' || preg_match('/#[A-Z_]+#/', $message)) {
                     return $this->result('failed', 'SMS template contains an empty message or unresolved placeholder.');
                 }
@@ -449,6 +467,14 @@ class InviteeInvitationService
 
                 return $this->result('queued', 'Force resend queued. This may incur another SMS charge and does not confirm delivery.');
             });
+    }
+
+    private function renderSmsInvitation(Invitee $invitee): string
+    {
+        return EliveMessagePlaceholders::render(
+            DefaultSmsTemplates::resolve('invitation', (int) $invitee->event_id),
+            $invitee
+        );
     }
 
     private function smsInvitationInFlight(Invitee $invitee): bool

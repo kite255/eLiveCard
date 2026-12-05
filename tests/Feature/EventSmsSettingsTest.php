@@ -138,4 +138,21 @@ class EventSmsSettingsTest extends TestCase
         $migration->up();
         $this->assertSame($count, \App\Models\AuditLog::query()->count());
     }
+
+    public function test_invitation_service_ignores_legacy_template_and_resolves_current_default(): void
+    {
+        $event = $this->event();
+        MessageTemplate::query()->create([
+            'event_id' => $event->id, 'channel' => 'sms', 'type' => 'invitation',
+            'name' => 'Legacy invitation', 'status' => 'active', 'content' => 'Old wording',
+        ]);
+        $service = app(\App\Services\InviteeInvitationService::class);
+        $this->assertSame(DefaultSmsTemplates::global('invitation'), $service->template($event, 'sms')->content);
+        $event->update(['sms_template_overrides' => ['invitation' => 'Custom invitation #NAME#']]);
+        $this->assertSame('Custom invitation #NAME#', $service->template($event, 'sms')->content);
+        $event->update(['sms_template_overrides' => DefaultSmsTemplates::inheritedOverrides()]);
+        $this->assertSame(DefaultSmsTemplates::global('invitation'), $service->template($event, 'sms')->content);
+        $other = $this->event();
+        $this->assertSame(DefaultSmsTemplates::global('invitation'), $service->template($other, 'sms')->content);
+    }
 }
