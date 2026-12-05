@@ -110,4 +110,29 @@ class PublicEventDirectoryTest extends TestCase
         $this->get(route('events.index', ['lang' => 'invalid']))->assertOk()->assertSessionHas('public_events_language', 'sw');
         $this->get(route('events.index', ['lang' => 'en']))->assertOk()->assertSessionHas('public_events_language', 'en')->assertSee('Explore Events');
     }
+    public function test_overview_limits_sections_and_view_all_restores_full_pagination(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-05 12:00:00', 'Africa/Dar_es_Salaam'));
+        for ($i = 1; $i <= 10; $i++) {
+            $this->event(['title' => sprintf('Preview celebration %02d', $i)]);
+        }
+        $this->event(['title' => 'Completed single celebration', 'status' => Event::STATUS_COMPLETED, 'event_date' => '2026-12-01']);
+        $this->get(route('events.index', ['upcoming_page' => 2]))
+            ->assertOk()
+            ->assertSee('data-event-layout="preview-scroll"', false)
+            ->assertSee('data-view-all="upcoming"', false)
+            ->assertSee('Preview celebration 01')
+            ->assertSee('Preview celebration 06')
+            ->assertDontSee('Preview celebration 07')
+            ->assertSee('Completed single celebration')
+            ->assertDontSee('data-view-all="completed"', false);
+        $this->get(route('events.index', ['status' => 'upcoming']))
+            ->assertOk()->assertSee('data-event-layout="grid"', false)
+            ->assertDontSee('data-event-layout="preview-scroll"', false)
+            ->assertSee('Preview celebration 09')->assertDontSee('Preview celebration 10');
+        $this->get(route('events.index', ['status' => 'upcoming', 'upcoming_page' => 2]))
+            ->assertOk()->assertSee('Preview celebration 10')->assertDontSee('Preview celebration 01');
+        $this->get(route('events.index', ['q' => 'Preview celebration']))
+            ->assertOk()->assertSee('Preview celebration 09')->assertDontSee('data-event-layout="preview-scroll"', false);
+    }
 }

@@ -29,14 +29,16 @@ class PublicEventController extends Controller
                 });
             });
 
+        $overview = $status === 'all' && $search === '' && $type === '';
+        $perPage = $overview ? 6 : 9;
         $activeEvents = in_array($status, ['all', 'active'], true)
-            ? (clone $query)->active()->orderBy('event_date')->orderBy('start_time')->orderBy('id')->paginate(9, ['*'], 'active_page')->withQueryString() : null;
+            ? (clone $query)->active()->orderBy('event_date')->orderBy('start_time')->orderBy('id')->paginate($perPage, ['*'], 'active_page', $overview ? 1 : null)->withQueryString() : null;
         $upcomingEvents = in_array($status, ['all', 'upcoming'], true)
-            ? (clone $query)->upcoming()->orderBy('event_date')->orderBy('start_time')->orderBy('id')->paginate(9, ['*'], 'upcoming_page')->withQueryString() : null;
+            ? (clone $query)->upcoming()->orderBy('event_date')->orderBy('start_time')->orderBy('id')->paginate($perPage, ['*'], 'upcoming_page', $overview ? 1 : null)->withQueryString() : null;
         $completedEvents = in_array($status, ['all', 'completed'], true)
-            ? (clone $query)->completed()->orderByDesc('event_date')->orderByDesc('start_time')->orderByDesc('id')->paginate(9, ['*'], 'completed_page')->withQueryString() : null;
+            ? (clone $query)->completed()->orderByDesc('event_date')->orderByDesc('start_time')->orderByDesc('id')->paginate($perPage, ['*'], 'completed_page', $overview ? 1 : null)->withQueryString() : null;
 
-        return view('pages.events', compact('activeEvents', 'upcomingEvents', 'completedEvents', 'language', 'status', 'type', 'search'));
+        return view('pages.events', compact('activeEvents', 'upcomingEvents', 'completedEvents', 'language', 'status', 'type', 'search', 'overview'));
     }
 
     public function show(Request $request, Event $event): View
