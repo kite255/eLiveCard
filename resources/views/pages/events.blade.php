@@ -6,24 +6,34 @@
 @section('content')
 <style>
     .public-event-preview {
-        display: grid;
-        grid-auto-flow: column;
-        grid-auto-columns: minmax(0, 82%);
+        display: flex;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
         gap: 12px;
         overflow-x: auto;
-        scroll-snap-type: x proximity;
-        overscroll-behavior-inline: contain;
+        scroll-snap-type: x mandatory;
+        overscroll-behavior-x: contain;
         padding-bottom: 6px;
     }
-    .public-event-preview > article { scroll-snap-align: start; }
+    .public-event-preview > article {
+        flex: 0 0 82%;
+        width: 82%;
+        min-width: 0;
+        scroll-snap-align: start;
+    }
+    .public-event-preview > article:last-child { scroll-snap-align: end; }
+    .public-carousel-toggle[hidden] { display: none; }
     @media (min-width: 640px) {
         .public-event-preview {
-            grid-auto-flow: row;
-            grid-auto-columns: auto;
+            display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
             overflow: visible;
+            scroll-snap-type: none;
             padding-bottom: 0;
         }
+        .public-event-preview > article { width: auto; }
+        .public-carousel-toggle { display: none !important; }
     }
     @media (min-width: 1024px) {
         .public-event-preview { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -61,17 +71,23 @@
         </nav>
         @foreach ($groups as $group => $events)
             @if ($events && $events->total() > 0)
-                <section class="mt-6 min-w-0" aria-labelledby="group-{{ $group }}">
+                @php $scrollable = $overview && $events->count() >= 2; @endphp
+                <section class="mt-6 min-w-0" @if($scrollable) data-public-carousel-section @endif aria-labelledby="group-{{ $group }}">
                     <div class="mb-3 flex items-center justify-between gap-2">
                         <h2 id="group-{{ $group }}" class="text-lg font-semibold text-[#213B73]">{{ $tabs[$group] }} <span class="text-sm font-normal text-slate-500">({{ $events->total() }})</span></h2>
+                        <div class="flex shrink-0 items-center gap-2">
+                        @if ($scrollable)
+                            <button type="button" hidden class="public-carousel-toggle inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-200 bg-white text-[#213B73]" data-carousel-toggle aria-controls="event-preview-{{ $group }}" aria-label="{{ $sw ? 'Sitisha mzunguko wa matukio' : 'Pause event scrolling' }}" data-pause-label="{{ $sw ? 'Sitisha mzunguko wa matukio' : 'Pause event scrolling' }}" data-play-label="{{ $sw ? 'Anzisha mzunguko wa matukio' : 'Play event scrolling' }}">
+                                <svg data-pause-icon width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5h3v14H8zm5 0h3v14h-3z"/></svg>
+                                <svg data-play-icon hidden style="display:none" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                            </button>
+                        @endif
                         @if ($overview && $events->total() > 1)
                             <a data-view-all="{{ $group }}" href="{{ route('events.index', array_merge($filters, ['status' => $group])) }}" class="inline-flex min-h-[44px] shrink-0 items-center gap-1 text-sm font-semibold text-[#213B73]">{{ $sw ? 'Tazama yote' : 'View all' }} <span aria-hidden="true">→</span></a>
                         @endif
+                        </div>
                     </div>
-                    @php
-                        $scrollable = $overview && $events->count() >= 4;
-                    @endphp
-                    <div data-event-layout="{{ $scrollable ? 'preview-scroll' : 'grid' }}" class="{{ $scrollable ? 'public-event-preview' : 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3' }}">
+                    <div @if($scrollable) id="event-preview-{{ $group }}" data-public-carousel tabindex="0" role="region" aria-labelledby="group-{{ $group }}" @endif data-event-layout="{{ $scrollable ? 'preview-scroll' : 'grid' }}" class="{{ $scrollable ? 'public-event-preview' : 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3' }}">
                         @foreach ($events as $event)
                             @include('pages.partials.public-event-card', ['group' => $group])
                         @endforeach
@@ -89,3 +105,7 @@
     </div>
 </section>
 @endsection
+
+@push('scripts')
+    @include('pages.partials.public-event-carousel-script')
+@endpush

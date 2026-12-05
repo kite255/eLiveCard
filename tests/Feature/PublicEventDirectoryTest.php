@@ -135,4 +135,22 @@ class PublicEventDirectoryTest extends TestCase
         $this->get(route('events.index', ['q' => 'Preview celebration']))
             ->assertOk()->assertSee('Preview celebration 09')->assertDontSee('data-event-layout="preview-scroll"', false);
     }
+    public function test_two_public_events_enable_mobile_carousel_but_filtered_results_do_not(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-05 12:00:00', 'Africa/Dar_es_Salaam'));
+        $this->event(['title' => 'First carousel celebration']);
+        $this->get(route('events.index'))->assertOk()
+            ->assertDontSee('data-event-layout="preview-scroll"', false)
+            ->assertDontSee('aria-controls="event-preview-upcoming"', false);
+        $this->event(['title' => 'Second carousel celebration']);
+        $this->get(route('events.index'))->assertOk()
+            ->assertSee('data-event-layout="preview-scroll"', false)
+            ->assertSee('aria-controls="event-preview-upcoming"', false)
+            ->assertSee('Pause event scrolling')
+            ->assertSee('flex: 0 0 82%;', false)
+            ->assertSee('prefers-reduced-motion: reduce', false);
+        $this->get(route('events.index', ['status' => 'upcoming']))->assertOk()
+            ->assertDontSee('data-event-layout="preview-scroll"', false)
+            ->assertDontSee('aria-controls="event-preview-upcoming"', false);
+    }
 }
