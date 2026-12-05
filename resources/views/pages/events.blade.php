@@ -11,19 +11,9 @@
     $groups = ['active' => $activeEvents, 'upcoming' => $upcomingEvents, 'completed' => $completedEvents];
     $hasEvents = collect($groups)->contains(fn ($events) => $events && $events->total() > 0);
 @endphp
-<section class="bg-[#F8FAFC] py-8 sm:py-10">
+<section class="bg-[#F8FAFC] py-4 sm:py-8">
     <div class="container-shell">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-            <div>
-                <h1 class="text-3xl font-bold tracking-tight text-[#213B73] sm:text-4xl">{{ $sw ? 'Gundua Matukio' : 'Explore Events' }}</h1>
-                <p class="mt-2 text-sm text-slate-600">{{ $sw ? 'Sherehe zilizowekwa wazi na waandaaji kupitia eLive Card.' : 'Discover celebrations published by their organizers.' }}</p>
-            </div>
-            <nav aria-label="Language" class="flex gap-1 rounded-xl border bg-white p-1 text-sm">
-                @foreach (['en' => 'EN', 'sw' => 'SW'] as $code => $label)
-                    <a href="{{ route('events.index', array_merge($filters, ['lang' => $code, 'status' => $status])) }}" @if($language === $code) aria-current="page" @endif class="rounded-lg px-3 py-2 font-semibold {{ $language === $code ? 'bg-[#213B73] text-white' : 'text-[#213B73]' }}">{{ $label }}</a>
-                @endforeach
-            </nav>
-        </div>
+        <h1 class="text-2xl font-bold tracking-tight text-[#213B73] sm:text-4xl">{{ $sw ? 'Gundua Matukio' : 'Explore Events' }}</h1>
         <form method="GET" action="{{ route('events.index') }}" class="mt-6 grid gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[minmax(0,1fr)_minmax(160px,220px)_auto]">
             <input type="hidden" name="lang" value="{{ $language }}">
             <input type="hidden" name="status" value="{{ $status }}">

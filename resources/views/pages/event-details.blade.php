@@ -20,11 +20,7 @@
     <div class="container-shell">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
             <a href="{{ route('events.index', ['lang'=>$language]) }}" class="text-sm font-semibold text-[#213B73]">← {{ $sw ? 'Rudi kwenye Matukio' : 'Back to Events' }}</a>
-            <nav aria-label="Language" class="flex gap-2 text-sm font-semibold">
-                @foreach(['en'=>'EN','sw'=>'SW'] as $code=>$label)
-                    <a href="{{ route('events.show',['event'=>$event,'lang'=>$code]) }}" @if($language===$code) aria-current="page" @endif class="rounded-lg px-3 py-2 {{ $language===$code ? 'bg-[#213B73] text-white' : 'bg-white text-[#213B73]' }}">{{ $label }}</a>
-                @endforeach
-            </nav>
+            
         </div>
         <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             @if($image)<img src="{{ $image }}" alt="{{ $title }}" class="max-h-96 w-full bg-[#E8EDF5] object-contain" referrerpolicy="no-referrer">@endif

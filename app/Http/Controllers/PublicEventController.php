@@ -11,7 +11,7 @@ class PublicEventController extends Controller
 {
     public function index(Request $request): View
     {
-        $language = $request->query('lang') === 'sw' ? 'sw' : 'en';
+        $language = $this->resolveLanguage($request);
         $status = $request->query('status');
         $status = in_array($status, ['active', 'upcoming', 'completed'], true) ? $status : 'all';
         $type = $request->query('type');
@@ -43,8 +43,17 @@ class PublicEventController extends Controller
     {
         abort_unless($event->canBeShownPublicly(), 404);
 
-        $language = $request->query('lang') === 'sw' ? 'sw' : 'en';
+        $language = $this->resolveLanguage($request);
 
         return view('pages.event-details', compact('event', 'language'));
+    }
+    private function resolveLanguage(Request $request): string
+    {
+        $requested = $request->query('lang');
+        if (in_array($requested, ['en', 'sw'], true)) {
+            $request->session()->put('public_events_language', $requested);
+        }
+
+        return $request->session()->get('public_events_language') === 'sw' ? 'sw' : 'en';
     }
 }

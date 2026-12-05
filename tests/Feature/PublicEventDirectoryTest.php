@@ -95,4 +95,19 @@ class PublicEventDirectoryTest extends TestCase
         $this->get($url)->assertOk()->assertDontSee('Private welcome text');
         $this->get(route('events.index'))->assertOk()->assertDontSee('Private welcome text');
     }
+    public function test_public_event_language_is_selected_in_navigation_and_remembered(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-05 12:00:00', 'Africa/Dar_es_Salaam'));
+        $event = $this->event(['invitation_title_sw' => 'Sherehe ya mfano']);
+        $this->get(route('events.index', ['lang' => 'sw', 'status' => 'upcoming']))
+            ->assertOk()
+            ->assertSessionHas('public_events_language', 'sw')
+            ->assertSee('data-public-event-language-menu="mobile"', false)
+            ->assertSee('data-public-event-language-menu="desktop"', false)
+            ->assertSee('Kiswahili')
+            ->assertSee('Sherehe ya mfano');
+        $this->get(route('events.show', $event))->assertOk()->assertSee('Sherehe ya mfano')->assertSee('<html lang="sw">', false);
+        $this->get(route('events.index', ['lang' => 'invalid']))->assertOk()->assertSessionHas('public_events_language', 'sw');
+        $this->get(route('events.index', ['lang' => 'en']))->assertOk()->assertSessionHas('public_events_language', 'en')->assertSee('Explore Events');
+    }
 }

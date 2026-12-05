@@ -35,6 +35,7 @@
         ? route('terms')
         : url('/terms');
 
+    $eventsLanguage = session('public_events_language') === 'sw' ? 'sw' : 'en';
     $showHomepageHero = request()->routeIs('home') || request()->is('/');
 @endphp
 
@@ -338,6 +339,7 @@
         </nav>
 
         <div class="hidden items-center gap-3 lg:flex">
+            @include('layouts.partials.public-event-language', ['languageMenuPlacement' => 'desktop'])
             <a
                 href="{{ $loginUrl }}"
                 class="text-sm font-bold text-slate-500 transition hover:text-[#213B73]"
@@ -393,6 +395,10 @@
                 <a href="{{ $aboutUrl }}" class="rounded-xl px-3 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50 hover:text-[#213B73]">
                     About
                 </a>
+            </div>
+
+            <div class="mt-3 border-t border-slate-200 pt-3">
+                @include('layouts.partials.public-event-language', ['languageMenuPlacement' => 'mobile'])
             </div>
 
             <div class="mt-4 grid gap-3 border-t border-slate-200 pt-4">
