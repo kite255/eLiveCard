@@ -19,6 +19,24 @@ final class DefaultSmsTemplates
     // An explicit sentinel survives Filament's conversion of empty strings to null.
     public const INHERIT = '__system_default__';
 
+    public static function inheritedOverrides(): array
+    {
+        return array_fill_keys(array_keys(self::ORIGINALS), self::INHERIT);
+    }
+
+    public static function source(Event $event, string $type): string
+    {
+        $overrides = $event->sms_template_overrides ?? [];
+        if (array_key_exists($type, $overrides)) {
+            return filled($overrides[$type]) && $overrides[$type] !== self::INHERIT
+                ? 'Event custom' : 'System default';
+        }
+
+        return ($type === 'welcome_checkin' && filled($event->welcome_sms_message))
+            || MessageTemplate::query()->sms()->active()->ofType($type)->where('event_id', $event->id)->exists()
+                ? 'Legacy event template' : 'System default';
+    }
+
     public static function original(string $type): string
     {
         return self::ORIGINALS[$type] ?? throw new \InvalidArgumentException('Unknown SMS type.');

@@ -9,7 +9,10 @@
             @endforeach
         </div>
         @if ($templateSection === 'standard')
-            <p class="text-sm text-gray-500 dark:text-gray-400 mb-3">Six standard messages. Edit the effective event message or inherit the system default.</p>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <p class="text-sm text-gray-500 dark:text-gray-400">Six standard messages. Edit or inherit the system default.</p>
+                <x-filament::button size="sm" color="gray" icon="heroicon-m-arrow-path" wire:click="mountTableAction('reset_all_standard_sms')">Reset all SMS to system defaults</x-filament::button>
+            </div>
             <div class="divide-y divide-gray-200 dark:divide-white/10">
                 @foreach ($this->standardSmsRows() as $row)
                     <div class="flex flex-wrap items-center justify-between gap-2 py-3" wire:key="standard-sms-{{ $row['type'] }}">

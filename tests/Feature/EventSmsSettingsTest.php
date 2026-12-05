@@ -71,4 +71,21 @@ class EventSmsSettingsTest extends TestCase
         $this->assertFalse($event->isOneDayReminderDue('10:00'));
         $this->assertTrue($event->isOneDayReminderDue('11:30'));
     }
+
+    public function test_inherit_all_overrides_preserve_legacy_records_and_use_current_defaults(): void
+    {
+        $event = $this->event(['welcome_sms_message' => 'Old welcome']);
+        $legacy = MessageTemplate::query()->create([
+            'event_id' => $event->id, 'channel' => 'sms', 'type' => 'rsvp_pending_reminder',
+            'name' => 'Legacy RSVP', 'status' => 'active', 'content' => 'Old RSVP',
+        ]);
+        $this->assertSame('Legacy event template', DefaultSmsTemplates::source($event, 'rsvp_pending_reminder'));
+        $event->update(['sms_template_overrides' => DefaultSmsTemplates::inheritedOverrides()]);
+        foreach (DefaultSmsTemplates::ORIGINALS as $type => $original) {
+            $this->assertSame(DefaultSmsTemplates::global($type), DefaultSmsTemplates::resolve($type, $event->id));
+            $this->assertSame('System default', DefaultSmsTemplates::source($event, $type));
+        }
+        $this->assertSame('Old RSVP', $legacy->fresh()->content);
+        $this->assertSame('Old welcome', $event->fresh()->welcome_sms_message);
+    }
 }

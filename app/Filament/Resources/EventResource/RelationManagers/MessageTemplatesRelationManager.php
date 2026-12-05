@@ -40,15 +40,7 @@ class MessageTemplatesRelationManager extends RelationManager
         $rows = [];
         foreach (DefaultSmsTemplates::ORIGINALS as $type => $original) {
             $body = DefaultSmsTemplates::resolve($type, $event->id);
-            $source = 'System default';
-            if (array_key_exists($type, $overrides)) {
-                if (filled($overrides[$type]) && $overrides[$type] !== DefaultSmsTemplates::INHERIT) {
-                    $source = 'Event custom';
-                }
-            } elseif (($type === 'welcome_checkin' && filled($event->welcome_sms_message))
-                || MessageTemplate::query()->sms()->active()->ofType($type)->where('event_id', $event->id)->exists()) {
-                $source = 'Existing event template';
-            }
+            $source = DefaultSmsTemplates::source($event, $type);
             $rows[] = [
                 'type' => $type,
                 'label' => self::typeOptions()[$type] ?? $type,
@@ -103,39 +95,25 @@ class MessageTemplatesRelationManager extends RelationManager
             ->icon('heroicon-o-chat-bubble-left-right')
             ->color('primary')
             ->visible(fn (): bool => $this->canManageMessages())
-            ->modalHeading('Standard SMS Templates')
-            ->modalDescription('All six templates are available automatically. Customize a message or restore the current system default.')
+            ->modalHeading('Edit '.(self::typeOptions()[$initialType] ?? $initialType))
+            ->modalDescription('Use the system default or customize this message for your event.')
+            ->modalSubmitActionLabel('Save Changes')
             ->modalWidth('5xl')
-            ->fillForm(fn (): array => [
-                'type' => $initialType,
-                'mode' => 'keep',
-                'content' => DefaultSmsTemplates::resolve($initialType, (int) $this->getOwnerRecord()->getKey()),
-            ])
+            ->fillForm(function () use ($initialType): array {
+                $event = $this->getOwnerRecord()->fresh();
+                return [
+                    'mode' => DefaultSmsTemplates::source($event, $initialType) === 'System default' ? 'inherit' : 'custom',
+                    'content' => DefaultSmsTemplates::resolve($initialType, $event->id),
+                ];
+            })
             ->form([
-                Forms\Components\Select::make('type')
-                    ->label('Message type')
-                    ->options(fn (): array => array_intersect_key(self::typeOptions(), DefaultSmsTemplates::ORIGINALS))
-                    ->required()->native(false)->live()
-                    ->afterStateUpdated(function (Forms\Set $set, ?string $state): void {
-                        if (! array_key_exists($state ?? '', DefaultSmsTemplates::ORIGINALS)) {
-                            return;
-                        }
-                        $set('mode', 'keep');
-                        $set('content', DefaultSmsTemplates::resolve($state, (int) $this->getOwnerRecord()->getKey()));
-                    }),
-                Forms\Components\Select::make('mode')
+                Forms\Components\Radio::make('mode')
                     ->label('Template source')
-                    ->options(['keep' => 'Keep current message', 'inherit' => 'Use system default', 'custom' => 'Customize for this event'])
-                    ->required()->native(false)->live()
-                    ->afterStateUpdated(function (Forms\Get $get, Forms\Set $set, ?string $state): void {
-                        $type = (string) $get('type');
-                        if (! array_key_exists($type, DefaultSmsTemplates::ORIGINALS)) {
-                            return;
-                        }
+                    ->options(['inherit' => 'Use system default', 'custom' => 'Customize for this event'])
+                    ->required()->live()
+                    ->afterStateUpdated(function (Forms\Set $set, ?string $state) use ($initialType): void {
                         if ($state === 'inherit') {
-                            $set('content', DefaultSmsTemplates::global($type));
-                        } elseif ($state === 'keep') {
-                            $set('content', DefaultSmsTemplates::resolve($type, (int) $this->getOwnerRecord()->getKey()));
+                            $set('content', DefaultSmsTemplates::global($initialType));
                         }
                     }),
                 Forms\Components\Grid::make(2)->schema([
@@ -143,24 +121,24 @@ class MessageTemplatesRelationManager extends RelationManager
                     ->label('Message')->rows(8)->maxLength(2000)->live(onBlur: true)
                     ->disabled(fn (Forms\Get $get): bool => $get('mode') !== 'custom')
                     ->dehydrated()
-                    ->helperText(EliveMessagePlaceholders::shortHelperText()),
+                    ->required(fn (Forms\Get $get): bool => $get('mode') === 'custom'),
                 Forms\Components\Placeholder::make('sample')
                     ->label('Sample preview')
-                    ->content(fn (Forms\Get $get): HtmlString => new HtmlString(nl2br(e(SmsPreview::render((string) $get('content')))))),
+                    ->content(fn (Forms\Get $get): HtmlString => new HtmlString('<div style="overflow-wrap:anywhere;word-break:break-word;white-space:pre-wrap;min-width:0;max-width:100%">'.e(SmsPreview::render((string) $get('content'))).'</div>')),
                 ]),
+                Forms\Components\Section::make('Available placeholders')
+                    ->schema([Forms\Components\Placeholder::make('placeholder_help')->label('')->content(EliveMessagePlaceholders::shortHelperText())])
+                    ->collapsible()->collapsed(),
                 Forms\Components\Placeholder::make('usage')
                     ->label('Estimated SMS usage')
                     ->content(fn (Forms\Get $get): string => SmsPreview::summary((string) $get('content'))),
             ])
-            ->action(function (array $data): void {
+            ->action(function (array $data) use ($initialType): void {
                 $this->ensureCanManageMessages();
-                $type = $data['type'] ?? '';
+                $type = $initialType;
                 $mode = $data['mode'] ?? '';
                 abort_unless(array_key_exists($type, DefaultSmsTemplates::ORIGINALS)
-                    && in_array($mode, ['keep', 'inherit', 'custom'], true), 422);
-                if ($mode === 'keep') {
-                    return;
-                }
+                    && in_array($mode, ['inherit', 'custom'], true), 422);
                 $content = trim((string) ($data['content'] ?? ''));
                 if ($mode === 'custom') {
                     preg_match_all('/#[A-Za-z0-9_]+#/', $content, $matches);
@@ -183,6 +161,36 @@ class MessageTemplatesRelationManager extends RelationManager
                         newValues: ['type' => $type, 'content' => DefaultSmsTemplates::resolve($type, $current->id), 'mode' => $mode]);
                 });
                 Notification::make()->title('SMS template saved')->success()->send();
+            });
+    }
+
+    private function resetAllStandardSmsAction(): Tables\Actions\Action
+    {
+        return Tables\Actions\Action::make('reset_all_standard_sms')
+            ->label('Reset all SMS to system defaults')
+            ->visible(fn (): bool => $this->canManageMessages())
+            ->extraAttributes(['style' => 'display:none'])
+            ->requiresConfirmation()
+            ->modalHeading('Reset all six standard SMS templates?')
+            ->modalDescription('This replaces the effective wording for this event only. Existing stored template records, WhatsApp messages, activation switches and scheduled message snapshots are not changed. Custom overrides will be replaced.')
+            ->modalSubmitActionLabel('Reset all six')
+            ->action(function (): void {
+                $this->ensureCanManageMessages();
+                $event = $this->getOwnerRecord();
+                \Illuminate\Support\Facades\DB::transaction(function () use ($event): void {
+                    $current = \App\Models\Event::query()->lockForUpdate()->findOrFail($event->getKey());
+                    $old = [];
+                    $new = [];
+                    foreach (DefaultSmsTemplates::ORIGINALS as $type => $original) {
+                        $old[$type] = DefaultSmsTemplates::resolve($type, $current->id);
+                        $new[$type] = DefaultSmsTemplates::global($type);
+                    }
+                    $current->update(['sms_template_overrides' => DefaultSmsTemplates::inheritedOverrides()]);
+                    AuditLogService::updated(subject: $current, eventId: $current->id,
+                        description: 'All standard SMS templates reset to system defaults.',
+                        oldValues: ['messages' => $old], newValues: ['messages' => $new]);
+                });
+                Notification::make()->title('All six SMS templates reset')->success()->send();
             });
     }
 
@@ -549,6 +557,7 @@ class MessageTemplatesRelationManager extends RelationManager
                     ->options(self::statusOptions()),
             ])
             ->headerActions([
+                $this->resetAllStandardSmsAction(),
                 ...array_map(fn (string $type) => $this->standardSmsAction('standard_'.$type, $type)->extraAttributes(['style' => 'display:none']), array_keys(DefaultSmsTemplates::ORIGINALS)),
                 Tables\Actions\CreateAction::make()
                     ->visible(fn (): bool => in_array($this->templateSection, ['whatsapp', 'custom'], true) && $this->canManageMessages())

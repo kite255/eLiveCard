@@ -74,18 +74,14 @@ class CreateEvent extends CreateRecord
         $flags = $data['sms_reset_flags'] ?? [];
         unset($data['sms_reset_flags']);
 
-        if (array_key_exists('sms_template_overrides', $data)) {
-            $existing = [];
-            $overrides = $data['sms_template_overrides'] ?? [];
-            foreach (\App\Support\DefaultSmsTemplates::ORIGINALS as $type => $original) {
-                if (! empty($flags[$type])) {
-                    $existing[$type] = \App\Support\DefaultSmsTemplates::INHERIT;
-                } elseif (filled($overrides[$type] ?? null)) {
-                    $existing[$type] = $overrides[$type];
-                }
+        $existing = \App\Support\DefaultSmsTemplates::inheritedOverrides();
+        $overrides = $data['sms_template_overrides'] ?? [];
+        foreach (\App\Support\DefaultSmsTemplates::ORIGINALS as $type => $original) {
+            if (empty($flags[$type]) && filled($overrides[$type] ?? null)) {
+                $existing[$type] = $overrides[$type];
             }
-            $data['sms_template_overrides'] = array_intersect_key($existing, \App\Support\DefaultSmsTemplates::ORIGINALS);
         }
+        $data['sms_template_overrides'] = $existing;
 
         return $data;
     }
