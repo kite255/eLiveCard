@@ -22,6 +22,22 @@ class InvitationAppearancePersistenceTest extends TestCase
         ], $settings))->fresh();
     }
 
+    public function test_hero_layout_and_alignment_persist_with_safe_defaults(): void
+    {
+        $event = $this->makeEvent();
+        $this->assertSame('modern', $event->effectiveHeroLayout());
+        $this->assertSame('center', $event->effectiveHeroTextAlignment());
+        $event->update(['hero_layout' => 'classic', 'hero_text_alignment' => 'auto']);
+        $this->assertSame('left', $event->fresh()->effectiveHeroTextAlignment());
+        $event->update(['hero_text_alignment' => 'right']);
+        $event->update(['title' => 'Changed title']);
+        $this->assertSame('classic', $event->fresh()->effectiveHeroLayout());
+        $this->assertSame('right', $event->fresh()->effectiveHeroTextAlignment());
+        $event->update(['hero_layout' => null, 'hero_text_alignment' => 'invalid']);
+        $this->assertSame('modern', $event->fresh()->hero_layout);
+        $this->assertSame('auto', $event->fresh()->hero_text_alignment);
+    }
+
     public function test_cleared_toggles_save_false_without_violating_database_constraints(): void
     {
         $event = $this->makeEvent();

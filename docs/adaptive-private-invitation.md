@@ -106,3 +106,7 @@ Consolidated private page actions into a shared responsive tile partial with pri
 User requested retaining the original Directions and Add to calendar buttons immediately below the hero. Restored the original markup in public page and admin hero preview, removed these actions from the grouped grid, and retained conditional visibility and calendar dialog. Event details group contains only configured program and dress code actions; omitted when empty.
 
 Regression correction: private invitation controller no longer uses the Event model's generic sample program when an organizer has not configured a real program. This matches the admin preview, prevents an empty or misleading Program action, and preserves the existing model accessor for other consumers. Added positive and disabled-program coverage; original empty-group assertion retained. Tests require local execution.
+
+## Selectable hero layouts
+
+Event settings now offer Modern Split (default for existing events), Classic Overlay and Minimal Cover, plus automatic or explicit text alignment. Classic uses a full title over the lower cover, with a contrast scrim under the text even if the decorative gradient is off. If no cover is available the text remains in normal flow. Shared layout CSS applies to public and admin previews. Directions/calendar and action grid remain untouched. Additive migration required. Three regression tests added; expected 327, unverified until local run.

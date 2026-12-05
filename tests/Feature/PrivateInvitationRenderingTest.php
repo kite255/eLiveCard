@@ -49,6 +49,24 @@ class PrivateInvitationRenderingTest extends TestCase
         ]);
     }
 
+    public function test_selectable_hero_layouts_preserve_calendar_and_actions(): void
+    {
+        $this->withoutVite();
+        $invitee = $this->makeInvitee();
+        Storage::disk('public')->put('events/cover-images/layout.jpg', 'test');
+        $url = route('invitee.page', ['shortCode' => $invitee->short_code, 'lang' => 'en']);
+        foreach (['classic', 'modern', 'minimal'] as $layout) {
+            $invitee->event->update(['hero_layout' => $layout, 'hero_text_alignment' => 'right', 'cover_image' => 'events/cover-images/layout.jpg']);
+            $this->get($url)->assertOk()
+                ->assertSee('data-hero-layout="'.$layout.'"', false)
+                ->assertSee('data-hero-alignment="right"', false)
+                ->assertSee('id="event-hero-cover"', false)
+                ->assertSeeInOrder(['id="event-hero"', 'id="event-hero-actions"', 'id="calendar-open"', 'id="invitation"'], false);
+        }
+        $invitee->event->update(['hero_layout' => 'classic', 'show_cover_image' => false]);
+        $this->get($url)->assertOk()->assertDontSee('id="event-hero-cover"', false)->assertSee('Invitation Rendering Test');
+    }
+
     public function test_card_viewer_renders_localized_controls_and_protected_download(): void
     {
         $invitee = $this->makeInvitee();

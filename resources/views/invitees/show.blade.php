@@ -151,6 +151,8 @@
     $showHeroMessage = $event?->shouldShowHeroMessage() ?? true;
     $coverPosition = $event?->effectiveCoverImageObjectPosition() ?? 'center center';
     $coverFit = $event?->effectiveCoverImageFit() ?? 'cover';
+    $heroLayout = $event?->effectiveHeroLayout() ?? 'modern';
+    $heroAlignment = $event?->effectiveHeroTextAlignment() ?? 'center';
     $showCoverGradient = $event?->shouldShowCoverGradient() ?? true;
     $gradientColor = $event?->effectiveCoverGradientColor() ?? \App\Models\Event::DEFAULT_COVER_GRADIENT_COLOR;
     $gradientAlphas = $event?->coverGradientAlphaStops() ?? [0.10, 0.56, 0.94];
@@ -490,19 +492,20 @@
     @php
         [$heroEyebrow, $heroTitle] = \App\Support\InvitationCoverPreview::headingParts($eventName);
     @endphp
-    <section id="event-hero" class="hero-card rounded-2xl text-white"
-        @if ($hasGradientCover) style="--hero-cover-fit: {{ $coverFit === 'original' ? 'contain' : $coverFit }}; --hero-cover-position: {{ $coverPosition }}; --hero-alpha-bottom: {{ $gradientAlphas[2] }}; @if ($customGradientRgb !== null) --hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }}; @endif" @endif>
+    @include('invitees.partials.hero-layout-styles')
+    <section id="event-hero" data-hero-layout="{{ $heroLayout }}" data-hero-alignment="{{ $heroAlignment }}" class="hero-card rounded-2xl text-white {{ $heroLayout === 'classic' && $hasCover ? 'hero-overlay-grid' : '' }}"
+        @if ($hasGradientCover || ($heroLayout === 'classic' && $hasCover)) style="--hero-cover-fit: {{ $coverFit === 'original' ? 'contain' : $coverFit }}; --hero-cover-position: {{ $coverPosition }}; --hero-alpha-bottom: {{ $gradientAlphas[2] }}; @if ($customGradientRgb !== null) --hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }}; @endif" @endif>
         @if ($hasCover)
-            <div id="plain-event-cover" class="hero-photo {{ $coverFit === 'original' ? 'is-original' : ($showCoverGradient ? 'is-framed' : '') }} {{ $showCoverGradient ? 'has-gradient' : 'bg-white' }}">
-                <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}" class="{{ $showCoverGradient ? 'hero-cover' : ($coverFit === 'original' ? 'w-full h-auto' : 'max-h-56 w-full object-contain') }}" referrerpolicy="no-referrer" fetchpriority="high">
+            <div id="plain-event-cover" class="hero-photo {{ $coverFit === 'original' ? 'is-original' : (($showCoverGradient || $heroLayout === 'classic') ? 'is-framed' : '') }} {{ $showCoverGradient ? 'has-gradient' : 'bg-white' }}">
+                <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}" class="{{ ($showCoverGradient || $heroLayout === 'classic') ? 'hero-cover' : ($coverFit === 'original' ? 'w-full h-auto' : 'max-h-56 w-full object-contain') }}" referrerpolicy="no-referrer" fetchpriority="high">
             </div>
         @endif
-        @if ($hasGradientCover && $coverFit === 'original')<div class="hero-original-content">@endif
-        <div class="hero-info">
-            @if ($heroEyebrow !== '')
+        @if ($heroLayout !== 'classic' && $hasGradientCover && $coverFit === 'original')<div class="hero-original-content">@endif
+        <div class="hero-info hero-layout-info" style="text-align:{{ $heroAlignment }}">
+            @if ($heroLayout !== 'classic' && $heroEyebrow !== '')
                 <p class="text-xs font-medium uppercase tracking-wide text-white/80">{{ $heroEyebrow }}</p>
             @endif
-            <h1 class="hero-heading text-2xl font-semibold leading-tight break-words sm:text-3xl">{{ $heroTitle }}</h1>
+            <h1 class="hero-heading text-2xl font-semibold leading-tight break-words sm:text-3xl">{{ $heroLayout === 'classic' ? $eventName : $heroTitle }}</h1>
             @if ($eventDate || (!$eventCompleted && $eventTime))
                 <div class="hero-date mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
                     @if ($eventDate)<span class="inline-flex items-center gap-1.5">@include('invitees.partials.outline-icon', ['iconName' => 'date']) {{ $formattedDate }}</span>@endif
@@ -524,7 +527,7 @@
         </p>
         @endif
         </div>
-        @if ($hasGradientCover && $coverFit === 'original')</div>@endif
+        @if ($heroLayout !== 'classic' && $hasGradientCover && $coverFit === 'original')</div>@endif
     </section>
     @php
         $labels = [
@@ -928,7 +931,7 @@
         const cover = document.getElementById('event-hero-cover');
         if (cover) {
             const fallback = () => {
-                document.getElementById('event-hero').classList.remove('has-cover');
+                document.getElementById('event-hero').classList.remove('has-cover', 'hero-overlay-grid');
                 const plainCover = document.getElementById('plain-event-cover');
                 if (plainCover) plainCover.remove();
                 else cover.remove();

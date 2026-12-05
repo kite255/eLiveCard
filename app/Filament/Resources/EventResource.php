@@ -415,6 +415,22 @@ class EventResource extends Resource
                             ->inline(false)
                             ->live(),
 
+                        Forms\Components\Select::make('hero_layout')
+                            ->label('Hero layout')
+                            ->options(Event::heroLayouts())
+                            ->default('modern')
+                            ->required()
+                            ->live()
+                            ->helperText('Classic overlays text on the cover; Modern separates photo and text; Minimal uses a white information panel.'),
+
+                        Forms\Components\Select::make('hero_text_alignment')
+                            ->label('Text alignment')
+                            ->options(Event::heroTextAlignments())
+                            ->default('auto')
+                            ->required()
+                            ->live()
+                            ->helperText('Layout default: Classic left, Modern and Minimal centered.'),
+
                         Forms\Components\Select::make('cover_image_fit')
                             ->label('Image fit')
                             ->options(Event::coverImageFits())
@@ -439,7 +455,7 @@ class EventResource extends Resource
                             ->default('center')
                             ->required()
                             ->live()
-                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient') && $get('cover_image_fit') !== 'original')
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && ((bool) $get('show_cover_gradient') || $get('hero_layout') === 'classic') && $get('cover_image_fit') !== 'original')
                             ->dehydratedWhenHidden()
                             ->helperText('Align the photo to the left, centre or right.'),
 
@@ -449,7 +465,7 @@ class EventResource extends Resource
                             ->default('center')
                             ->required()
                             ->live()
-                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && (bool) $get('show_cover_gradient') && $get('cover_image_fit') !== 'original')
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('show_cover_image') && ((bool) $get('show_cover_gradient') || $get('hero_layout') === 'classic') && $get('cover_image_fit') !== 'original')
                             ->dehydratedWhenHidden()
                             ->helperText('Choose which vertical part of the cropped cover photo stays in view.'),
 
@@ -508,6 +524,8 @@ class EventResource extends Resource
                                     'cover_image_position' => $get('cover_image_position'),
                                     'cover_image_horizontal_position' => $get('cover_image_horizontal_position'),
                                     'cover_image_fit' => $get('cover_image_fit'),
+                                    'hero_layout' => $get('hero_layout'),
+                                    'hero_text_alignment' => $get('hero_text_alignment'),
                                     'show_cover_image' => $get('show_cover_image'),
                                     'show_cover_gradient' => $get('show_cover_gradient'),
                                     'cover_gradient_color' => $get('cover_gradient_color'),

@@ -44,6 +44,8 @@ class Event extends Model
         'cover_image_position',
         'cover_image_horizontal_position',
         'cover_image_fit',
+        'hero_layout',
+        'hero_text_alignment',
         'show_cover_gradient',
         'cover_gradient_color',
         'cover_gradient_opacity',
@@ -208,6 +210,8 @@ class Event extends Model
             foreach ([
                 'cover_image_horizontal_position' => $event->effectiveCoverImageHorizontalPosition(),
                 'cover_image_fit' => $event->effectiveCoverImageFit(),
+                'hero_layout' => $event->effectiveHeroLayout(),
+                'hero_text_alignment' => $event->effectiveHeroTextAlignmentSetting(),
             ] as $field => $value) {
                 if (array_key_exists($field, $event->getAttributes())) {
                     $event->setAttribute($field, $value);
@@ -1364,6 +1368,35 @@ class Event extends Model
     public static function coverImageHorizontalPositions(): array
     {
         return ['left' => 'Left', 'center' => 'Centre', 'right' => 'Right'];
+    }
+
+    public static function heroLayouts(): array
+    {
+        return ['modern' => 'Modern Split', 'classic' => 'Classic Overlay', 'minimal' => 'Minimal Cover'];
+    }
+
+    public static function heroTextAlignments(): array
+    {
+        return ['auto' => 'Layout default', 'left' => 'Left', 'center' => 'Center', 'right' => 'Right'];
+    }
+
+    public function effectiveHeroLayout(): string
+    {
+        return is_string($this->hero_layout) && array_key_exists($this->hero_layout, self::heroLayouts())
+            ? $this->hero_layout : 'modern';
+    }
+
+    public function effectiveHeroTextAlignmentSetting(): string
+    {
+        return is_string($this->hero_text_alignment) && array_key_exists($this->hero_text_alignment, self::heroTextAlignments())
+            ? $this->hero_text_alignment : 'auto';
+    }
+
+    public function effectiveHeroTextAlignment(): string
+    {
+        $alignment = $this->effectiveHeroTextAlignmentSetting();
+
+        return $alignment === 'auto' ? ($this->effectiveHeroLayout() === 'classic' ? 'left' : 'center') : $alignment;
     }
 
     public static function coverImageFits(): array

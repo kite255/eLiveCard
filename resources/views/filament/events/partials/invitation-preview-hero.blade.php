@@ -1,19 +1,22 @@
         @php
             [$heroEyebrow, $heroTitle] = \App\Support\InvitationCoverPreview::headingParts($eventTitle);
         @endphp
-        <div class="relative overflow-hidden rounded-xl text-white" style="background:#213B73;overflow-wrap:anywhere;">
+        @include('invitees.partials.hero-layout-styles')
+        <div data-hero-layout="{{ $heroLayout ?? 'modern' }}" data-hero-alignment="{{ $heroAlignment ?? 'center' }}" class="relative overflow-hidden rounded-xl text-white"
+            x-bind:class="{ 'hero-overlay-grid': {{ ($heroLayout ?? 'modern') === 'classic' && $imageUrl ? 'true' : 'false' }} && !failed }"
+            style="background:#213B73;overflow-wrap:anywhere;">
             @if ($imageUrl)
-                <div x-show="!failed" class="relative overflow-hidden" style="{{ $coverFit === 'original' ? '' : ($showGradient ? 'height:220px' : 'background:white') }}">
+                <div x-show="!failed" class="relative overflow-hidden hero-preview-photo {{ $coverFit === 'original' ? 'is-original' : '' }}" style="{{ $coverFit === 'original' ? '' : (($showGradient || ($heroLayout ?? 'modern') === 'classic') ? 'height:220px' : 'background:white') }}">
                     <img src="{{ $imageUrl }}" alt="Event cover" referrerpolicy="no-referrer" x-on:error="failed = true"
-                        style="{{ $coverFit === 'original' ? 'display:block;width:100%;height:auto' : ($showGradient ? 'width:100%;height:100%;object-fit:'.$coverFit.';object-position:'.$coverObjectPosition : 'width:100%;max-height:224px;object-fit:contain') }}">
+                        style="{{ $coverFit === 'original' ? 'display:block;width:100%;height:auto' : (($showGradient || ($heroLayout ?? 'modern') === 'classic') ? 'width:100%;height:100%;object-fit:'.$coverFit.';object-position:'.$coverObjectPosition : 'width:100%;max-height:224px;object-fit:contain') }}">
                     @if ($showGradient)
                         <div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;background:{{ $photoGradient }}"></div>
                     @endif
                 </div>
             @endif
-            <div class="p-4 text-center">
-                @if ($heroEyebrow !== '')<p class="text-xs font-medium uppercase tracking-wide text-white/80">{{ $heroEyebrow }}</p>@endif
-                <p class="text-2xl font-semibold leading-tight">{{ $heroTitle }}</p>
+            <div class="p-4 hero-layout-info" style="text-align:{{ $heroAlignment ?? 'center' }}">
+                @if (($heroLayout ?? 'modern') !== 'classic' && $heroEyebrow !== '')<p class="text-xs font-medium uppercase tracking-wide text-white/80">{{ $heroEyebrow }}</p>@endif
+                <p class="text-2xl font-semibold leading-tight">{{ ($heroLayout ?? 'modern') === 'classic' ? $eventTitle : $heroTitle }}</p>
                 @if (filled($dateLabel) || filled($timeLabel ?? null))
                     <div class="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
                         @if (filled($dateLabel))<span class="inline-flex items-center gap-1.5">@include('invitees.partials.outline-icon', ['iconName' => 'date']) {{ $dateLabel }}</span>@endif

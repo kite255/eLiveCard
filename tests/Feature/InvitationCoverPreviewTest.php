@@ -9,6 +9,18 @@ use Tests\TestCase;
 
 class InvitationCoverPreviewTest extends TestCase
 {
+    public function test_preview_resolves_hero_layout_and_alignment(): void
+    {
+        foreach (['modern' => 'center', 'classic' => 'left', 'minimal' => 'center'] as $layout => $alignment) {
+            $preview = InvitationCoverPreview::appearance(['hero_layout' => $layout]);
+            $this->assertSame($layout, $preview['heroLayout']);
+            $this->assertSame($alignment, $preview['heroAlignment']);
+        }
+        $preview = InvitationCoverPreview::appearance(['hero_layout' => 'invalid', 'hero_text_alignment' => 'right; color:red']);
+        $this->assertSame('modern', $preview['heroLayout']);
+        $this->assertSame('center', $preview['heroAlignment']);
+    }
+
     public function test_preview_uses_original_gradient_by_default(): void
     {
         $preview = InvitationCoverPreview::appearance([]);
