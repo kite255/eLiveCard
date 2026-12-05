@@ -43,7 +43,7 @@ class ScheduledEventSmsService
         bool $resendConfirmed = false,
     ): ScheduledEventSms {
         $this->authorize($actor, $event);
-        $message = trim($message);
+        $message = trim(\App\Support\SmsSwahiliSpelling::normalize($message));
         $this->validateInput($event, $purpose, $audience, $message, $requestKey);
         if ($resendReason !== null && (! config('scheduled_sms.enabled', false) || ! $resendConfirmed
             || mb_strlen(trim($resendReason)) > 500
@@ -222,7 +222,7 @@ class ScheduledEventSmsService
         $segments = 0;
         foreach ($this->eligibleRecipients($event, $purpose, $audience, $inviteeIds, $resend) as $invitee) {
             $count++;
-            $segments += SmsSegmentEstimate::count(trim(EliveMessagePlaceholders::render($message, $invitee, readOnly: true)));
+            $segments += SmsSegmentEstimate::count(trim(EliveMessagePlaceholders::render(\App\Support\SmsSwahiliSpelling::normalize($message), $invitee, readOnly: true)));
         }
 
         return ['recipients' => $count, 'segments' => $segments];
@@ -273,7 +273,7 @@ class ScheduledEventSmsService
     public function reschedule(User $actor, Event $event, int $scheduleId, CarbonInterface $scheduledAt, string $message): void
     {
         $this->authorize($actor, $event);
-        $message = trim($message);
+        $message = trim(\App\Support\SmsSwahiliSpelling::normalize($message));
         if ($message === '' || mb_strlen($message) > 5000) {
             throw ValidationException::withMessages(['message' => 'Enter a message of between 1 and 5000 characters.']);
         }

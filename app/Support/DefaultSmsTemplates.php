@@ -45,7 +45,7 @@ final class DefaultSmsTemplates
         $content = MessageTemplate::query()->sms()->active()->ofType($type)
             ->whereNull('event_id')->latest('updated_at')->orderByDesc('id')->value('content');
 
-        return filled($content) ? $content : self::original($type);
+        return SmsSwahiliSpelling::normalize(filled($content) ? $content : self::original($type));
     }
 
     public static function resolve(string $type, int $eventId): string
@@ -53,7 +53,7 @@ final class DefaultSmsTemplates
         $event = Event::query()->find($eventId);
         $overrides = $event?->sms_template_overrides ?? [];
         if (array_key_exists($type, $overrides)) {
-            return filled($overrides[$type]) && $overrides[$type] !== self::INHERIT ? (string) $overrides[$type] : self::global($type);
+            return filled($overrides[$type]) && $overrides[$type] !== self::INHERIT ? SmsSwahiliSpelling::normalize((string) $overrides[$type]) : self::global($type);
         }
 
         return self::global($type);

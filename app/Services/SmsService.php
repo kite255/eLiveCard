@@ -27,7 +27,7 @@ class SmsService
             ? $customMessage
             : $this->buildInvitationMessage($invitee);
 
-        $message = EliveMessagePlaceholders::render($templateMessage, $invitee);
+        $message = EliveMessagePlaceholders::render(\App\Support\SmsSwahiliSpelling::normalize($templateMessage), $invitee);
 
         return $this->sendToInvitee(
             invitee: $invitee,
@@ -57,7 +57,7 @@ class SmsService
             ? $customMessage
             : $this->buildRsvpPendingReminderMessage($invitee);
 
-        $message = EliveMessagePlaceholders::render($templateMessage, $invitee);
+        $message = EliveMessagePlaceholders::render(\App\Support\SmsSwahiliSpelling::normalize($templateMessage), $invitee);
 
         return $this->sendToInvitee(
             invitee: $invitee,
@@ -79,7 +79,7 @@ class SmsService
             ? $customMessage
             : $this->buildAttendingReminderMessage($invitee);
 
-        $message = EliveMessagePlaceholders::render($templateMessage, $invitee);
+        $message = EliveMessagePlaceholders::render(\App\Support\SmsSwahiliSpelling::normalize($templateMessage), $invitee);
 
         return $this->sendToInvitee(
             invitee: $invitee,
@@ -101,7 +101,7 @@ class SmsService
             ? $customMessage
             : $this->buildEventDayReminderMessage($invitee);
 
-        $message = EliveMessagePlaceholders::render($templateMessage, $invitee);
+        $message = EliveMessagePlaceholders::render(\App\Support\SmsSwahiliSpelling::normalize($templateMessage), $invitee);
 
         return $this->sendToInvitee(
             invitee: $invitee,
@@ -119,7 +119,7 @@ class SmsService
     {
         $invitee->loadMissing(['event', 'cardType']);
 
-        $renderedMessage = EliveMessagePlaceholders::render($message, $invitee);
+        $renderedMessage = EliveMessagePlaceholders::render(\App\Support\SmsSwahiliSpelling::normalize($message), $invitee);
 
         return $this->sendToInvitee(
             invitee: $invitee,

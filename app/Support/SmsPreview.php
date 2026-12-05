@@ -6,7 +6,7 @@ final class SmsPreview
 {
     public static function render(string $message): string
     {
-        return strtr(EliveMessagePlaceholders::normalizeLegacyPlaceholders($message), [
+        return strtr(EliveMessagePlaceholders::normalizeLegacyPlaceholders(SmsSwahiliSpelling::normalize($message)), [
             '#NAME#' => 'Michael Joseph',
             '#PHONE#' => '255700000000',
             '#EVENT_NAME#' => 'Harusi ya James na Anna',
