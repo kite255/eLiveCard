@@ -290,6 +290,13 @@ class ReminderSmsService
 
     protected function buildMessage(Invitee $invitee, string $smsType): string
     {
+        $event = $invitee->event()->first();
+        if (array_key_exists($smsType, $event?->sms_template_overrides ?? [])) {
+            return \App\Support\EliveMessagePlaceholders::render(
+                \App\Support\DefaultSmsTemplates::resolve($smsType, (int) $invitee->event_id), $invitee
+            );
+        }
+
         $template = SmsTemplate::query()
             ->where('sms_type', $smsType)
             ->where('is_active', true)

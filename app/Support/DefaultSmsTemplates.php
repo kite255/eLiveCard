@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\MessageTemplate;
+use App\Models\Event;
 
 final class DefaultSmsTemplates
 {
@@ -30,6 +31,16 @@ final class DefaultSmsTemplates
 
     public static function resolve(string $type, int $eventId): string
     {
+        $event = Event::query()->find($eventId);
+        $overrides = $event?->sms_template_overrides ?? [];
+        if (array_key_exists($type, $overrides)) {
+            return filled($overrides[$type]) ? (string) $overrides[$type] : self::global($type);
+        }
+
+        if ($type === 'welcome_checkin' && filled($event?->welcome_sms_message)) {
+            return (string) $event->welcome_sms_message;
+        }
+
         $content = MessageTemplate::activeSmsTemplate($eventId, $type)?->content;
 
         return filled($content) ? $content : self::original($type);

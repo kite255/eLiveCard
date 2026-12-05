@@ -93,6 +93,7 @@ class Event extends Model
         'auto_thank_you_time',
 
         // Optional welcome SMS after successful check-in
+        'sms_template_overrides',
         'sms_enabled',
         'invitation_sms_enabled',
         'thank_you_sms_enabled',
@@ -113,6 +114,7 @@ class Event extends Model
         'one_day_reminder_time' => 'datetime:H:i',
         'auto_event_day_reminder_enabled' => 'boolean',
         'event_day_reminder_time' => 'datetime:H:i',
+        'sms_template_overrides' => 'array',
         'sms_enabled' => 'boolean',
         'invitation_sms_enabled' => 'boolean',
         'thank_you_sms_enabled' => 'boolean',
@@ -1227,7 +1229,7 @@ class Event extends Model
 
     public function hasAutomaticSmsRemindersEnabled(): bool
     {
-        return (bool) $this->auto_sms_reminders_enabled;
+        return $this->sms_enabled !== false && (bool) $this->auto_sms_reminders_enabled;
     }
 
     public function canAutoSendRsvpPendingReminder(): bool
@@ -1308,6 +1310,10 @@ class Event extends Model
 
     public function getEffectiveWelcomeSmsMessageAttribute(): string
     {
+        if (array_key_exists('welcome_checkin', $this->sms_template_overrides ?? [])) {
+            return \App\Support\DefaultSmsTemplates::resolve('welcome_checkin', (int) $this->id);
+        }
+
         return filled($this->welcome_sms_message)
             ? (string) $this->welcome_sms_message
             : \App\Support\DefaultSmsTemplates::resolve('welcome_checkin', (int) $this->id);

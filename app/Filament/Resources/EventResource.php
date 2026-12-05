@@ -654,12 +654,53 @@ class EventResource extends Resource
                             ->label('Welcome SMS')->default(true)->live()
                             ->helperText('Automatically after successful check-in.')
                             ->visible(fn (Forms\Get $get): bool => (bool) $get('sms_enabled')),
-                        Forms\Components\Textarea::make('welcome_sms_message')
-                            ->label('Custom Welcome SMS (optional)')
-                            ->placeholder(fn (): string => \App\Support\DefaultSmsTemplates::global('welcome_checkin'))
-                            ->helperText('Leave blank to use the system default. '.EliveMessagePlaceholders::helperText())
-                            ->rows(4)->maxLength(480)
-                            ->visible(fn (Forms\Get $get): bool => (bool) $get('sms_enabled') && (bool) $get('welcome_sms_enabled')),
+                        Forms\Components\Section::make('Message templates')
+                            ->description('Blank = inherit the current system default. Existing event templates remain unchanged until you explicitly edit or reset them.')
+                            ->schema(collect(\App\Support\DefaultSmsTemplates::ORIGINALS)->map(function ($original, $type) {
+                                $field = 'sms_template_overrides.'.$type;
+                                return Forms\Components\Section::make(\App\Models\MessageTemplate::types()[$type] ?? str($type)->headline()->toString())
+                                    ->schema([
+                                        Forms\Components\Textarea::make($field)
+                                            ->label('Event override')
+                                            ->placeholder(fn (): string => \App\Support\DefaultSmsTemplates::global($type))
+                                            ->rows(5)->maxLength(2000)->live(onBlur: true)
+                                            ->helperText(\App\Support\EliveMessagePlaceholders::shortHelperText())
+                                            ->rules([function () {
+                                                return function ($attribute, $value, $fail) {
+                                                    if (blank($value)) {
+                                                        return;
+                                                    }
+                                                    preg_match_all('/#[A-Za-z0-9_]+#/', $value, $matches);
+                                                    if (array_diff($matches[0], \App\Support\EliveMessagePlaceholders::keys())) {
+                                                        $fail('Unknown message placeholder.');
+                                                    }
+                                                };
+                                            }]),
+                                        Forms\Components\Actions::make([
+                                            Forms\Components\Actions\Action::make('reset_sms_'.$type)
+                                                ->label('Use system default')->requiresConfirmation()
+                                                ->action(fn (Forms\Set $set) => $set($field, '')),
+                                        ]),
+                                        Forms\Components\Placeholder::make('sms_preview_'.$type)
+                                            ->label('Sample preview')
+                                            ->content(function (Forms\Get $get, ?\App\Models\Event $record) use ($field, $type) {
+                                                $value = $get($field);
+                                                $body = $value === null && $record
+                                                    ? \App\Support\DefaultSmsTemplates::resolve($type, $record->id)
+                                                    : (filled($value) ? $value : \App\Support\DefaultSmsTemplates::global($type));
+                                                return new \Illuminate\Support\HtmlString(nl2br(e(\App\Support\SmsPreview::render($body))));
+                                            }),
+                                        Forms\Components\Placeholder::make('sms_usage_'.$type)
+                                            ->label('Estimated SMS usage')
+                                            ->content(function (Forms\Get $get, ?\App\Models\Event $record) use ($field, $type) {
+                                                $value = $get($field);
+                                                $body = $value === null && $record
+                                                    ? \App\Support\DefaultSmsTemplates::resolve($type, $record->id)
+                                                    : (filled($value) ? $value : \App\Support\DefaultSmsTemplates::global($type));
+                                                return \App\Support\SmsPreview::summary($body);
+                                            }),
+                                    ])->collapsible()->collapsed();
+                            })->values()->all())->collapsible()->collapsed(),
                     ])->collapsible(),
 
                 Forms\Components\Section::make('WhatsApp Settings')

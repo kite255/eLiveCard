@@ -50,6 +50,24 @@ class EditEvent extends EditRecord
         ];
     }
 
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        return $this->normalizeSmsOverrides($data);
+    }
+
+    protected function normalizeSmsOverrides(array $data): array
+    {
+        if (array_key_exists('sms_template_overrides', $data)) {
+            $overrides = $data['sms_template_overrides'] ?? [];
+            $data['sms_template_overrides'] = array_filter(
+                array_intersect_key($overrides, \App\Support\DefaultSmsTemplates::ORIGINALS),
+                fn ($value) => $value !== null
+            );
+        }
+
+        return $data;
+    }
+
     protected function beforeSave(): void
     {
         $this->auditOldValues = $this->record->only($this->auditableFields());
@@ -152,6 +170,14 @@ class EditEvent extends EditRecord
             'show_organizer_contact',
             'show_photo_upload',
 
+            'sms_template_overrides',
+            'sms_enabled',
+            'invitation_sms_enabled',
+            'thank_you_sms_enabled',
+            'thank_you_mode',
+            'auto_thank_you_scope',
+            'auto_thank_you_time',
+            'manual_thank_you_scope',
             'auto_sms_reminders_enabled',
             'auto_rsvp_pending_reminder_enabled',
             'auto_one_day_reminder_enabled',
@@ -182,6 +208,10 @@ class EditEvent extends EditRecord
             $newValue = $newValue->format('Y-m-d H:i:s');
         }
 
+        if (is_array($oldValue) || is_array($newValue)) {
+            return ($oldValue ?? []) == ($newValue ?? []);
+        }
+
         if (is_bool($oldValue) || is_bool($newValue)) {
             return (bool) $oldValue === (bool) $newValue;
         }
@@ -202,6 +232,14 @@ class EditEvent extends EditRecord
         }
 
         $reminderFields = [
+            'sms_template_overrides',
+            'sms_enabled',
+            'invitation_sms_enabled',
+            'thank_you_sms_enabled',
+            'thank_you_mode',
+            'auto_thank_you_scope',
+            'auto_thank_you_time',
+            'manual_thank_you_scope',
             'auto_sms_reminders_enabled',
             'auto_rsvp_pending_reminder_enabled',
             'auto_one_day_reminder_enabled',

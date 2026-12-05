@@ -54,12 +54,13 @@ class SendAutomaticThankYouSms extends Command
                         ->orderByRaw('CASE WHEN event_id = ? THEN 0 ELSE 1 END', [$event->id])
                         ->first();
 
-                    if ((! $template || blank($template->content)) && $event->thank_you_sms_enabled !== true) {
+                    $hasOverride = array_key_exists('thank_you', $event->sms_template_overrides ?? []);
+                    if ((! $template || blank($template->content)) && $event->thank_you_sms_enabled !== true && ! $hasOverride) {
                         $this->warn("Event {$event->id}: no active SMS thank-you template; nothing sent.");
                         continue;
                     }
 
-                    $content = filled($template?->content) ? $template->content : \App\Support\DefaultSmsTemplates::original('thank_you');
+                    $content = \App\Support\DefaultSmsTemplates::resolve('thank_you', $event->id);
 
                     $scope = $event->auto_thank_you_scope ?: 'checked_in';
                     $invitees = Invitee::query()

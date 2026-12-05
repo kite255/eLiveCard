@@ -40,7 +40,7 @@ class CreateEvent extends CreateRecord
             $data['user_id'] = $user->getKey();
         }
 
-        return $data;
+        return $this->normalizeSmsOverrides($data);
     }
 
     /**
@@ -66,6 +66,20 @@ class CreateEvent extends CreateRecord
                 'venue_name' => $event->venue_name,
             ],
         );
+    }
+
+
+    protected function normalizeSmsOverrides(array $data): array
+    {
+        if (array_key_exists('sms_template_overrides', $data)) {
+            $overrides = $data['sms_template_overrides'] ?? [];
+            $data['sms_template_overrides'] = array_filter(
+                array_intersect_key($overrides, \App\Support\DefaultSmsTemplates::ORIGINALS),
+                fn ($value) => $value !== null
+            );
+        }
+
+        return $data;
     }
 
     protected function getCreatedNotification(): ?Notification

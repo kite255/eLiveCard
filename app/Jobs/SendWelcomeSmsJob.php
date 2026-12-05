@@ -330,9 +330,7 @@ class SendWelcomeSmsJob implements ShouldQueue
 
     protected function welcomeSmsTemplate(object $event): string
     {
-        return filled($event->welcome_sms_message ?? null)
-            ? (string) $event->welcome_sms_message
-            : \App\Support\DefaultSmsTemplates::resolve('welcome_checkin', (int) $event->id);
+        return \App\Support\DefaultSmsTemplates::resolve('welcome_checkin', (int) $event->id);
     }
 
     protected function alreadySent(int $inviteeId): bool
