@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Invitee;
 use App\Models\SmsLog;
-use App\Models\SmsTemplate;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -311,35 +310,9 @@ class ReminderSmsService
 
     protected function buildMessage(Invitee $invitee, string $smsType): string
     {
-        $event = $invitee->event()->first();
-        if (array_key_exists($smsType, $event?->sms_template_overrides ?? [])) {
-            return \App\Support\EliveMessagePlaceholders::render(
-                \App\Support\DefaultSmsTemplates::resolve($smsType, (int) $invitee->event_id), $invitee
-            );
-        }
-
-        $template = SmsTemplate::query()
-            ->where('sms_type', $smsType)
-            ->where('is_active', true)
-            ->where(function ($query) use ($invitee) {
-                $query
-                    ->where('event_id', $invitee->event_id)
-                    ->orWhereNull('event_id');
-            })
-            ->orderByRaw('CASE WHEN event_id = ? THEN 0 ELSE 1 END', [$invitee->event_id])
-            ->orderByDesc('is_default')
-            ->latest()
-            ->first();
-
-        if (blank($template?->message)) {
-            return \App\Support\EliveMessagePlaceholders::render(
-                \App\Support\DefaultSmsTemplates::resolve($smsType, (int) $invitee->event_id), $invitee
-            );
-        }
-
-        $message = $template->message;
-
-        return $this->replacePlaceholders($message, $invitee);
+        return \App\Support\EliveMessagePlaceholders::render(
+            \App\Support\DefaultSmsTemplates::resolve($smsType, (int) $invitee->event_id), $invitee
+        );
     }
 
     protected function defaultTemplateMessage(string $smsType): string

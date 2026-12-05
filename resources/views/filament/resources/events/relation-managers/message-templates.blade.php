@@ -2,7 +2,7 @@
     <x-filament::section>
         <x-slot name="heading">Message Templates</x-slot>
         <div class="flex flex-wrap items-center gap-2 mb-4">
-            @foreach (['standard' => 'Standard SMS', 'whatsapp' => 'WhatsApp', 'custom' => 'Custom', 'legacy' => 'Legacy records'] as $key => $label)
+            @foreach (['standard' => 'Standard SMS', 'whatsapp' => 'WhatsApp', 'custom' => 'Custom'] as $key => $label)
                 <x-filament::button size="sm" :color="$templateSection === $key ? 'primary' : 'gray'" wire:click="selectTemplateSection('{{ $key }}')">
                     {{ $label }}
                 </x-filament::button>
@@ -26,9 +26,6 @@
                 @endforeach
             </div>
         @else
-            @if ($templateSection === 'legacy')
-                <p class="text-sm text-gray-500 dark:text-gray-400 mb-3">Historical standard SMS records are preserved. Use Standard SMS to change effective wording.</p>
-            @endif
             {{ $this->table }}
         @endif
     </x-filament::section>

@@ -1310,13 +1310,7 @@ class Event extends Model
 
     public function getEffectiveWelcomeSmsMessageAttribute(): string
     {
-        if (array_key_exists('welcome_checkin', $this->sms_template_overrides ?? [])) {
-            return \App\Support\DefaultSmsTemplates::resolve('welcome_checkin', (int) $this->id);
-        }
-
-        return filled($this->welcome_sms_message)
-            ? (string) $this->welcome_sms_message
-            : \App\Support\DefaultSmsTemplates::resolve('welcome_checkin', (int) $this->id);
+        return \App\Support\DefaultSmsTemplates::resolve('welcome_checkin', (int) $this->id);
     }
 
     public function renderWelcomeSms(Invitee $invitee): string

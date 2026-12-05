@@ -79,7 +79,9 @@ class EventSmsSettingsTest extends TestCase
             'event_id' => $event->id, 'channel' => 'sms', 'type' => 'rsvp_pending_reminder',
             'name' => 'Legacy RSVP', 'status' => 'active', 'content' => 'Old RSVP',
         ]);
-        $this->assertSame('Legacy event template', DefaultSmsTemplates::source($event, 'rsvp_pending_reminder'));
+        $this->assertSame('System default', DefaultSmsTemplates::source($event, 'rsvp_pending_reminder'));
+        $this->assertSame(DefaultSmsTemplates::global('rsvp_pending_reminder'), DefaultSmsTemplates::resolve('rsvp_pending_reminder', $event->id));
+        $this->assertSame(DefaultSmsTemplates::global('welcome_checkin'), $event->effective_welcome_sms_message);
         $event->update(['sms_template_overrides' => DefaultSmsTemplates::inheritedOverrides()]);
         foreach (DefaultSmsTemplates::ORIGINALS as $type => $original) {
             $this->assertSame(DefaultSmsTemplates::global($type), DefaultSmsTemplates::resolve($type, $event->id));
@@ -87,5 +89,20 @@ class EventSmsSettingsTest extends TestCase
         }
         $this->assertSame('Old RSVP', $legacy->fresh()->content);
         $this->assertSame('Old welcome', $event->fresh()->welcome_sms_message);
+    }
+
+    public function test_legacy_reminder_records_do_not_override_system_defaults(): void
+    {
+        $event = $this->event();
+        $legacy = \App\Models\SmsTemplate::query()->create([
+            'event_id' => $event->id, 'name' => 'Old reminder',
+            'sms_type' => 'rsvp_pending_reminder', 'message' => 'Old wording',
+            'is_active' => true, 'is_default' => true,
+        ]);
+        $this->assertSame(DefaultSmsTemplates::global('rsvp_pending_reminder'),
+            DefaultSmsTemplates::resolve('rsvp_pending_reminder', $event->id));
+        $event->update(['sms_template_overrides' => ['rsvp_pending_reminder' => 'Explicit custom #NAME#']]);
+        $this->assertSame('Explicit custom #NAME#', DefaultSmsTemplates::resolve('rsvp_pending_reminder', $event->id));
+        $this->assertSame('Old wording', $legacy->fresh()->message);
     }
 }

@@ -32,9 +32,7 @@ final class DefaultSmsTemplates
                 ? 'Event custom' : 'System default';
         }
 
-        return ($type === 'welcome_checkin' && filled($event->welcome_sms_message))
-            || MessageTemplate::query()->sms()->active()->ofType($type)->where('event_id', $event->id)->exists()
-                ? 'Legacy event template' : 'System default';
+        return 'System default';
     }
 
     public static function original(string $type): string
@@ -58,12 +56,6 @@ final class DefaultSmsTemplates
             return filled($overrides[$type]) && $overrides[$type] !== self::INHERIT ? (string) $overrides[$type] : self::global($type);
         }
 
-        if ($type === 'welcome_checkin' && filled($event?->welcome_sms_message)) {
-            return (string) $event->welcome_sms_message;
-        }
-
-        $content = MessageTemplate::activeSmsTemplate($eventId, $type)?->content;
-
-        return filled($content) ? $content : self::original($type);
+        return self::global($type);
     }
 }

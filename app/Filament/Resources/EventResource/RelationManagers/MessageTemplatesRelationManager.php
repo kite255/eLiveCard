@@ -27,7 +27,7 @@ class MessageTemplatesRelationManager extends RelationManager
 
     public function selectTemplateSection(string $section): void
     {
-        abort_unless(in_array($section, ['standard', 'whatsapp', 'custom', 'legacy'], true), 422);
+        abort_unless(in_array($section, ['standard', 'whatsapp', 'custom'], true), 422);
         $this->templateSection = $section;
         $this->resetTable();
     }
@@ -430,7 +430,6 @@ class MessageTemplatesRelationManager extends RelationManager
                 return match ($this->templateSection) {
                     'whatsapp' => $query->where('channel', 'whatsapp'),
                     'custom' => $query->where('channel', 'sms')->whereNotIn('type', array_keys(DefaultSmsTemplates::ORIGINALS)),
-                    'legacy' => $query->where('channel', 'sms')->whereIn('type', array_keys(DefaultSmsTemplates::ORIGINALS)),
                     default => $query->whereRaw('1 = 0'),
                 };
             })
@@ -933,7 +932,7 @@ class MessageTemplatesRelationManager extends RelationManager
 
     protected function canManageMessageTemplate(?MessageTemplate $record = null): bool
     {
-        if (! $this->canManageMessages() || $this->templateSection === 'legacy') {
+        if (! $this->canManageMessages()) {
             return false;
         }
 
