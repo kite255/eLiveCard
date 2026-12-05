@@ -60,8 +60,10 @@ class DefaultSmsTemplates extends Page
                                 }
                             };
                         }]),
-                    Placeholder::make($type.'_length')->label('Template characters')
-                        ->content(fn (\Filament\Forms\Get $get) => (string) mb_strlen((string) $get($type))),
+                    Placeholder::make($type.'_preview')->label('Sample SMS preview')
+                        ->content(fn (\Filament\Forms\Get $get) => new \Illuminate\Support\HtmlString(nl2br(e(\App\Support\SmsPreview::render((string) $get($type)))))),
+                    Placeholder::make($type.'_length')->label('Estimated SMS usage')
+                        ->content(fn (\Filament\Forms\Get $get) => \App\Support\SmsPreview::summary((string) $get($type))),
                     Actions::make([
                         Action::make('reset_'.$type)->label('Reset to original')->requiresConfirmation()
                             ->action(fn (\Filament\Forms\Set $set) => $set($type, $original)),

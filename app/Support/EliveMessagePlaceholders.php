@@ -192,11 +192,7 @@ class EliveMessagePlaceholders
             '#EVENT_VENUE#' => '#VENUE#',
         ];
 
-        $message = str_replace(
-            array_keys($legacyMap),
-            array_values($legacyMap),
-            $message
-        );
+        $message = strtr($message, $legacyMap);
 
         /*
          |--------------------------------------------------------------------------
@@ -232,7 +228,7 @@ class EliveMessagePlaceholders
 
         foreach ($incompleteHashtags as $from => $to) {
             $message = preg_replace(
-                '/' . preg_quote($from, '/') . '(?!#)/',
+                '/' . preg_quote($from, '/') . '(?![A-Z0-9_#])/',
                 $to,
                 $message
             );
