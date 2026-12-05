@@ -1500,7 +1500,7 @@ class InviteesRelationManager extends RelationManager
 
                             Forms\Components\Placeholder::make('note')
                                 ->label('Template Source')
-                                ->content('Uses the active SMS thank_you template. This action sends immediately.'),
+                                ->content('Uses the effective standard thank-you SMS. This action sends immediately.'),
                         ])
                         ->requiresConfirmation()
                         ->action(function (array $data): void {
@@ -4365,6 +4365,17 @@ class InviteesRelationManager extends RelationManager
     {
         $eventId = (int) $this->getOwnerRecord()->id;
 
+        if ($channel === 'sms' && array_key_exists($type, \App\Support\DefaultSmsTemplates::ORIGINALS)) {
+            return new MessageTemplate([
+                'event_id' => $eventId,
+                'channel' => 'sms',
+                'type' => $type,
+                'status' => 'active',
+                'name' => $type,
+                'content' => \App\Support\DefaultSmsTemplates::resolve($type, $eventId),
+            ]);
+        }
+
         return MessageTemplate::query()
             ->where('channel', $channel)
             ->where('type', $type)
@@ -4408,6 +4419,10 @@ class InviteesRelationManager extends RelationManager
 
     protected function resolveMessageTemplate(string $channel, string $type, ?int $messageTemplateId = null): ?MessageTemplate
     {
+        if ($channel === 'sms' && array_key_exists($type, \App\Support\DefaultSmsTemplates::ORIGINALS)) {
+            return $this->activeMessageTemplate($channel, $type);
+        }
+
         if ($channel === 'whatsapp' && \App\Services\WhatsAppPurposeRouter::enabled() && in_array($type, ['invitation', 'contribution'], true)) {
             $configured = \App\Services\WhatsAppPurposeRouter::template($type);
             return $configured && (! $messageTemplateId || (int) $configured->id === $messageTemplateId) ? $configured : null;
@@ -4514,8 +4529,12 @@ class InviteesRelationManager extends RelationManager
             ];
         }
 
-        $message = $this->renderMessageTemplate($template, $invitee);
         $effectiveTemplateType = $template->type ?: $templateType;
+        if ($channel === 'sms' && ! $invitee->event?->allowsSms($effectiveTemplateType)) {
+            return ['status' => 'skipped', 'type' => 'warning', 'title' => 'SMS disabled', 'body' => 'This SMS type is disabled for the event.'];
+        }
+
+        $message = $this->renderMessageTemplate($template, $invitee);
 
         if ($effectiveTemplateType === MessageTemplate::TYPE_INVITATION) {
             if ($channel === MessageTemplate::CHANNEL_SMS) {
@@ -4781,8 +4800,8 @@ class InviteesRelationManager extends RelationManager
 
     protected function buildInvitationMessage(Invitee $invitee): string
     {
-        return $this->replaceMessagePlaceholders(
-            "Habari #NAME#,\n\nKaribu kwenye #EVENT_NAME#. Fungua kadi yako ya mwaliko hapa: #INVITATION_LINK#\n\nSerial No: #SERIAL_NUMBER#",
+        return \App\Support\EliveMessagePlaceholders::render(
+            \App\Support\DefaultSmsTemplates::resolve('invitation', (int) $invitee->event_id),
             $invitee
         );
     }
