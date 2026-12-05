@@ -666,9 +666,7 @@ class EventResource extends Resource
                             ->helperText(EliveMessagePlaceholders::helperText())
                             ->rows(5)
                             ->maxLength(480)
-                            ->default(
-                                'Karibu #NAME# kwenye #EVENT_NAME#. Tunafurahi kuwa nawe. Furahia tukio hili maalum.'
-                            )
+                            ->default(null)
                             ->visible(
                                 fn (Forms\Get $get): bool =>
                                     filter_var(

@@ -1644,101 +1644,22 @@ class SmsService
 
     public function buildInvitationMessage(Invitee $invitee): string
     {
-        return "Habari #NAME#,
-
-"
-            . "Umealikwa kwenye #EVENT_NAME#.
-"
-            . "Tarehe: #EVENT_DATE#
-"
-            . "Muda: #EVENT_TIME#
-"
-            . "Ukumbi: #VENUE#
-"
-            . "Wageni: #ALLOWED_GUESTS#
-"
-            . "Serial No: #SERIAL_NUMBER#
-
-"
-            . "Fungua kadi yako hapa:
-#PRIVATE_INVITATION_URL#
-
-"
-            . "eLive Card";
+        return \App\Support\DefaultSmsTemplates::resolve('invitation', (int) $invitee->event_id);
     }
 
     public function buildRsvpPendingReminderMessage(Invitee $invitee): string
     {
-        return "Habari #NAME#,
-
-"
-            . "Tunakukumbusha kuthibitisha mahudhurio yako kwenye #EVENT_NAME#.
-"
-            . "Tarehe: #EVENT_DATE#
-"
-            . "Muda: #EVENT_TIME#
-"
-            . "Ukumbi: #VENUE#
-
-"
-            . "Thibitisha hapa:
-#RSVP_URL#
-
-"
-            . "Serial No: #SERIAL_NUMBER#
-
-"
-            . "eLive Card";
+        return \App\Support\DefaultSmsTemplates::resolve('rsvp_pending_reminder', (int) $invitee->event_id);
     }
 
     public function buildAttendingReminderMessage(Invitee $invitee): string
     {
-        return "Habari #NAME#,
-
-"
-            . "Tunakukumbusha kuhusu #EVENT_NAME#.
-"
-            . "Tarehe: #EVENT_DATE#
-"
-            . "Muda: #EVENT_TIME#
-"
-            . "Ukumbi: #VENUE#
-"
-            . "Wageni: #ALLOWED_GUESTS#
-"
-            . "Meza: #TABLE_NUMBER#
-"
-            . "Serial No: #SERIAL_NUMBER#
-
-"
-            . "Tunakusubiri kwa furaha.
-
-"
-            . "eLive Card";
+        return \App\Support\DefaultSmsTemplates::resolve('attending_reminder', (int) $invitee->event_id);
     }
 
     public function buildEventDayReminderMessage(Invitee $invitee): string
     {
-        return "Habari #NAME#,
-
-"
-            . "Leo ni #EVENT_NAME#.
-"
-            . "Muda: #EVENT_TIME#
-"
-            . "Ukumbi: #VENUE#
-"
-            . "Ramani: #LOCATION_LINK#
-"
-            . "Meza: #TABLE_NUMBER#
-"
-            . "Serial No: #SERIAL_NUMBER#
-
-"
-            . "Tunakusubiri kwa furaha.
-
-"
-            . "eLive Card";
+        return \App\Support\DefaultSmsTemplates::resolve('event_day_reminder', (int) $invitee->event_id);
     }
 
     public function replacePlaceholders(string $message, Invitee $invitee): string

@@ -1290,7 +1290,7 @@ class Event extends Model
     {
         return filled($this->welcome_sms_message)
             ? (string) $this->welcome_sms_message
-            : 'Karibu #NAME# kwenye #EVENT_NAME#. Tunafurahi kuwa nawe. Furahia tukio hili maalum.';
+            : \App\Support\DefaultSmsTemplates::resolve('welcome_checkin', (int) $this->id);
     }
 
     public function renderWelcomeSms(Invitee $invitee): string

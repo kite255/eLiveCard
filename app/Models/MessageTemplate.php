@@ -56,6 +56,8 @@ class MessageTemplate extends Model
             self::TYPE_RSVP_PENDING_REMINDER => 'RSVP Pending Reminder',
             self::TYPE_ATTENDING_REMINDER => 'Attending Reminder',
             self::TYPE_EVENT_DAY_REMINDER => 'Event Day Reminder',
+            'welcome_checkin' => 'Welcome After Check-in',
+            'thank_you' => 'Thank You',
             self::TYPE_CUSTOM => 'Custom Message',
         ];
     }

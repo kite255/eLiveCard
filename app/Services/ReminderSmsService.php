@@ -299,7 +299,13 @@ class ReminderSmsService
             ->latest()
             ->first();
 
-        $message = $template?->message ?: $this->defaultTemplateMessage($smsType);
+        if (blank($template?->message)) {
+            return \App\Support\EliveMessagePlaceholders::render(
+                \App\Support\DefaultSmsTemplates::resolve($smsType, (int) $invitee->event_id), $invitee
+            );
+        }
+
+        $message = $template->message;
 
         return $this->replacePlaceholders($message, $invitee);
     }
