@@ -16,6 +16,9 @@ final class DefaultSmsTemplates
         'thank_you' => "Ndugu #NAME#,\n\nTunapenda kukushukuru kwa upendo na ushirikiano wako katika #EVENT_NAME#.\n\nTunathamini mchango wako katika kufanikisha tukio letu. Asante sana.",
     ];
 
+    // An explicit sentinel survives Filament's conversion of empty strings to null.
+    public const INHERIT = '__system_default__';
+
     public static function original(string $type): string
     {
         return self::ORIGINALS[$type] ?? throw new \InvalidArgumentException('Unknown SMS type.');
@@ -34,7 +37,7 @@ final class DefaultSmsTemplates
         $event = Event::query()->find($eventId);
         $overrides = $event?->sms_template_overrides ?? [];
         if (array_key_exists($type, $overrides)) {
-            return filled($overrides[$type]) ? (string) $overrides[$type] : self::global($type);
+            return filled($overrides[$type]) && $overrides[$type] !== self::INHERIT ? (string) $overrides[$type] : self::global($type);
         }
 
         if ($type === 'welcome_checkin' && filled($event?->welcome_sms_message)) {

@@ -96,6 +96,9 @@ class ScheduledEventSmsService
     private function validateInput(Event $event, string $purpose, string $audience, string $message, string $requestKey): void
     {
         $errors = [];
+        if (! $event->fresh()?->allowsSms($purpose)) {
+            $errors['event'] = 'SMS is disabled for this event or message type.';
+        }
         if (! Str::isUuid($requestKey)) {
             $errors['request_key'] = 'Invalid confirmation reference.';
         }

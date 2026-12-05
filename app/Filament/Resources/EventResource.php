@@ -655,15 +655,17 @@ class EventResource extends Resource
                             ->helperText('Automatically after successful check-in.')
                             ->visible(fn (Forms\Get $get): bool => (bool) $get('sms_enabled')),
                         Forms\Components\Section::make('Message templates')
-                            ->description('Blank = inherit the current system default. Existing event templates remain unchanged until you explicitly edit or reset them.')
+                            ->description('Use the system default or edit a message. Existing templates remain unchanged until explicitly replaced.')
                             ->schema(collect(\App\Support\DefaultSmsTemplates::ORIGINALS)->map(function ($original, $type) {
                                 $field = 'sms_template_overrides.'.$type;
                                 return Forms\Components\Section::make(\App\Models\MessageTemplate::types()[$type] ?? str($type)->headline()->toString())
                                     ->schema([
                                         Forms\Components\Textarea::make($field)
-                                            ->label('Event override')
+                                            ->label('Event override (use the reset button to inherit)')
                                             ->placeholder(fn (): string => \App\Support\DefaultSmsTemplates::global($type))
                                             ->rows(5)->maxLength(2000)->live(onBlur: true)
+                                            ->formatStateUsing(fn ($state) => $state === \App\Support\DefaultSmsTemplates::INHERIT ? '' : $state)
+                                            ->afterStateUpdated(fn (Forms\Set $set) => $set('sms_reset_flags.'.$type, false))
                                             ->helperText(\App\Support\EliveMessagePlaceholders::shortHelperText())
                                             ->rules([function () {
                                                 return function ($attribute, $value, $fail) {
@@ -676,16 +678,20 @@ class EventResource extends Resource
                                                     }
                                                 };
                                             }]),
+                                        Forms\Components\Hidden::make('sms_reset_flags.'.$type)->default(false),
                                         Forms\Components\Actions::make([
                                             Forms\Components\Actions\Action::make('reset_sms_'.$type)
                                                 ->label('Use system default')->requiresConfirmation()
-                                                ->action(fn (Forms\Set $set) => $set($field, '')),
+                                                ->action(function (Forms\Set $set) use ($field, $type): void {
+                                                    $set($field, null);
+                                                    $set('sms_reset_flags.'.$type, true);
+                                                }),
                                         ]),
                                         Forms\Components\Placeholder::make('sms_preview_'.$type)
                                             ->label('Sample preview')
                                             ->content(function (Forms\Get $get, ?\App\Models\Event $record) use ($field, $type) {
                                                 $value = $get($field);
-                                                $body = $value === null && $record
+                                                $body = $value === null && $record && ! $get('sms_reset_flags.'.$type)
                                                     ? \App\Support\DefaultSmsTemplates::resolve($type, $record->id)
                                                     : (filled($value) ? $value : \App\Support\DefaultSmsTemplates::global($type));
                                                 return new \Illuminate\Support\HtmlString(nl2br(e(\App\Support\SmsPreview::render($body))));
@@ -694,62 +700,13 @@ class EventResource extends Resource
                                             ->label('Estimated SMS usage')
                                             ->content(function (Forms\Get $get, ?\App\Models\Event $record) use ($field, $type) {
                                                 $value = $get($field);
-                                                $body = $value === null && $record
+                                                $body = $value === null && $record && ! $get('sms_reset_flags.'.$type)
                                                     ? \App\Support\DefaultSmsTemplates::resolve($type, $record->id)
                                                     : (filled($value) ? $value : \App\Support\DefaultSmsTemplates::global($type));
                                                 return \App\Support\SmsPreview::summary($body);
                                             }),
                                     ])->collapsible()->collapsed();
                             })->values()->all())->collapsible()->collapsed(),
-                    ])->collapsible(),
-
-                Forms\Components\Section::make('WhatsApp Settings')
-                    ->description('Choose the single WhatsApp template used by Send WhatsApp in Invitees.')
-                    ->icon('heroicon-o-chat-bubble-left-right')
-                    ->schema([
-                        Forms\Components\Placeholder::make('automatic_whatsapp_template')
-                            ->label('Automatic WhatsApp Template')
-                            ->content(fn () => config('whatsapp_templates.invitation.name').' ('.config('whatsapp_templates.invitation.language').')')
-                            ->visible(fn () => \App\Services\WhatsAppPurposeRouter::enabled()),
-                        Forms\Components\Select::make('default_whatsapp_template_id')
-                            ->visible(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
-                            ->dehydrated(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
-                            ->label('Default WhatsApp Template')
-                            ->default(fn (): ?int => \App\Models\MessageTemplate::query()
-                                ->whereNull('event_id')
-                                ->where('channel', 'whatsapp')
-                                ->where('type', 'invitation')
-                                ->where('status', 'active')
-                                ->where('whatsapp_template_name', 'elive_social_invitation_sw')
-                                ->value('id'))
-                            ->options(function (?\App\Models\Event $record): array {
-                                return \App\Models\MessageTemplate::query()
-                                    ->where('channel', 'whatsapp')
-                                    ->where('status', 'active')
-                                    ->whereNotNull('whatsapp_template_name')
-                                    ->where('whatsapp_template_name', '!=', '')
-                                    ->where(function (\Illuminate\Database\Eloquent\Builder $query) use ($record): void {
-                                        $query->whereNull('event_id');
-
-                                        if ($record?->exists) {
-                                            $query->orWhere('event_id', $record->id);
-                                        }
-                                    })
-                                    ->orderBy('name')
-                                    ->get()
-                                    ->mapWithKeys(fn (\App\Models\MessageTemplate $template): array => [
-                                        $template->id => $template->name.' — '.$template->whatsapp_template_name
-                                            .' ('.strtoupper((string) ($template->whatsapp_language_code ?: 'en')).')',
-                                    ])
-                                    ->toArray();
-                            })
-                            ->searchable()
-                            ->preload()
-                            ->helperText('Defaults to eLive Social Invitation Swahili for new events. Existing events without a selection use this approved invitation template automatically. You can select another approved template.')
-                            ->columnSpanFull(),
-                    ])
-                    ->collapsible(),
-
                 Forms\Components\Section::make('Thank You Message Settings')
                     ->description('Configure post-event thank-you SMS here. Manual sending remains available in Invitees.')
                     ->icon('heroicon-o-heart')
@@ -883,6 +840,55 @@ class EventResource extends Resource
                     ])
                     ->columns(2)
                     ->collapsible(),
+                    ])->collapsible(),
+
+                Forms\Components\Section::make('WhatsApp Settings')
+                    ->description('Choose the single WhatsApp template used by Send WhatsApp in Invitees.')
+                    ->icon('heroicon-o-chat-bubble-left-right')
+                    ->schema([
+                        Forms\Components\Placeholder::make('automatic_whatsapp_template')
+                            ->label('Automatic WhatsApp Template')
+                            ->content(fn () => config('whatsapp_templates.invitation.name').' ('.config('whatsapp_templates.invitation.language').')')
+                            ->visible(fn () => \App\Services\WhatsAppPurposeRouter::enabled()),
+                        Forms\Components\Select::make('default_whatsapp_template_id')
+                            ->visible(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
+                            ->dehydrated(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
+                            ->label('Default WhatsApp Template')
+                            ->default(fn (): ?int => \App\Models\MessageTemplate::query()
+                                ->whereNull('event_id')
+                                ->where('channel', 'whatsapp')
+                                ->where('type', 'invitation')
+                                ->where('status', 'active')
+                                ->where('whatsapp_template_name', 'elive_social_invitation_sw')
+                                ->value('id'))
+                            ->options(function (?\App\Models\Event $record): array {
+                                return \App\Models\MessageTemplate::query()
+                                    ->where('channel', 'whatsapp')
+                                    ->where('status', 'active')
+                                    ->whereNotNull('whatsapp_template_name')
+                                    ->where('whatsapp_template_name', '!=', '')
+                                    ->where(function (\Illuminate\Database\Eloquent\Builder $query) use ($record): void {
+                                        $query->whereNull('event_id');
+
+                                        if ($record?->exists) {
+                                            $query->orWhere('event_id', $record->id);
+                                        }
+                                    })
+                                    ->orderBy('name')
+                                    ->get()
+                                    ->mapWithKeys(fn (\App\Models\MessageTemplate $template): array => [
+                                        $template->id => $template->name.' — '.$template->whatsapp_template_name
+                                            .' ('.strtoupper((string) ($template->whatsapp_language_code ?: 'en')).')',
+                                    ])
+                                    ->toArray();
+                            })
+                            ->searchable()
+                            ->preload()
+                            ->helperText('Defaults to eLive Social Invitation Swahili for new events. Existing events without a selection use this approved invitation template automatically. You can select another approved template.')
+                            ->columnSpanFull(),
+                    ])
+                    ->collapsible(),
+
             ]);
     }
 

@@ -235,6 +235,17 @@ class ReminderSmsService
         ]);
 
         try {
+            $currentEvent = $invitee->event()->first();
+            $automaticAllowed = $sendSource !== SmsLog::SOURCE_AUTOMATIC || match ($smsType) {
+                SmsLog::TYPE_RSVP_PENDING_REMINDER => $currentEvent?->canAutoSendRsvpPendingReminder(),
+                SmsLog::TYPE_ATTENDING_REMINDER => $currentEvent?->canAutoSendOneDayReminder(),
+                SmsLog::TYPE_EVENT_DAY_REMINDER => $currentEvent?->canAutoSendEventDayReminder(),
+                default => true,
+            };
+            if (! $currentEvent?->allowsSms($smsType) || ! $automaticAllowed) {
+                $smsLog->markAsFailed('SMS disabled before provider submission.');
+                return false;
+            }
             $response = app(SmsService::class)->send($invitee->phone, $message);
             $messageId = $this->extractMessageId($response);
 

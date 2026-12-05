@@ -145,6 +145,7 @@ class MessageTemplate extends Model
                 [$eventId]
             )
             ->latest('updated_at')
+            ->orderByDesc('id')
             ->first();
     }
 

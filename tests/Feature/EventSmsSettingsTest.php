@@ -1,0 +1,74 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Event;
+use App\Models\MessageTemplate;
+use App\Models\User;
+use App\Support\DefaultSmsTemplates;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class EventSmsSettingsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function event(array $attributes = []): Event
+    {
+        return Event::query()->create(array_merge([
+            'user_id' => User::factory()->create()->id,
+            'title' => 'SMS Settings Test',
+            'event_type' => Event::TYPE_WEDDING,
+            'status' => Event::STATUS_ACTIVE,
+        ], $attributes));
+    }
+
+    public function test_six_defaults_and_custom_override_follow_current_global_on_reset(): void
+    {
+        $event = $this->event();
+        foreach (DefaultSmsTemplates::ORIGINALS as $type => $body) {
+            $this->assertNotEmpty(DefaultSmsTemplates::resolve($type, $event->id));
+        }
+
+        $global = MessageTemplate::query()->create([
+            'channel' => 'sms', 'type' => 'welcome_checkin', 'name' => 'Global welcome',
+            'status' => 'active', 'content' => 'Global #NAME#',
+        ]);
+        $event->update(['sms_template_overrides' => ['welcome_checkin' => 'Custom #NAME#']]);
+        $this->assertSame('Custom #NAME#', DefaultSmsTemplates::resolve('welcome_checkin', $event->id));
+        $event->update(['sms_template_overrides' => ['welcome_checkin' => DefaultSmsTemplates::INHERIT]]);
+        $this->assertSame('Global #NAME#', DefaultSmsTemplates::resolve('welcome_checkin', $event->id));
+        $global->update(['content' => 'Updated #NAME#']);
+        $this->assertSame('Updated #NAME#', DefaultSmsTemplates::resolve('welcome_checkin', $event->id));
+    }
+
+    public function test_master_switch_and_type_switches_are_independent(): void
+    {
+        $event = $this->event([
+            'sms_enabled' => true, 'invitation_sms_enabled' => true,
+            'welcome_sms_enabled' => true, 'thank_you_sms_enabled' => true,
+            'auto_sms_reminders_enabled' => true, 'auto_one_day_reminder_enabled' => true,
+        ]);
+        $this->assertTrue($event->hasWelcomeSmsEnabled());
+        $this->assertTrue($event->canAutoSendOneDayReminder());
+        $event->update(['welcome_sms_enabled' => false]);
+        $this->assertFalse($event->hasWelcomeSmsEnabled());
+        $this->assertTrue($event->allowsSms('invitation_card'));
+        $event->update(['sms_enabled' => false]);
+        $this->assertFalse($event->allowsSms('invitation_card'));
+        $this->assertFalse($event->allowsSms('thank_you'));
+        $this->assertFalse($event->canAutoSendOneDayReminder());
+    }
+
+    public function test_reminder_time_change_is_reflected_in_due_check(): void
+    {
+        $event = $this->event([
+            'sms_enabled' => true, 'auto_sms_reminders_enabled' => true,
+            'auto_one_day_reminder_enabled' => true, 'one_day_reminder_time' => '10:00',
+        ]);
+        $this->assertTrue($event->isOneDayReminderDue('10:00'));
+        $event->update(['one_day_reminder_time' => '11:30']);
+        $this->assertFalse($event->isOneDayReminderDue('10:00'));
+        $this->assertTrue($event->isOneDayReminderDue('11:30'));
+    }
+}

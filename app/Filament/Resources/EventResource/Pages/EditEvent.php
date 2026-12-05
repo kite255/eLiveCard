@@ -57,12 +57,20 @@ class EditEvent extends EditRecord
 
     protected function normalizeSmsOverrides(array $data): array
     {
+        $flags = $data['sms_reset_flags'] ?? [];
+        unset($data['sms_reset_flags']);
+
         if (array_key_exists('sms_template_overrides', $data)) {
+            $existing = $this->record->sms_template_overrides ?? [];
             $overrides = $data['sms_template_overrides'] ?? [];
-            $data['sms_template_overrides'] = array_filter(
-                array_intersect_key($overrides, \App\Support\DefaultSmsTemplates::ORIGINALS),
-                fn ($value) => $value !== null
-            );
+            foreach (\App\Support\DefaultSmsTemplates::ORIGINALS as $type => $original) {
+                if (! empty($flags[$type])) {
+                    $existing[$type] = \App\Support\DefaultSmsTemplates::INHERIT;
+                } elseif (filled($overrides[$type] ?? null)) {
+                    $existing[$type] = $overrides[$type];
+                }
+            }
+            $data['sms_template_overrides'] = array_intersect_key($existing, \App\Support\DefaultSmsTemplates::ORIGINALS);
         }
 
         return $data;
