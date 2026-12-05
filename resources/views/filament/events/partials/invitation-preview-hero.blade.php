@@ -6,8 +6,11 @@
             x-bind:class="{ 'hero-overlay-grid': {{ ($heroLayout ?? 'modern') === 'classic' && $imageUrl ? 'true' : 'false' }} && !failed }"
             style="background:#213B73;overflow-wrap:anywhere;">
             @if ($imageUrl)
-                <div x-show="!failed" class="relative overflow-hidden hero-preview-photo {{ $coverFit === 'original' ? 'is-original' : '' }}" style="{{ $coverFit === 'original' ? '' : (($showGradient || ($heroLayout ?? 'modern') === 'classic') ? 'height:220px' : 'background:white') }}">
-                    <img src="{{ $imageUrl }}" alt="Event cover" referrerpolicy="no-referrer" x-on:error="failed = true"
+                <div x-show="!failed" data-cover-fit="{{ $coverFit }}" data-cover-position="{{ $coverObjectPosition }}" class="relative overflow-hidden hero-preview-photo {{ $coverFit === 'original' ? 'is-original' : '' }}" style="{{ $coverFit === 'original' ? '' : (($showGradient || ($heroLayout ?? 'modern') === 'classic') ? 'height:220px' : 'background:white') }}">
+                    @if ($coverFit === 'contain' && ($showGradient || ($heroLayout ?? 'modern') === 'classic'))
+                        <img class="hero-blend-backdrop" src="{{ $imageUrl }}" alt="" aria-hidden="true" referrerpolicy="no-referrer">
+                    @endif
+                    <img class="hero-preview-foreground" src="{{ $imageUrl }}" alt="Event cover" referrerpolicy="no-referrer" x-on:error="failed = true"
                         style="{{ $coverFit === 'original' ? 'display:block;width:100%;height:auto' : (($showGradient || ($heroLayout ?? 'modern') === 'classic') ? 'width:100%;height:100%;object-fit:'.$coverFit.';object-position:'.$coverObjectPosition : 'width:100%;max-height:224px;object-fit:contain') }}">
                     @if ($showGradient && ($heroLayout ?? 'modern') !== 'classic')
                         <div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;background:{{ $photoGradient }}"></div>

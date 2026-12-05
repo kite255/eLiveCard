@@ -415,6 +415,18 @@ class EventResource extends Resource
                             ->inline(false)
                             ->live(),
 
+                        Forms\Components\TextInput::make('invitation_title_en')
+                            ->label('Invitation title (English)')
+                            ->maxLength(255)
+                            ->live(onBlur: true)
+                            ->helperText('Optional. Leave blank to use the event name.'),
+
+                        Forms\Components\TextInput::make('invitation_title_sw')
+                            ->label('Invitation title (Kiswahili)')
+                            ->maxLength(255)
+                            ->live(onBlur: true)
+                            ->helperText('Optional. Leave blank to use the event name. Names are never translated automatically.'),
+
                         Forms\Components\Select::make('hero_layout')
                             ->label('Hero layout')
                             ->options(Event::heroLayouts())
@@ -568,7 +580,8 @@ class EventResource extends Resource
                                         && in_array(parse_url($get('google_maps_link'), PHP_URL_SCHEME), ['http', 'https'], true),
                                     ...$appearance,
                                     'imageUrl' => $appearance['showCover'] ? InvitationCoverPreview::imageUrl($get('cover_image'), $record) : null,
-                                    'eventTitle' => $get('title') ?: 'Event name',
+                                    'eventTitle' => filled($get('invitation_title_en')) ? trim($get('invitation_title_en')) : ($get('title') ?: 'Event name'),
+                                     'swahiliEventTitle' => filled($get('invitation_title_sw')) ? trim($get('invitation_title_sw')) : ($get('title') ?: 'Event name'),
                                     'dateLabel' => InvitationCoverPreview::dateLabel($get('event_date'), null, $completed),
                                     'timeLabel' => InvitationCoverPreview::dateLabel(null, $get('start_time'), $completed),
                                     'venue' => $get('venue_name'),

@@ -1,7 +1,7 @@
 @php
     $language = request()->query('lang') === 'sw' ? 'sw' : 'en';
     $sw = $language === 'sw';
-    $eventTitle = $invitee->event?->title ?: ($sw ? 'Kadi ya mwaliko' : 'Invitation card');
+    $eventTitle = $invitee->event?->invitationTitle($language) ?: ($sw ? 'Kadi ya mwaliko' : 'Invitation card');
     $backUrl = filled($invitee->short_code)
         ? route('invitee.page', ['shortCode' => $invitee->short_code, 'lang' => $language])
         : $invitee->private_invitation_url;

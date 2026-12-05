@@ -21,6 +21,8 @@ class Event extends Model
     protected $fillable = [
         'user_id',
         'title',
+        'invitation_title_en',
+        'invitation_title_sw',
         'event_type',
         'event_date',
         'start_time',
@@ -1368,6 +1370,13 @@ class Event extends Model
     public static function coverImageHorizontalPositions(): array
     {
         return ['left' => 'Left', 'center' => 'Centre', 'right' => 'Right'];
+    }
+
+    public function invitationTitle(string $language = 'en'): string
+    {
+        $localized = $language === 'sw' ? $this->invitation_title_sw : $this->invitation_title_en;
+
+        return trim((string) $localized) !== '' ? trim((string) $localized) : (string) $this->title;
     }
 
     public static function heroLayouts(): array

@@ -15,4 +15,24 @@
 .hero-overlay-grid > .classic-hero-gradient { grid-area:1/1; align-self:stretch; justify-self:stretch; z-index:1; position:relative; pointer-events:none; }
 .hero-overlay-grid > .hero-layout-info { z-index:2; }
 .hero-overlay-grid > .hero-layout-info .hero-heading { font-size:clamp(1.125rem,4.5vw,1.6rem); }
+ .hero-photo[data-cover-fit="contain"]:has(> .hero-blend-backdrop),
+.hero-preview-photo[data-cover-fit="contain"]:has(> .hero-blend-backdrop) {
+    display:flex; align-items:center; justify-content:center;
+}
+[data-cover-fit="contain"][data-cover-position^="left "]:has(> .hero-blend-backdrop) { justify-content:flex-start; }
+[data-cover-fit="contain"][data-cover-position^="right "]:has(> .hero-blend-backdrop) { justify-content:flex-end; }
+[data-cover-fit="contain"][data-cover-position$=" top"]:has(> .hero-blend-backdrop) { align-items:flex-start; }
+[data-cover-fit="contain"][data-cover-position$=" bottom"]:has(> .hero-blend-backdrop) { align-items:flex-end; }
+/* Contain keeps the full photograph. A blurred duplicate fills unused space. */
+.hero-photo[data-cover-fit="contain"] > .hero-blend-backdrop,
+.hero-preview-photo[data-cover-fit="contain"] > .hero-blend-backdrop {
+    position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
+    filter:blur(24px); transform:scale(1.12); opacity:.85; pointer-events:none;
+}
+.hero-photo[data-cover-fit="contain"]:has(> .hero-blend-backdrop) > .hero-cover,
+.hero-preview-photo[data-cover-fit="contain"]:has(> .hero-blend-backdrop) > .hero-preview-foreground {
+    position:relative; width:auto !important; height:auto !important; max-width:100%; max-height:100%; object-fit:contain;
+    -webkit-mask-image:linear-gradient(to right,transparent 0%,#000 7%,#000 93%,transparent 100%);
+    mask-image:linear-gradient(to right,transparent 0%,#000 7%,#000 93%,transparent 100%);
+}
 </style>

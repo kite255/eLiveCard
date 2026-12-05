@@ -9,7 +9,7 @@
         ? $language
         : 'en';
 
-    $eventName = $event?->title
+    $eventName = $event?->invitationTitle($language)
         ?? $event?->name
         ?? 'eLive Event';
 
@@ -496,7 +496,10 @@
     <section id="event-hero" data-hero-layout="{{ $heroLayout }}" data-hero-alignment="{{ $heroAlignment }}" class="hero-card rounded-2xl text-white {{ $heroLayout === 'classic' && $hasCover ? 'hero-overlay-grid' : '' }}"
         @if ($hasGradientCover || ($heroLayout === 'classic' && $hasCover)) style="--hero-cover-fit: {{ $coverFit === 'original' ? 'contain' : $coverFit }}; --hero-cover-position: {{ $coverPosition }}; --hero-alpha-bottom: {{ $gradientAlphas[2] }}; @if ($customGradientRgb !== null) --hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }}; @endif" @endif>
         @if ($hasCover)
-            <div id="plain-event-cover" class="hero-photo {{ $coverFit === 'original' ? 'is-original' : (($showCoverGradient || $heroLayout === 'classic') ? 'is-framed' : '') }} {{ $showCoverGradient && $heroLayout !== 'classic' ? 'has-gradient' : ($showCoverGradient ? '' : 'bg-white') }}">
+            <div id="plain-event-cover" data-cover-fit="{{ $coverFit }}" data-cover-position="{{ $coverPosition }}" class="hero-photo {{ $coverFit === 'original' ? 'is-original' : (($showCoverGradient || $heroLayout === 'classic') ? 'is-framed' : '') }} {{ $showCoverGradient && $heroLayout !== 'classic' ? 'has-gradient' : ($showCoverGradient ? '' : 'bg-white') }}">
+                @if ($coverFit === 'contain' && ($showCoverGradient || $heroLayout === 'classic'))
+                    <img class="hero-blend-backdrop" src="{{ $coverImageUrl }}" alt="" aria-hidden="true" referrerpolicy="no-referrer">
+                @endif
                 <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}" class="{{ ($showCoverGradient || $heroLayout === 'classic') ? 'hero-cover' : ($coverFit === 'original' ? 'w-full h-auto' : 'max-h-56 w-full object-contain') }}" referrerpolicy="no-referrer" fetchpriority="high">
             </div>
         @endif
@@ -600,13 +603,13 @@
         @endif
         @include('invitees.partials.action-grid', ['actions' => $primaryActions, 'groupId' => 'primary-actions'])
         @if ($detailActions)
-            <div class="mt-3 border-t border-slate-100 pt-2">
+            <div class="mt-2 border-t border-slate-100 pt-2">
                 <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ $sw ? 'Taarifa za tukio' : 'Event details' }}</h3>
                 @include('invitees.partials.action-grid', ['actions' => $detailActions, 'groupId' => 'event-detail-actions'])
             </div>
         @endif
         @if ($engagementActions)
-            <div class="mt-3 border-t border-slate-100 pt-2">
+            <div class="mt-2 border-t border-slate-100 pt-2">
                 <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ $sw ? 'Sherehekea nasi' : 'Celebrate with us' }}</h3>
                 @include('invitees.partials.action-grid', ['actions' => $engagementActions, 'groupId' => 'engagement-actions', 'accent' => true])
             </div>
@@ -659,7 +662,7 @@
     @endif
 
     @if (!$eventCompleted && $activeSection === 'rsvp')
-    <section id="rsvp" class="soft-card mt-4 rounded-[28px] p-5 scroll-mt-24">
+    <section id="rsvp" class="soft-card mt-3 rounded-2xl p-3 scroll-mt-24">
         @if ($eventCompleted)
             <h2 class="section-title">{{ $language === 'sw' ? 'Uthibitisho umefungwa' : 'Attendance confirmation closed' }}</h2>
             <p class="mt-2 text-sm muted">{{ $language === 'sw' ? 'Tukio limekamilika.' : 'This event has ended.' }}</p>
@@ -675,13 +678,13 @@
         </h2>
 
         @if ($hasResponse)
-            <p class="mt-2 text-sm leading-6 muted" role="status">
+            <p class="mt-1 text-sm leading-normal muted" role="status">
                 {{ $isAttending
                     ? ($language === 'sw' ? 'Asante kwa kuthibitisha kuwa utahudhuria.' : 'Thank you for confirming your attendance.')
                     : ($language === 'sw' ? 'Asante. Jibu lako limehifadhiwa.' : 'Thank you. Your response has been recorded.') }}
             </p>
-            <details class="mt-4">
-                <summary class="cursor-pointer text-sm font-semibold text-[#213B73]">
+            <details class="mt-2 border-t border-slate-100 pt-1">
+                <summary class="cursor-pointer text-sm font-semibold text-[#213B73]" style="min-height:44px;line-height:44px">
                     {{ $language === 'sw' ? 'Badili jibu lako' : 'Change response' }}
                 </summary>
         @endif

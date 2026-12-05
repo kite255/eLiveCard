@@ -173,6 +173,44 @@ class PrivateInvitationRenderingTest extends TestCase
             ->assertDontSee('Wedding ceremony');
     }
 
+    public function test_localized_invitation_titles_and_contained_cover_blending(): void
+    {
+        $this->withoutVite();
+        $invitee = $this->makeInvitee();
+        Storage::disk('public')->put('events/cover-images/blend.jpg', 'test');
+        $invitee->event->update([
+            'invitation_title_en' => 'The Wedding of A and B',
+            'invitation_title_sw' => 'Harusi ya A na B',
+            'hero_layout' => 'classic',
+            'cover_image' => 'events/cover-images/blend.jpg',
+            'cover_image_fit' => 'contain',
+            'show_cover_gradient' => true,
+        ]);
+        $url = route('invitee.page', ['shortCode' => $invitee->short_code]);
+        $this->get($url.'?lang=en')->assertOk()
+            ->assertSee('The Wedding of A and B')
+            ->assertSee('class="hero-blend-backdrop"', false)
+            ->assertSee('class="classic-hero-gradient" data-classic-gradient', false);
+        $this->get($url.'?lang=sw')->assertOk()->assertSee('Harusi ya A na B');
+        $invitee->event->update(['cover_image_fit' => 'original', 'invitation_title_sw' => null]);
+        $this->get($url.'?lang=sw')->assertOk()
+            ->assertSee('Invitation Rendering Test')
+            ->assertDontSee('class="hero-blend-backdrop"', false);
+    }
+
+    public function test_optional_action_group_uses_single_row_only_when_one_feature_exists(): void
+    {
+        $this->withoutVite();
+        $invitee = $this->makeInvitee();
+        $invitee->event->update(['dress_code' => 'Formal attire']);
+        $url = route('invitee.page', ['shortCode' => $invitee->short_code, 'lang' => 'en']);
+        $this->get($url)->assertOk()
+            ->assertSee('id="event-detail-actions"', false)
+            ->assertSee('data-action-layout="row"', false);
+        $invitee->event->update(['program' => 'Arrival', 'show_program' => true]);
+        $this->get($url)->assertOk()->assertDontSee('data-action-layout="row"', false);
+    }
+
     public function test_card_viewer_returns_not_found_without_file(): void
     {
         $invitee = $this->makeInvitee();

@@ -1,6 +1,6 @@
 <div class="mx-auto w-full" style="max-width:420px;color-scheme:light"
     x-data="{ failed: false, section: @js($completed ? (isset($sections['gallery']) ? 'gallery' : (isset($sections['wishes']) ? 'wishes' : 'details')) : ($inProgress ? 'details' : 'rsvp')) }">
-    <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">English preview with sample guest details. Buttons do not submit, download or contact anyone.</p>
+    <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">English preview with sample guest details. Kiswahili title: {{ $swahiliEventTitle ?? $eventTitle }}. Buttons do not submit, download or contact anyone.</p>
     <div class="overflow-hidden rounded-xl border border-gray-200" style="background:#F8FAFC;color:#111827">
         <header class="flex items-center justify-between px-4 py-2" style="background:#213B73;color:white">
             <img src="{{ asset('images/elive-cardw-logo.png') }}" alt="eLive Card" style="height:24px;width:auto">
@@ -26,12 +26,12 @@
                 <h3 style="font-size:16px;line-height:1.4;font-weight:600;color:#213B73;overflow-wrap:anywhere" data-invitation-heading>Your Invitation: <span style="color:#475569;font-weight:500">Sample Guest</span></h3>
                 @include('invitees.partials.action-grid', ['actions'=>$primaryActions,'groupId'=>'preview-primary-actions','preview'=>true])
                 @if ($detailActions)
-                    <div class="mt-3 border-t pt-2"><h3 class="text-xs font-semibold uppercase text-slate-500">Event details</h3>
+                    <div class="mt-2 border-t pt-2"><h3 class="text-xs font-semibold uppercase text-slate-500">Event details</h3>
                         @include('invitees.partials.action-grid', ['actions'=>$detailActions,'groupId'=>'preview-detail-actions','preview'=>true])
                     </div>
                 @endif
                 @if ($engagementActions)
-                    <div class="mt-3 border-t pt-2"><h3 class="text-xs font-semibold uppercase text-slate-500">Celebrate with us</h3>
+                    <div class="mt-2 border-t pt-2"><h3 class="text-xs font-semibold uppercase text-slate-500">Celebrate with us</h3>
                         @include('invitees.partials.action-grid', ['actions'=>$engagementActions,'groupId'=>'preview-engagement-actions','preview'=>true,'accent'=>true])
                     </div>
                 @endif
@@ -44,7 +44,7 @@
             @endif
 
             @if (!$completed)
-                <section x-show="section === 'rsvp'" class="rounded-xl border bg-white p-4" style="color:#213B73">
+                <section x-show="section === 'rsvp'" class="rounded-xl border bg-white p-3" style="color:#213B73">
                     <h3 class="font-semibold">Confirm Attendance</h3>
                     <button type="button" disabled class="mt-3 w-full rounded-xl p-3 text-sm font-semibold" style="background:#213B73;color:white">Confirm Attendance</button>
                     <button type="button" disabled class="mt-2 w-full rounded-xl border p-3 text-sm font-semibold" style="color:#B91C1C;border-color:#FECACA">I Will Not Attend</button>

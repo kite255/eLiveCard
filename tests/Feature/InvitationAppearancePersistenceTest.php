@@ -38,6 +38,19 @@ class InvitationAppearancePersistenceTest extends TestCase
         $this->assertSame('auto', $event->fresh()->hero_text_alignment);
     }
 
+    public function test_optional_invitation_titles_preserve_original_event_name(): void
+    {
+        $event = $this->makeEvent(['title' => 'Original name']);
+        $this->assertSame('Original name', $event->invitationTitle('en'));
+        $event->update(['invitation_title_en' => 'English title', 'invitation_title_sw' => 'Jina la tukio']);
+        $event->refresh();
+        $this->assertSame('English title', $event->invitationTitle('en'));
+        $this->assertSame('Jina la tukio', $event->invitationTitle('sw'));
+        $this->assertSame('Original name', $event->title);
+        $event->update(['invitation_title_sw' => ' ']);
+        $this->assertSame('Original name', $event->fresh()->invitationTitle('sw'));
+    }
+
     public function test_cleared_toggles_save_false_without_violating_database_constraints(): void
     {
         $event = $this->makeEvent();
