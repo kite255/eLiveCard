@@ -6,7 +6,7 @@
 <article class="flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white">
     <a href="{{ $url }}" class="block overflow-hidden bg-[#E8EDF5]">
         @if ($image)
-            <img src="{{ $image }}" alt="{{ $title }}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="aspect-video w-full object-cover" style="object-position:{{ center }}">
+            <img src="{{ $image }}" alt="{{ $title }}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="aspect-video w-full object-cover" style="object-position:{{ $event->effectiveCoverImageObjectPosition() }}">
         @else
             <div class="flex aspect-video items-center justify-center bg-[#213B73] text-white" aria-hidden="true">
                 <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>

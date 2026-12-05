@@ -41,6 +41,38 @@ class PublicEventDirectoryTest extends TestCase
         foreach ([$private,$draft,$cancelled] as $event) $this->get(route('events.show',$event))->assertNotFound();
     }
 
+    public function test_directory_renders_uploaded_cover_with_configured_position_and_hides_disabled_cover(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-05 12:00:00', 'Africa/Dar_es_Salaam'));
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $path = 'events/cover-images/public-event-test.jpg';
+        \Illuminate\Support\Facades\Storage::disk('public')->put($path, 'test cover');
+        $event = $this->event([
+            'title' => 'Celebration with cover',
+            'cover_image' => $path,
+            'show_cover_image' => true,
+            'cover_image_horizontal_position' => 'left',
+            'cover_image_position' => 'top',
+        ]);
+
+        $url = $event->fresh()->cover_image_url;
+        $this->assertNotNull($url);
+        $this->get(route('events.index'))->assertOk()
+            ->assertSee('Celebration with cover')
+            ->assertSee('src="'.$url.'"', false)
+            ->assertSee('object-position:left top', false)
+            ->assertSee('loading="lazy"', false);
+        $this->get(route('events.show', $event))->assertOk()
+            ->assertSee('src="'.$url.'"', false);
+
+        $event->update(['show_cover_image' => false]);
+        $this->get(route('events.index'))->assertOk()
+            ->assertSee('Celebration with cover')
+            ->assertDontSee($url);
+        $this->get(route('events.show', $event))->assertOk()
+            ->assertDontSee($url);
+    }
+
     public function test_public_details_require_explicit_permission_for_contact_program_and_welcome(): void
     {
         $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-05 12:00:00', 'Africa/Dar_es_Salaam'));
