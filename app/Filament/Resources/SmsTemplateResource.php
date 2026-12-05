@@ -30,6 +30,48 @@ class SmsTemplateResource extends Resource
 
     protected static ?int $navigationSort = 4;
 
+    public static function canAccess(): bool
+    {
+        return auth()->user()?->isSuperAdmin() ?? false;
+    }
+
+    public static function canViewAny(): bool
+    {
+        return static::canAccess();
+    }
+
+    public static function canCreate(): bool
+    {
+        return static::canAccess();
+    }
+
+    public static function canView($record): bool
+    {
+        return static::canAccess();
+    }
+
+    public static function canEdit($record): bool
+    {
+        return static::canAccess();
+    }
+
+    public static function canDelete($record): bool
+    {
+        return static::canAccess();
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return static::canAccess();
+    }
+
+    public static function getEloquentQuery(): \Illuminate\Database\Eloquent\Builder
+    {
+        $query = parent::getEloquentQuery();
+
+        return static::canAccess() ? $query : $query->whereRaw('1 = 0');
+    }
+
     public static function form(Form $form): Form
     {
         return $form
@@ -125,11 +167,11 @@ class SmsTemplateResource extends Resource
                     ->collapsible(),
 
                 Forms\Components\Section::make('Message Preview')
-                    ->description('Preview this SMS template using a real invitee.')
+                    ->description('Legacy template preview. Only Super Admins can access this resource.')
                     ->schema([
                         Forms\Components\Select::make('preview_invitee_id')
                             ->label('Preview Invitee')
-                            ->options(fn () => Invitee::query()
+                            ->options(fn () => ! static::canAccess() ? [] : Invitee::query()
                                 ->with('event')
                                 ->latest()
                                 ->limit(100)
@@ -145,6 +187,7 @@ class SmsTemplateResource extends Resource
                         Forms\Components\Placeholder::make('preview_message')
                             ->label('Preview Message')
                             ->content(function (Forms\Get $get): string {
+                                abort_unless(static::canAccess(), 403);
                                 $message = (string) ($get('message') ?? '');
                                 $inviteeId = $get('preview_invitee_id');
 

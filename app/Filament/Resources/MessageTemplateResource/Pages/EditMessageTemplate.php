@@ -10,6 +10,13 @@ class EditMessageTemplate extends EditRecord
 {
     protected static string $resource = MessageTemplateResource::class;
 
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        abort_unless(array_key_exists((int) ($data['event_id'] ?? 0), MessageTemplateResource::visibleEventOptions()), 403);
+
+        return $data;
+    }
+
     protected function getHeaderActions(): array
     {
         return [

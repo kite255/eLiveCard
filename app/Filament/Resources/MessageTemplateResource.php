@@ -44,7 +44,7 @@ class MessageTemplateResource extends Resource
         }
 
         if ($user->isSuperAdmin()) {
-            return $query;
+            return $query->whereNotNull('event_id');
         }
 
         if ($user->isEventAdmin()) {
@@ -90,7 +90,7 @@ class MessageTemplateResource extends Resource
     {
         $user = auth()->user();
 
-        if (! $user || ! $record) {
+        if (! $user || ! $record || $record->event_id === null) {
             return false;
         }
 
@@ -111,7 +111,7 @@ class MessageTemplateResource extends Resource
         return false;
     }
 
-    protected static function visibleEventOptions(): array
+    public static function visibleEventOptions(): array
     {
         $user = auth()->user();
 
@@ -156,8 +156,7 @@ class MessageTemplateResource extends Resource
                             ->searchable()
                             ->preload()
                             ->default(fn (): ?int => static::defaultEventId())
-                            ->disabled(fn (): bool => auth()->user()?->isEventAdmin() ?? false)
-                            ->dehydrated()
+                            ->rule(fn () => \Illuminate\Validation\Rule::in(array_keys(static::visibleEventOptions())))
                             ->required()
                             ->helperText('Super Admin can choose any event. Event Admin can only use their own events.'),
 
@@ -207,18 +206,41 @@ class MessageTemplateResource extends Resource
                     ->columns(2),
 
                 Forms\Components\Section::make('Message Content')
-                    ->description('Use hashtag placeholders to keep messages consistent with eLive Card.')
+                    ->description('Use the system SMS defaults or customize the message for this event.')
                     ->schema([
                         Forms\Components\Textarea::make('content')
                             ->label('Message')
                             ->placeholder('Habari #NAME#, umealikwa kwenye #EVENT_NAME#. Fungua kadi yako hapa: #INVITATION_LINK#')
                             ->required()
-                            ->rows(8)
+                            ->rows(7)
+                            ->live(onBlur: true)
                             ->columnSpanFull(),
 
+                        Forms\Components\Actions::make([
+                            Forms\Components\Actions\Action::make('load_sms_default')
+                                ->label('Load system default')
+                                ->requiresConfirmation()
+                                ->visible(fn (Forms\Get $get): bool => $get('channel') === 'sms'
+                                    && array_key_exists((string) $get('type'), \App\Support\DefaultSmsTemplates::ORIGINALS))
+                                ->action(function (Forms\Get $get, Forms\Set $set): void {
+                                    abort_unless(static::canCreate(), 403);
+                                    $type = (string) $get('type');
+                                    if ($get('channel') === 'sms' && array_key_exists($type, \App\Support\DefaultSmsTemplates::ORIGINALS)) {
+                                        $set('content', \App\Support\DefaultSmsTemplates::global($type));
+                                    }
+                                }),
+                        ])->visible(fn (Forms\Get $get): bool => $get('channel') === 'sms'),
+                        Forms\Components\Placeholder::make('sample_sms_preview')
+                            ->label('Sample SMS preview')
+                            ->content(fn (Forms\Get $get) => new \Illuminate\Support\HtmlString(nl2br(e(\App\Support\SmsPreview::render((string) $get('content'))))))
+                            ->visible(fn (Forms\Get $get): bool => $get('channel') === 'sms'),
+                        Forms\Components\Placeholder::make('sms_usage')
+                            ->label('Estimated SMS usage')
+                            ->content(fn (Forms\Get $get): string => \App\Support\SmsPreview::summary((string) $get('content')))
+                            ->visible(fn (Forms\Get $get): bool => $get('channel') === 'sms'),
                         Forms\Components\Placeholder::make('available_placeholders')
                             ->label('Available placeholders')
-                            ->content('#NAME#, #PHONE#, #EVENT_NAME#, #EVENT_DATE#, #EVENT_TIME#, #EVENT_VENUE#, #VENUE_ADDRESS#, #LOCATION_LINK#, #DRESS_CODE#, #CARD_TYPE#, #ALLOWED_GUESTS#, #GUEST_COUNT#, #TABLE_NUMBER#, #CATEGORY#, #SERIAL_NUMBER#, #INVITATION_LINK#, #PRIVATE_INVITATION_URL#, #RSVP_LINK#')
+                            ->content(\App\Support\EliveMessagePlaceholders::helperText())
                             ->columnSpanFull(),
                     ]),
 
@@ -261,7 +283,7 @@ class MessageTemplateResource extends Resource
                     ->label('Event')
                     ->searchable()
                     ->sortable()
-                    ->placeholder('No event'),
+                    ->placeholder('System default'),
 
                 Tables\Columns\TextColumn::make('name')
                     ->label('Template')
@@ -292,9 +314,8 @@ class MessageTemplateResource extends Resource
 
                 Tables\Columns\TextColumn::make('content')
                     ->label('Message')
-                    ->limit(70)
-                    ->wrap()
-                    ->toggleable(),
+                    ->limit(60)
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('whatsapp_template_name')
                     ->label('WhatsApp Template')
