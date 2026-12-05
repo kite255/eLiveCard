@@ -20,6 +20,45 @@ use Illuminate\Validation\ValidationException;
 
 class MessageTemplatesRelationManager extends RelationManager
 {
+    protected static string $view = 'filament.resources.events.relation-managers.message-templates';
+
+    #[\Livewire\Attributes\Locked]
+    public string $templateSection = 'standard';
+
+    public function selectTemplateSection(string $section): void
+    {
+        abort_unless(in_array($section, ['standard', 'whatsapp', 'custom', 'legacy'], true), 422);
+        $this->templateSection = $section;
+        $this->resetTable();
+    }
+
+    public function standardSmsRows(): array
+    {
+        $event = $this->getOwnerRecord()->fresh();
+        abort_unless($event && static::canViewForRecord($event, ''), 403);
+        $overrides = $event->sms_template_overrides ?? [];
+        $rows = [];
+        foreach (DefaultSmsTemplates::ORIGINALS as $type => $original) {
+            $body = DefaultSmsTemplates::resolve($type, $event->id);
+            $source = 'System default';
+            if (array_key_exists($type, $overrides)) {
+                if (filled($overrides[$type]) && $overrides[$type] !== DefaultSmsTemplates::INHERIT) {
+                    $source = 'Event custom';
+                }
+            } elseif (($type === 'welcome_checkin' && filled($event->welcome_sms_message))
+                || MessageTemplate::query()->sms()->active()->ofType($type)->where('event_id', $event->id)->exists()) {
+                $source = 'Existing event template';
+            }
+            $rows[] = [
+                'type' => $type,
+                'label' => self::typeOptions()[$type] ?? $type,
+                'source' => $source,
+                'usage' => SmsPreview::summary($body),
+            ];
+        }
+        return $rows;
+    }
+
     protected static string $relationship = 'messageTemplates';
 
     protected static ?string $title = 'Message Templates';
@@ -57,7 +96,7 @@ class MessageTemplatesRelationManager extends RelationManager
         return $user->canManageEvent($ownerRecord);
     }
 
-    private function standardSmsAction(string $name): Tables\Actions\Action
+    private function standardSmsAction(string $name, string $initialType = 'invitation'): Tables\Actions\Action
     {
         return Tables\Actions\Action::make($name)
             ->label('Standard SMS Templates')
@@ -66,11 +105,11 @@ class MessageTemplatesRelationManager extends RelationManager
             ->visible(fn (): bool => $this->canManageMessages())
             ->modalHeading('Standard SMS Templates')
             ->modalDescription('All six templates are available automatically. Customize a message or restore the current system default.')
-            ->modalWidth('4xl')
+            ->modalWidth('5xl')
             ->fillForm(fn (): array => [
-                'type' => 'invitation',
+                'type' => $initialType,
                 'mode' => 'keep',
-                'content' => DefaultSmsTemplates::resolve('invitation', (int) $this->getOwnerRecord()->getKey()),
+                'content' => DefaultSmsTemplates::resolve($initialType, (int) $this->getOwnerRecord()->getKey()),
             ])
             ->form([
                 Forms\Components\Select::make('type')
@@ -99,6 +138,7 @@ class MessageTemplatesRelationManager extends RelationManager
                             $set('content', DefaultSmsTemplates::resolve($type, (int) $this->getOwnerRecord()->getKey()));
                         }
                     }),
+                Forms\Components\Grid::make(2)->schema([
                 Forms\Components\Textarea::make('content')
                     ->label('Message')->rows(8)->maxLength(2000)->live(onBlur: true)
                     ->disabled(fn (Forms\Get $get): bool => $get('mode') !== 'custom')
@@ -107,6 +147,7 @@ class MessageTemplatesRelationManager extends RelationManager
                 Forms\Components\Placeholder::make('sample')
                     ->label('Sample preview')
                     ->content(fn (Forms\Get $get): HtmlString => new HtmlString(nl2br(e(SmsPreview::render((string) $get('content')))))),
+                ]),
                 Forms\Components\Placeholder::make('usage')
                     ->label('Estimated SMS usage')
                     ->content(fn (Forms\Get $get): string => SmsPreview::summary((string) $get('content'))),
@@ -377,6 +418,14 @@ class MessageTemplatesRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(function (\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder {
+                return match ($this->templateSection) {
+                    'whatsapp' => $query->where('channel', 'whatsapp'),
+                    'custom' => $query->where('channel', 'sms')->whereNotIn('type', array_keys(DefaultSmsTemplates::ORIGINALS)),
+                    'legacy' => $query->where('channel', 'sms')->whereIn('type', array_keys(DefaultSmsTemplates::ORIGINALS)),
+                    default => $query->whereRaw('1 = 0'),
+                };
+            })
             ->recordTitleAttribute('name')
             ->defaultSort('updated_at', 'desc')
             ->striped()
@@ -384,11 +433,11 @@ class MessageTemplatesRelationManager extends RelationManager
             ->recordUrl(null)
             ->emptyStateIcon('heroicon-o-chat-bubble-left-right')
             ->emptyStateHeading('No message templates yet')
-            ->emptyStateDescription('All six standard SMS templates are available automatically. Manage them without creating template records.')
+            ->emptyStateDescription('No saved templates in this section.')
             ->emptyStateActions([
-                $this->standardSmsAction('standard_sms_empty'),
+
                 Tables\Actions\Action::make('create_default_templates_empty')
-                    ->visible(fn (): bool => $this->canManageMessages())
+                    ->visible(fn (): bool => $this->templateSection === 'whatsapp' && $this->canManageMessages())
                     ->label('Create WhatsApp Defaults')
                     ->icon('heroicon-o-sparkles')
                     ->color('warning')
@@ -437,7 +486,7 @@ class MessageTemplatesRelationManager extends RelationManager
                     ->placeholder('-')
                     ->searchable()
                     ->sortable()
-                    ->toggleable(),
+                    ->visible(fn (): bool => $this->templateSection === 'whatsapp')->toggleable(),
 
                 Tables\Columns\TextColumn::make('whatsapp_language_code')
                     ->label('WA Lang')
@@ -455,7 +504,7 @@ class MessageTemplatesRelationManager extends RelationManager
                     })
                     ->placeholder('-')
                     ->sortable()
-                    ->toggleable(),
+                    ->visible(fn (): bool => $this->templateSection === 'whatsapp')->toggleable(),
 
                 Tables\Columns\TextColumn::make('status')
                     ->label('Status')
@@ -472,7 +521,7 @@ class MessageTemplatesRelationManager extends RelationManager
                     ->label('Updated')
                     ->dateTime('d M Y H:i')
                     ->sortable()
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('content')
                     ->label('Message')
@@ -483,7 +532,7 @@ class MessageTemplatesRelationManager extends RelationManager
                     ->tooltip(fn (MessageTemplate $record): ?string => $record->content)
                     ->copyable()
                     ->copyMessage('Message copied')
-                    ->wrap()
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->searchable(),
             ])
             ->filters([
@@ -500,9 +549,9 @@ class MessageTemplatesRelationManager extends RelationManager
                     ->options(self::statusOptions()),
             ])
             ->headerActions([
-                $this->standardSmsAction('standard_sms'),
+                ...array_map(fn (string $type) => $this->standardSmsAction('standard_'.$type, $type)->extraAttributes(['style' => 'display:none']), array_keys(DefaultSmsTemplates::ORIGINALS)),
                 Tables\Actions\CreateAction::make()
-                    ->visible(fn (): bool => $this->canManageMessages())
+                    ->visible(fn (): bool => in_array($this->templateSection, ['whatsapp', 'custom'], true) && $this->canManageMessages())
                     ->label('Create Template')
                     ->icon('heroicon-o-plus')
                     ->button()
@@ -530,7 +579,7 @@ class MessageTemplatesRelationManager extends RelationManager
                     }),
 
                 Tables\Actions\Action::make('create_default_templates')
-                    ->visible(fn (): bool => $this->canManageMessages())
+                    ->visible(fn (): bool => $this->templateSection === 'whatsapp' && $this->canManageMessages())
                     ->label('Create WhatsApp Defaults')
                     ->icon('heroicon-o-sparkles')
                     ->button()
@@ -875,7 +924,7 @@ class MessageTemplatesRelationManager extends RelationManager
 
     protected function canManageMessageTemplate(?MessageTemplate $record = null): bool
     {
-        if (! $this->canManageMessages()) {
+        if (! $this->canManageMessages() || $this->templateSection === 'legacy') {
             return false;
         }
 
@@ -1376,6 +1425,11 @@ eLive Card",
 
     private function mutateTemplateData(array $data): array
     {
+        $this->ensureCanManageMessages();
+        if (($data['channel'] ?? null) === 'sms' && array_key_exists($data['type'] ?? '', DefaultSmsTemplates::ORIGINALS)) {
+            throw ValidationException::withMessages(['type' => 'Edit standard SMS from the Standard SMS tab.']);
+        }
+
         if (($data['channel'] ?? null) !== MessageTemplate::CHANNEL_WHATSAPP) {
             $data['whatsapp_template_name'] = null;
             $data['whatsapp_language_code'] = null;
