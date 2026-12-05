@@ -59,12 +59,18 @@ class PrivateInvitationRenderingTest extends TestCase
             $this->get(route('invitee.page', ['shortCode' => $invitee->short_code, 'lang' => $language]))
                 ->assertOk()
                 ->assertSee('eLive Company Limited')
+                ->assertSee('data-company-website', false)
+                ->assertSee($language === 'sw' ? 'Inaendeshwa na' : 'Powered by')
+                ->assertSee($language === 'sw' ? 'Haki zote zimehifadhiwa.' : 'All rights reserved.')
+                ->assertDontSee('>www.elive.co.tz</a>', false)
                 ->assertSee('href="https://www.elive.co.tz"', false)
                 ->assertSee('rel="noopener noreferrer"', false);
             $this->get(route('public.card.show', $invitee->serial_number).'?lang='.$language)
                 ->assertOk()
                 ->assertSee('eLive Company Limited')
-                ->assertSee('href="https://www.elive.co.tz"', false);
+                ->assertSee('href="https://www.elive.co.tz"', false)
+                ->assertSee('data-company-website', false)
+                ->assertSee($language === 'sw' ? 'Haki zote zimehifadhiwa.' : 'All rights reserved.');
         }
     }
 
