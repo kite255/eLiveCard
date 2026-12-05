@@ -557,8 +557,8 @@
         ];
         $primaryActions = [];
         if ($generatedCardUrl) {
-            $primaryActions[] = ['label' => $sw ? 'Fungua kadi' : 'View card', 'icon' => 'view', 'href' => $publicCardUrl ? $publicCardUrl.(str_contains($publicCardUrl, '?') ? '&' : '?').'lang='.$language : $generatedCardUrl, 'primary' => true, 'external' => true];
-            if (filled($serialNumber)) $primaryActions[] = ['label' => $sw ? 'Pakua' : 'Save card', 'icon' => 'download', 'href' => route('public.card.download', $serialNumber)];
+            $primaryActions[] = ['label' => $sw ? 'Fungua kadi' : 'View Card', 'icon' => 'view', 'href' => $publicCardUrl ? $publicCardUrl.(str_contains($publicCardUrl, '?') ? '&' : '?').'lang='.$language : $generatedCardUrl, 'primary' => true, 'external' => true];
+            if (filled($serialNumber)) $primaryActions[] = ['label' => $sw ? 'Pakua' : 'Save Card', 'icon' => 'download', 'href' => route('public.card.download', $serialNumber)];
         }
         foreach (['rsvp', 'contact'] as $key) {
             if (isset($sections[$key]) && ($key !== 'rsvp' || !$eventCompleted)) $primaryActions[] = $sectionAction($key);
@@ -591,13 +591,7 @@
             </div>
         @endif
     <section id="invitation" class="soft-card mt-3 rounded-2xl p-3">
-        <div class="flex items-center gap-2">
-            <span class="text-[#213B73]">@include('invitees.partials.outline-icon', ['iconName' => 'ticket'])</span>
-            <div class="min-w-0">
-                <h2 class="section-title">{{ $sw ? 'Mwaliko wako' : 'Your invitation' }}</h2>
-                <p class="text-sm muted break-words">{{ \App\Support\InvitationCoverPreview::guestDisplayName($invitee->name) }}</p>
-            </div>
-        </div>
+        <h2 class="break-words" style="font-size:16px;line-height:1.4;font-weight:600;color:#213B73;overflow-wrap:anywhere" data-invitation-heading>{{ $sw ? 'Mwaliko Wako:' : 'Your Invitation:' }} <span style="color:#475569;font-weight:500">{{ \App\Support\InvitationCoverPreview::guestDisplayName($invitee->name) }}</span></h2>
         @if (!$generatedCardUrl)
             <div class="mt-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
                 <p class="text-sm font-medium text-slate-800">{{ $sw ? 'Kadi yako inaandaliwa.' : 'Your card is being prepared.' }}</p>

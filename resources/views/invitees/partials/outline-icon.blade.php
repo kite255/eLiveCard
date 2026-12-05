@@ -1,4 +1,4 @@
-<svg class="h-4 w-4 shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<svg class="shrink-0" width="{{ $iconSize ?? 16 }}" height="{{ $iconSize ?? 16 }}" style="width:{{ $iconSize ?? 16 }}px;height:{{ $iconSize ?? 16 }}px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     @switch($iconName)
         @case('view')
             <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>

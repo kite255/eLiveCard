@@ -128,6 +128,21 @@ class PrivateInvitationRenderingTest extends TestCase
         $this->get(route('public.card.download', $invitee->serial_number))->assertForbidden();
     }
 
+    public function test_private_invitation_heading_and_primary_actions_are_compact_and_localized(): void
+    {
+        $this->withoutVite();
+        $invitee = $this->makeInvitee();
+        $path = 'events/'.$invitee->event_id.'/generated-cards/'.\Illuminate\Support\Str::slug($invitee->name).'-'.$invitee->serial_number.'.jpg';
+        Storage::disk('public')->put($path, 'test card');
+        $url = route('invitee.page', ['shortCode' => $invitee->short_code]);
+        $this->get($url.'?lang=en')->assertOk()
+            ->assertSeeInOrder(['data-invitation-heading', 'Your Invitation:', 'Sample Guest', 'id="primary-actions"', 'View Card', 'Save Card'], false)
+            ->assertSee('width:48px;height:48px;border-radius:12px;background:#EFF3F9;color:#213B73', false)
+            ->assertSee('width="22" height="22"', false);
+        $this->get($url.'?lang=sw')->assertOk()
+            ->assertSeeInOrder(['data-invitation-heading', 'Mwaliko Wako:', 'Sample Guest'], false);
+    }
+
     public function test_action_groups_keep_calendar_and_hide_unavailable_engagement(): void
     {
         $this->withoutVite();

@@ -10,7 +10,7 @@
             @include('filament.events.partials.invitation-preview-hero')
 
             @php
-                $primaryActions = [['label'=>'View card','icon'=>'view','primary'=>true], ['label'=>'Save card','icon'=>'download']];
+                $primaryActions = [['label'=>'View Card','icon'=>'view','primary'=>true], ['label'=>'Save Card','icon'=>'download']];
                 foreach (['rsvp','contact'] as $key) if (isset($sections[$key]) && ($key !== 'rsvp' || !$completed)) $primaryActions[] = ['label'=>$sections[$key],'icon'=>$key,'section'=>$key];
                 $detailActions = [];
                 if (isset($sections['program'])) $detailActions[] = ['label'=>$sections['program'],'icon'=>'program','section'=>'program'];
@@ -23,7 +23,7 @@
                 }
             @endphp
             <section class="rounded-xl border bg-white p-3" style="border-color:#E5E7EB;color:#213B73">
-                <div class="flex items-center gap-2"><x-heroicon-o-ticket class="h-5 w-5"/><div><h3 class="font-semibold">Your invitation</h3><p class="text-sm" style="color:#64748B">Sample Guest</p></div></div>
+                <h3 style="font-size:16px;line-height:1.4;font-weight:600;color:#213B73;overflow-wrap:anywhere" data-invitation-heading>Your Invitation: <span style="color:#475569;font-weight:500">Sample Guest</span></h3>
                 @include('invitees.partials.action-grid', ['actions'=>$primaryActions,'groupId'=>'preview-primary-actions','preview'=>true])
                 @if ($detailActions)
                     <div class="mt-3 border-t pt-2"><h3 class="text-xs font-semibold uppercase text-slate-500">Event details</h3>
