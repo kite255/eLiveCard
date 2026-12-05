@@ -282,6 +282,24 @@ class EventResource extends Resource
                                 }
                             })
                             ->columnSpanFull(),
+                        Forms\Components\Toggle::make('public_show_contact')
+                            ->label('Publish organizer contact')
+                            ->default(false)
+                            ->dehydrateStateUsing(fn ($state): bool => (bool) $state)
+                            ->helperText('Applies to the public event page only.')
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('is_public')),
+                        Forms\Components\Toggle::make('public_show_program')
+                            ->label('Publish event program')
+                            ->default(false)
+                            ->dehydrateStateUsing(fn ($state): bool => (bool) $state)
+                            ->helperText('Applies to the public event page only.')
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('is_public')),
+                        Forms\Components\Toggle::make('public_show_welcome')
+                            ->label('Publish welcome message')
+                            ->default(false)
+                            ->dehydrateStateUsing(fn ($state): bool => (bool) $state)
+                            ->helperText('Applies to the public event page only.')
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('is_public')),
                     ])
                     ->columns(1)
                     ->collapsible(),

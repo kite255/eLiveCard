@@ -62,6 +62,9 @@ class Event extends Model
         'contact_person_phone',
         'status',
         'is_public',
+        'public_show_contact',
+        'public_show_program',
+        'public_show_welcome',
 
         // Secure client RSVP report sharing
         'rsvp_share_token_hash',
@@ -109,6 +112,9 @@ class Event extends Model
         'event_day_reminder_time' => 'datetime:H:i',
         'welcome_sms_enabled' => 'boolean',
         'is_public' => 'boolean',
+        'public_show_contact' => 'boolean',
+        'public_show_program' => 'boolean',
+        'public_show_welcome' => 'boolean',
 
         // Secure client RSVP report sharing
         'rsvp_share_enabled' => 'boolean',

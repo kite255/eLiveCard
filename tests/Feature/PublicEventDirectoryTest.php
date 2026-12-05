@@ -1,0 +1,59 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Event;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class PublicEventDirectoryTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function event(array $attributes = []): Event
+    {
+        return Event::query()->create(array_merge([
+            'user_id' => User::factory()->create()->id,
+            'title' => 'Public celebration',
+            'event_type' => Event::TYPE_WEDDING,
+            'event_date' => '2026-12-06',
+            'start_time' => '18:00',
+            'end_time' => '23:00',
+            'status' => Event::STATUS_ACTIVE,
+            'is_public' => true,
+        ], $attributes));
+    }
+
+    public function test_directory_filters_respect_public_visibility_and_overnight_lifecycle(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-05 01:00:00', 'Africa/Dar_es_Salaam'));
+        $this->event(['title'=>'Overnight celebration','event_date'=>'2026-12-04','end_time'=>'02:00']);
+        $this->event(['title'=>'Upcoming celebration']);
+        $this->event(['title'=>'Finished celebration','event_date'=>'2026-12-04']);
+        $private = $this->event(['title'=>'Hidden private celebration','is_public'=>false]);
+        $draft = $this->event(['title'=>'Hidden draft celebration','status'=>Event::STATUS_DRAFT]);
+        $cancelled = $this->event(['title'=>'Hidden cancelled celebration','status'=>Event::STATUS_CANCELLED]);
+        $this->get(route('events.index', ['status'=>'active']))->assertOk()->assertSee('Overnight celebration')->assertDontSee('Finished celebration')->assertDontSee('Upcoming celebration');
+        $this->get(route('events.index', ['status'=>'completed']))->assertOk()->assertSee('Finished celebration')->assertDontSee('Overnight celebration');
+        $this->get(route('events.index', ['status'=>'upcoming','q'=>'Upcoming','type'=>Event::TYPE_WEDDING]))->assertOk()->assertSee('Upcoming celebration')->assertDontSee('Overnight celebration');
+        $this->get(route('events.index'))->assertOk()->assertDontSee('Hidden private celebration')->assertDontSee('Hidden draft celebration')->assertDontSee('Hidden cancelled celebration')->assertDontSee('window.location.reload()');
+        foreach ([$private,$draft,$cancelled] as $event) $this->get(route('events.show',$event))->assertNotFound();
+    }
+
+    public function test_public_details_require_explicit_permission_for_contact_program_and_welcome(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-05 12:00:00', 'Africa/Dar_es_Salaam'));
+        $event = $this->event([
+            'invitation_title_sw'=>'Sherehe ya mfano',
+            'program'=>'Private program text',
+            'welcome_message'=>'Private welcome text',
+            'organizer_phone'=>'255712345678',
+            'contact_person_phone'=>'255712345678',
+        ]);
+        $url = route('events.show',['event'=>$event,'lang'=>'sw']);
+        $this->get($url)->assertOk()->assertSee('Sherehe ya mfano')->assertDontSee('Private program text')->assertDontSee('Private welcome text')->assertDontSee('255712345678');
+        $event->update(['public_show_contact'=>true,'public_show_program'=>true,'public_show_welcome'=>true]);
+        $this->get($url)->assertOk()->assertSee('Private program text')->assertSee('Private welcome text')->assertSee('255712345678');
+    }
+}
