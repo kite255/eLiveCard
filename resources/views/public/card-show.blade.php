@@ -86,7 +86,7 @@
     </div>
     <p class="serial">{{ $invitee->serial_number }}</p>
     <p class="note">{{ $sw ? 'Onyesha kadi yako langoni.' : 'Present your card at the entrance.' }}</p>
-    <footer><p>© {{ now()->year }} {{ $sw ? 'Haki zote zimehifadhiwa.' : 'All rights reserved.' }}</p><strong>eLive Company Limited</strong></footer>
+    @include('invitees.partials.company-footer', ['language' => $sw ? 'sw' : 'en'])
 </main>
 <dialog id="card-viewer" aria-label="{{ $sw ? 'Kadi iliyopanuliwa' : 'Enlarged invitation card' }}">
     <div class="viewer">

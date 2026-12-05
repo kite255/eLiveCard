@@ -49,6 +49,25 @@ class PrivateInvitationRenderingTest extends TestCase
         ]);
     }
 
+    public function test_invitation_and_card_viewer_share_company_website_footer(): void
+    {
+        $this->withoutVite();
+        $invitee = $this->makeInvitee();
+        $path = 'events/'.$invitee->event_id.'/generated-cards/'.\Illuminate\Support\Str::slug($invitee->name).'-'.$invitee->serial_number.'.jpg';
+        Storage::disk('public')->put($path, 'test card');
+        foreach (['en', 'sw'] as $language) {
+            $this->get(route('invitee.page', ['shortCode' => $invitee->short_code, 'lang' => $language]))
+                ->assertOk()
+                ->assertSee('eLive Company Limited')
+                ->assertSee('href="https://www.elive.co.tz"', false)
+                ->assertSee('rel="noopener noreferrer"', false);
+            $this->get(route('public.card.show', $invitee->serial_number).'?lang='.$language)
+                ->assertOk()
+                ->assertSee('eLive Company Limited')
+                ->assertSee('href="https://www.elive.co.tz"', false);
+        }
+    }
+
     public function test_selectable_hero_layouts_preserve_calendar_and_actions(): void
     {
         $this->withoutVite();
