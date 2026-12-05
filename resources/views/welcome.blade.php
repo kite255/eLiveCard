@@ -25,84 +25,75 @@
     ];
 
     $features = [
-        [
-            'title' => 'Personalized Invitation Cards',
-            'description' => 'Generate a unique invitation card for every invitee using names, guest limits, table numbers, serial numbers, and secure QR codes.',
-            'icon' => 'card',
-        ],
-        [
-            'title' => 'RSVP Tracking',
-            'description' => 'Know who is attending, who declined, and how many guests are expected before the event day.',
-            'icon' => 'check',
-        ],
-        [
-            'title' => 'WhatsApp & SMS Sending',
-            'description' => 'Send invitation cards, RSVP links, venue links, and reminders directly to invitees.',
-            'icon' => 'message',
-        ],
-        [
-            'title' => 'Invitee Digital Page',
-            'description' => 'Give each invitee a private page for RSVP, card viewing, countdown, program, wishes, photos, venue, and organizer contact.',
-            'icon' => 'phone',
-        ],
-        [
-            'title' => 'Secure QR Check-in',
-            'description' => 'Validate invitation status, QR token, guest limit, event ownership, and previous check-in records at the gate.',
-            'icon' => 'qr',
-        ],
-        [
-            'title' => 'Reports & Audit Logs',
-            'description' => 'Review RSVP, attendance, message delivery, check-in activity, approved content, and administrative actions.',
-            'icon' => 'chart',
-        ],
+        ['title'=>'Digital Invitations','description'=>'Personalized cards for every guest.','icon'=>'card'],
+        ['title'=>'WhatsApp & SMS','description'=>'Send invitations and reminders.','icon'=>'message'],
+        ['title'=>'RSVP Tracking','description'=>'Know who is attending.','icon'=>'check'],
+        ['title'=>'Guest Experience','description'=>'Private invitation pages.','icon'=>'phone'],
+        ['title'=>'QR Check-in','description'=>'Fast, controlled guest entry.','icon'=>'qr'],
+        ['title'=>'Event Reports','description'=>'Understand your attendance.','icon'=>'chart'],
     ];
+    $recentEvents = \App\Models\Event::query()->pastPublic()->orderByDesc('id')->limit(3)->get();
+    $language = 'en';
+    $sw = false;
+    $tabs = ['completed' => 'Completed'];
 @endphp
 
-{{-- The homepage image hero is rendered by layouts.public. --}}
 
-
-{{-- Intro --}}
-<section class="border-b border-slate-200 bg-white py-12 sm:py-14">
+{{-- Features --}}
+<section id="features" class="bg-[#F8FAFC] home-section">
     <div class="container-shell">
-        <div class="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
-            <div>
-                <p class="section-kicker">One Organized Workflow</p>
+        <div class="text-center">
+            <h2 class="section-title text-2xl sm:text-3xl">Your event, simplified.</h2>
+            <p class="mt-2 text-sm text-slate-600">Everything you need in one place.</p>
+        </div>
+        <div class="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-3">
+            @foreach ($features as $feature)
+                <article class="rounded-xl border border-slate-200 bg-white p-3 sm:p-5">
+                    <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-[#E8EDF5] text-[#213B73]">
+                        @switch($feature['icon'])
+                            @case('card')
+                                <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7h18M5 5h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2z"/></svg>
+                                @break
+                            @case('check')
+                                <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                                @break
+                            @case('message')
+                                <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h8M8 14h5m8-2a9 9 0 11-4-7.5L21 4l-.5 4A9 9 0 0121 12z"/></svg>
+                                @break
+                            @case('phone')
+                                <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 2h10a2 2 0 012 2v16a2 2 0 01-2 2H7a2 2 0 01-2-2V4a2 2 0 012-2zm3 17h4"/></svg>
+                                @break
+                            @case('qr')
+                                <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h2v2h-2v-2zm4 0h2v6h-6v-2h4v-4z"/></svg>
+                                @break
+                            @default
+                                <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 19V9m5 10V5m5 14v-7m5 7V3"/></svg>
+                        @endswitch
+                    </div>
 
-                <h2 class="section-title mt-3 max-w-2xl text-3xl sm:text-4xl">
-                    Replace scattered guest lists and manual event entry.
-                </h2>
-            </div>
+                    <h3 class="mt-3 text-sm font-semibold sm:text-lg text-[#213B73]">
+                        {{ $feature['title'] }}
+                    </h3>
 
-            <p class="text-base font-medium leading-8 text-slate-600">
-                eLive Card brings invitation design, invitee management, communication, RSVP, QR validation, and reporting into one professional social-event platform.
-            </p>
+                    <p class="mt-1 text-sm leading-5 text-slate-600">
+                        {{ $feature['description'] }}
+                    </p>
+                </article>
+            @endforeach
         </div>
     </div>
 </section>
 
+
 {{-- Supported events --}}
-<section id="events" class="relative overflow-hidden bg-[#F8FAFC] py-16 sm:py-20 lg:py-24">
-    <div class="pointer-events-none absolute -left-24 top-10 h-64 w-64 rounded-full bg-[#213B73]/[0.04] blur-3xl" aria-hidden="true"></div>
-    <div class="pointer-events-none absolute -right-20 bottom-0 h-64 w-64 rounded-full bg-[#FD9618]/[0.05] blur-3xl" aria-hidden="true"></div>
-
-    <div class="container-shell relative">
-        <div class="mx-auto max-w-3xl text-center">
-            <p class="section-kicker">Supported Social Events</p>
-
-            <h2 class="section-title mt-3 text-3xl sm:text-4xl">
-                Built for meaningful celebrations.
-            </h2>
-
-            <p class="mt-4 text-base font-medium leading-7 text-slate-600">
-                Manage private and social events where RSVP, guest limits, personalized invitations, and controlled entry are important.
-            </p>
-        </div>
-
-        <div class="mt-12 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">
+<section id="events" class="home-section bg-white">
+    <div class="container-shell">
+        <h2 class="section-title text-center text-2xl sm:text-3xl">Every celebration matters</h2>
+        <div class="mt-5 grid grid-cols-3 gap-2 sm:grid-cols-5">
             @foreach ($eventTypes as $eventType)
-                <article class="group relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white px-4 py-6 text-center shadow-[0_8px_24px_rgba(15,23,42,0.04)] transition duration-200 hover:-translate-y-1 hover:border-[#213B73]/25 hover:shadow-[0_18px_38px_rgba(15,23,42,0.09)]">
-                    <span class="absolute inset-x-0 top-0 h-0.5 origin-left scale-x-0 bg-[#FD9618] transition-transform duration-200 group-hover:scale-x-100"></span>
-                    <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#213B73]/10 bg-[#F3F6FB] text-[#213B73] shadow-sm transition duration-200 group-hover:-translate-y-0.5 group-hover:scale-105 group-hover:border-[#213B73] group-hover:bg-[#213B73] group-hover:text-white group-hover:shadow-md">
+                <article class="rounded-xl bg-[#F8FAFC] px-2 py-3 text-center">
+                    
+                    <div class="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-[#E8EDF5] text-[#213B73]">
                         @switch($eventType['icon'])
                             @case('rings')
                                 <svg class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -176,7 +167,7 @@
                         @endswitch
                     </div>
 
-                    <h3 class="mt-4 text-sm font-black leading-5 text-[#1B3568]">
+                    <h3 class="mt-2 text-xs font-semibold leading-5 text-[#1B3568]">
                         {{ $eventType['name'] }}
                     </h3>
                 </article>
@@ -185,205 +176,47 @@
     </div>
 </section>
 
-{{-- How it works --}}
-<section id="how-it-works" class="bg-white py-16 sm:py-20">
+
+<section id="how-it-works" class="home-section bg-[#F8FAFC]">
     <div class="container-shell">
-        <div class="mx-auto max-w-3xl text-center">
-            <p class="section-kicker">How It Works</p>
-
-            <h2 class="section-title mt-3 text-3xl sm:text-4xl">
-                A simple process from setup to check-in.
-            </h2>
-
-            <p class="mt-4 text-base font-medium leading-7 text-slate-600">
-                Complete the main event workflow in four clear steps.
-            </p>
-        </div>
-
-        <div class="mt-12 grid gap-5 lg:grid-cols-4">
+        <h2 class="section-title text-center text-2xl sm:text-3xl">How it works</h2>
+        <div class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             @foreach ([
-                ['number' => '01', 'title' => 'Event Setup', 'text' => 'Our team configures the event details, date, time, venue, dress code, program, and organizer contact.'],
-                ['number' => '02', 'title' => 'Add Invitees', 'text' => 'Add guests manually or import them from Excel with card type and guest limits.'],
-                ['number' => '03', 'title' => 'Generate & Send', 'text' => 'Generate personalized cards and send them through WhatsApp or SMS.'],
-                ['number' => '04', 'title' => 'Track & Check In', 'text' => 'Monitor RSVP responses, scan QR codes, and review attendance reports.'],
-            ] as $step)
-                <article class="relative rounded-3xl border border-slate-200 bg-[#F8FAFC] p-6">
-                    <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FD9618] text-sm font-black text-white">
-                        {{ $step['number'] }}
-                    </div>
-
-                    <h3 class="mt-5 text-xl font-black text-[#213B73]">
-                        {{ $step['title'] }}
-                    </h3>
-
-                    <p class="mt-3 text-sm font-medium leading-7 text-slate-600">
-                        {{ $step['text'] }}
-                    </p>
+                ['Event setup','Our team helps configure your celebration.'],
+                ['Add guests','Add or import your guest list.'],
+                ['Send invitations','Share cards through WhatsApp or SMS.'],
+                ['Celebrate','Track RSVP and scan guests at the gate.'],
+            ] as [$title, $description])
+                <article class="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3">
+                    <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#213B73] text-sm font-semibold text-white">{{ $loop->iteration }}</span>
+                    <div><h3 class="font-semibold text-[#213B73]">{{ $title }}</h3><p class="mt-1 text-sm text-slate-600">{{ $description }}</p></div>
                 </article>
             @endforeach
         </div>
     </div>
 </section>
-
-{{-- Features --}}
-<section id="features" class="bg-[#F8FAFC] py-16 sm:py-20">
-    <div class="container-shell">
-        <div class="grid gap-8 lg:grid-cols-[0.8fr_1.2fr] lg:items-end">
-            <div>
-                <p class="section-kicker">Main Features</p>
-
-                <h2 class="section-title mt-3 text-3xl sm:text-4xl">
-                    Everything needed to manage invitees professionally.
-                </h2>
-            </div>
-
-            <p class="max-w-2xl text-base font-medium leading-8 text-slate-600 lg:justify-self-end">
-                From personalized invitations to secure gate entry, every feature supports a clear and controlled event workflow.
-            </p>
+@if($recentEvents->isNotEmpty())
+<section class="home-section bg-white" data-home-recent-events>
+    <div class="container-shell min-w-0">
+        <div class="mb-4 flex items-center justify-between gap-2">
+            <h2 class="section-title text-xl sm:text-3xl">Recent Celebrations</h2>
+            <a href="{{ route('events.index', ['status'=>'completed']) }}" class="inline-flex min-h-[44px] shrink-0 items-center text-sm font-semibold text-[#213B73]">View all →</a>
         </div>
-
-        <div class="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-            @foreach ($features as $feature)
-                <article class="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm transition duration-200 hover:-translate-y-1 hover:border-[#213B73]/20 hover:shadow-lg">
-                    <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#213B73] text-white">
-                        @switch($feature['icon'])
-                            @case('card')
-                                <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7h18M5 5h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2z"/></svg>
-                                @break
-                            @case('check')
-                                <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                                @break
-                            @case('message')
-                                <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h8M8 14h5m8-2a9 9 0 11-4-7.5L21 4l-.5 4A9 9 0 0121 12z"/></svg>
-                                @break
-                            @case('phone')
-                                <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 2h10a2 2 0 012 2v16a2 2 0 01-2 2H7a2 2 0 01-2-2V4a2 2 0 012-2zm3 17h4"/></svg>
-                                @break
-                            @case('qr')
-                                <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h2v2h-2v-2zm4 0h2v6h-6v-2h4v-4z"/></svg>
-                                @break
-                            @default
-                                <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 19V9m5 10V5m5 14v-7m5 7V3"/></svg>
-                        @endswitch
-                    </div>
-
-                    <h3 class="mt-5 text-xl font-black text-[#213B73]">
-                        {{ $feature['title'] }}
-                    </h3>
-
-                    <p class="mt-3 text-sm font-medium leading-7 text-slate-600">
-                        {{ $feature['description'] }}
-                    </p>
-                </article>
+        <div class="{{ $recentEvents->count() > 1 ? 'home-scroll' : 'grid sm:grid-cols-2 lg:grid-cols-3' }}">
+            @foreach($recentEvents as $event)
+                @include('pages.partials.public-event-card', ['group'=>'completed'])
             @endforeach
         </div>
     </div>
 </section>
-
-{{-- Benefits --}}
-<section class="bg-white py-16 sm:py-20">
+@endif
+<section class="bg-[#213B73] py-8 text-center text-white sm:py-12">
     <div class="container-shell">
-        <div class="rounded-[30px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8 lg:p-10">
-            <div class="grid gap-10 lg:grid-cols-[0.85fr_1.15fr] lg:items-center">
-                <div>
-                    <p class="section-kicker">Organizer Benefits</p>
-
-                    <h2 class="section-title mt-3 text-3xl sm:text-4xl">
-                        Better control before, during, and after the event.
-                    </h2>
-
-                    <p class="mt-5 text-base font-medium leading-8 text-slate-600">
-                        Replace scattered spreadsheets, printed invitation lists, and slow manual checks with one organized system.
-                    </p>
-                </div>
-
-                <div class="grid gap-4 sm:grid-cols-2">
-                    @foreach ([
-                        'Reduce printing and distribution costs',
-                        'Know expected attendance before the event',
-                        'Control allowed guests for every card',
-                        'Prevent duplicate and invalid invitations',
-                        'Speed up entrance validation with QR scanning',
-                        'Generate reliable attendance and activity reports',
-                    ] as $benefit)
-                        <div class="flex items-start gap-3 rounded-2xl bg-[#F8FAFC] p-4">
-                            <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#FD9618]/15 text-[#FD9618]">
-                                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M5 13l4 4L19 7"/>
-                                </svg>
-                            </span>
-
-                            <p class="text-sm font-bold leading-6 text-slate-700">
-                                {{ $benefit }}
-                            </p>
-                        </div>
-                    @endforeach
-                </div>
-            </div>
-        </div>
-    </div>
-</section>
-
-{{-- Security --}}
-<section class="border-y border-slate-200 bg-[#F8FAFC] py-16 sm:py-20">
-    <div class="container-shell">
-        <div class="mx-auto max-w-3xl text-center">
-            <p class="section-kicker">Secure Event Access</p>
-
-            <h2 class="section-title mt-3 text-3xl sm:text-4xl">
-                Designed to protect every invitation and check-in.
-            </h2>
-        </div>
-
-        <div class="mt-10 grid gap-5 md:grid-cols-3">
-            @foreach ([
-                ['title' => 'Secure QR Tokens', 'text' => 'Each invitation uses a unique token that is validated on the server.'],
-                ['title' => 'Guest Limit Control', 'text' => 'Allowed guest counts are checked before every successful entry.'],
-                ['title' => 'Activity Records', 'text' => 'RSVP changes, messages, approvals, and check-ins can be reviewed.'],
-            ] as $security)
-                <article class="rounded-3xl border border-slate-200 bg-white p-6">
-                    <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-[#213B73]/10 text-[#213B73]">
-                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3l7 3v5c0 4.8-2.9 8-7 10-4.1-2-7-5.2-7-10V6l7-3zm-3 9l2 2 4-4"/>
-                        </svg>
-                    </div>
-
-                    <h3 class="mt-5 text-lg font-black text-[#213B73]">
-                        {{ $security['title'] }}
-                    </h3>
-
-                    <p class="mt-3 text-sm font-medium leading-7 text-slate-600">
-                        {{ $security['text'] }}
-                    </p>
-                </article>
-            @endforeach
-        </div>
-    </div>
-</section>
-
-{{-- CTA --}}
-<section class="bg-white py-16 sm:py-20">
-    <div class="container-shell">
-        <div class="rounded-[32px] bg-[#213B73] px-6 py-12 text-center sm:px-10 sm:py-14">
-            <div class="mx-auto max-w-3xl">
-                <p class="text-xs font-black uppercase tracking-[0.2em] text-[#FD9618]">
-                    Start Your Event
-                </p>
-
-                <h2 class="mt-4 text-3xl font-black tracking-tight text-white sm:text-4xl">
-                    Need the service for your event?
-                </h2>
-
-                <p class="mx-auto mt-4 max-w-2xl text-base font-medium leading-7 text-white/70">
-                    Contact eLive to discuss your event, invitation requirements, guest management, RSVP, messaging, QR check-in, and reporting needs.
-                </p>
-
-                <div class="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-                    <a href="{{ $contactUrl }}" class="btn bg-[#FD9618] text-white hover:bg-[#e8870f]">
-                        Contact Us
-                    </a>
-                </div>
-            </div>
+        <h2 class="text-2xl font-semibold sm:text-3xl">Make your next event extraordinary.</h2>
+        <p class="mt-2 text-sm text-slate-200">Beautiful celebrations start here.</p>
+        <div class="mt-5 flex flex-wrap justify-center gap-3">
+            <a href="https://wa.me/255745939140" target="_blank" rel="noopener noreferrer" class="btn bg-[#FD9618] text-sm text-[#111827]">Chat on WhatsApp</a>
+            <a href="{{ $contactUrl }}" class="btn border border-white/50 text-sm text-white">Contact Us</a>
         </div>
     </div>
 </section>
