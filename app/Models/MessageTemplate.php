@@ -131,6 +131,17 @@ class MessageTemplate extends Model
         string $type,
         ?string $language = null
     ): ?self {
+        if ($channel === self::CHANNEL_SMS && array_key_exists($type, \App\Support\DefaultSmsTemplates::ORIGINALS)) {
+            return new self([
+                'event_id' => $eventId,
+                'channel' => self::CHANNEL_SMS,
+                'type' => $type,
+                'status' => self::STATUS_ACTIVE,
+                'name' => $type,
+                'content' => \App\Support\DefaultSmsTemplates::resolve($type, $eventId),
+            ]);
+        }
+
         return self::query()
             ->where('channel', $channel)
             ->ofType($type)

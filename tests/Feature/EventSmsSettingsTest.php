@@ -155,4 +155,18 @@ class EventSmsSettingsTest extends TestCase
         $other = $this->event();
         $this->assertSame(DefaultSmsTemplates::global('invitation'), $service->template($other, 'sms')->content);
     }
+
+    public function test_standard_sms_model_lookup_ignores_legacy_rows_but_honors_customization(): void
+    {
+        $event = $this->event();
+        foreach (DefaultSmsTemplates::ORIGINALS as $type => $approved) {
+            MessageTemplate::query()->create([
+                'event_id' => $event->id, 'channel' => 'sms', 'type' => $type,
+                'name' => 'Legacy '.$type, 'status' => 'active', 'content' => 'Old '.$type,
+            ]);
+            $this->assertSame(DefaultSmsTemplates::global($type), MessageTemplate::activeSmsTemplate($event->id, $type)->content);
+        }
+        $event->update(['sms_template_overrides' => ['thank_you' => 'Custom thank you #NAME#']]);
+        $this->assertSame('Custom thank you #NAME#', MessageTemplate::activeSmsTemplate($event->id, 'thank_you')->content);
+    }
 }

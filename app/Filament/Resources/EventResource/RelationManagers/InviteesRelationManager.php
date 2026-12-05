@@ -4493,6 +4493,12 @@ class InviteesRelationManager extends RelationManager
 
     protected function renderMessageTemplate(MessageTemplate $template, Invitee $invitee): string
     {
+        if ($template->channel === 'sms' && array_key_exists($template->type, \App\Support\DefaultSmsTemplates::ORIGINALS)) {
+            return \App\Support\EliveMessagePlaceholders::render(
+                \App\Support\DefaultSmsTemplates::resolve($template->type, (int) $invitee->event_id), $invitee
+            );
+        }
+
         $message = app(MessageTemplateRenderer::class)
             ->render($template->content, $invitee);
 
