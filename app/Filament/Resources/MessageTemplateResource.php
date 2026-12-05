@@ -143,6 +143,23 @@ class MessageTemplateResource extends Resource
             ->value('id');
     }
 
+    public static function validateActiveSmsTemplate(array $data, ?int $exceptId = null): void
+    {
+        if (($data['channel'] ?? null) !== 'sms' || ($data['status'] ?? null) !== 'active'
+            || ! array_key_exists($data['type'] ?? '', \App\Support\DefaultSmsTemplates::ORIGINALS)) {
+            return;
+        }
+
+        if (MessageTemplate::query()->sms()->active()->ofType($data['type'])
+            ->where('event_id', $data['event_id'])
+            ->when($exceptId, fn (Builder $query) => $query->whereKeyNot($exceptId))
+            ->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'data.type' => 'An active SMS template already exists for this event and message type. Edit the existing template or deactivate it first.',
+            ]);
+        }
+    }
+
     public static function form(Form $form): Form
     {
         return $form

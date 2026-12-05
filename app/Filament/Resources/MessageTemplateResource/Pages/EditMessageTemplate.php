@@ -14,6 +14,8 @@ class EditMessageTemplate extends EditRecord
     {
         abort_unless(array_key_exists((int) ($data['event_id'] ?? 0), MessageTemplateResource::visibleEventOptions()), 403);
 
+        MessageTemplateResource::validateActiveSmsTemplate($data, (int) $this->record->getKey());
+
         return $data;
     }
 

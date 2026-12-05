@@ -147,6 +147,11 @@ class ReminderSmsService
                 continue;
             }
 
+            if (! $invitee->event()->first()?->allowsSms('custom')) {
+                $skipped++;
+                continue;
+            }
+
             $success = $this->sendCustomSms(
                 invitee: $invitee,
                 message: $message,
@@ -169,6 +174,11 @@ class ReminderSmsService
 
         foreach ($invitees as $invitee) {
             if (! $invitee instanceof Invitee || ! app(SmsService::class)->isTanzanianMobileNumber($invitee->phone)) {
+                $skipped++;
+                continue;
+            }
+
+            if (! $invitee->event()->first()?->allowsSms($smsType)) {
                 $skipped++;
                 continue;
             }

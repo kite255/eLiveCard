@@ -356,6 +356,10 @@ class SendEventMessage extends Page
 
     protected function scheduledSmsTemplate(string $purpose): string
     {
+        if (array_key_exists($purpose, \App\Support\DefaultSmsTemplates::ORIGINALS)) {
+            return \App\Support\DefaultSmsTemplates::resolve($purpose, $this->record->id);
+        }
+
         return (string) (MessageTemplate::query()->where('channel', 'sms')
             ->where('type', $purpose === 'custom_reminder' ? 'custom' : $purpose)
             ->where('status', MessageTemplate::STATUS_ACTIVE)
@@ -691,7 +695,7 @@ class SendEventMessage extends Page
 
     public function sendRsvpReminderSms(): void
     {
-        $template = 'Habari #NAME#, tunakukumbusha kuthibitisha mahudhurio yako kwenye #EVENT_NAME#. Tarehe: #EVENT_DATE#, muda: #EVENT_TIME#, ukumbi #VENUE#. Thibitisha hapa: #RSVP_URL#';
+        $template = \App\Support\DefaultSmsTemplates::resolve('rsvp_pending_reminder', $this->record->id);
 
         $invitees = $this->basicSmsInviteesQuery()
             ->where(function ($query): void {
@@ -714,7 +718,7 @@ class SendEventMessage extends Page
 
     public function sendEventDayReminderSms(): void
     {
-        $template = 'Habari #NAME#, leo ni #EVENT_NAME#. Muda: #EVENT_TIME#. Ukumbi: #VENUE#. Ramani: #LOCATION_LINK#. Tafadhali fika na kadi yako: #PRIVATE_INVITATION_URL#';
+        $template = \App\Support\DefaultSmsTemplates::resolve('event_day_reminder', $this->record->id);
 
         $invitees = $this->basicSmsInviteesQuery()
             ->where('rsvp_status', 'attending')
@@ -732,7 +736,7 @@ class SendEventMessage extends Page
 
     public function sendThankYouSms(): void
     {
-        $template = 'Asante #NAME# kwa kuhudhuria #EVENT_NAME#. Uwepo wako umefanya tukio hili kuwa la kipekee. eLive Card';
+        $template = \App\Support\DefaultSmsTemplates::resolve('thank_you', $this->record->id);
 
         $invitees = $this->basicSmsInviteesQuery()
             ->where(function ($query): void {
@@ -762,6 +766,10 @@ class SendEventMessage extends Page
         $skipped = 0;
 
         foreach ($invitees as $invitee) {
+            if (! $this->record->fresh()?->allowsSms($smsType)) {
+                $skipped++;
+                continue;
+            }
             if ($this->hasAlreadyReceivedSms($invitee, $duplicateTypes)) {
                 $skipped++;
                 continue;
