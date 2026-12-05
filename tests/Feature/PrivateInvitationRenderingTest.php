@@ -134,6 +134,7 @@ class PrivateInvitationRenderingTest extends TestCase
         $invitee = $this->makeInvitee();
         $path = 'events/'.$invitee->event_id.'/generated-cards/'.\Illuminate\Support\Str::slug($invitee->name).'-'.$invitee->serial_number.'.jpg';
         Storage::disk('public')->put($path, 'test card');
+        $invitee->update(['generated_card_path' => $path]);
         $url = route('invitee.page', ['shortCode' => $invitee->short_code]);
         $this->get($url.'?lang=en')->assertOk()
             ->assertSeeInOrder(['data-invitation-heading', 'Your Invitation:', 'Sample Guest', 'id="primary-actions"', 'View Card', 'Save Card'], false)
