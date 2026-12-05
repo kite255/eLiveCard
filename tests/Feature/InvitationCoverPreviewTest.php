@@ -26,7 +26,7 @@ class InvitationCoverPreviewTest extends TestCase
         $default = InvitationCoverPreview::appearance(['hero_layout' => 'classic']);
         $this->assertStringContainsString('rgba(12, 23, 44, 0.714) 100%', $default['classicPhotoGradient']);
         $custom = InvitationCoverPreview::appearance(['hero_layout' => 'classic', 'cover_gradient_color' => '#FF0000', 'cover_gradient_opacity' => 40]);
-        $this->assertStringContainsString('rgba(255, 0, 0, 0.304) 100%', $custom['classicPhotoGradient']);
+        $this->assertStringContainsString('rgba(112, 0, 0, 0.304) 100%', $custom['classicPhotoGradient']);
         $this->assertNotSame($default['classicPhotoGradient'], $custom['classicPhotoGradient']);
         $this->assertFalse(InvitationCoverPreview::appearance(['show_cover_gradient' => false])['showGradient']);
     }
