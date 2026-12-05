@@ -25,7 +25,7 @@ class SendAutomaticThankYouSms extends Command
         Event::query()
             ->where('thank_you_mode', 'automatic')
             ->where('status', Event::STATUS_COMPLETED)
-            ->whereDate('event_date', '<=', today())
+            ->whereDate('event_date', '<=', today('Africa/Dar_es_Salaam')->toDateString())
             ->chunkById(50, function ($events) use ($sms, $renderer, $policy): void {
                 foreach ($events as $event) {
                     if (! $event->allowsSms('thank_you')) {
@@ -34,7 +34,7 @@ class SendAutomaticThankYouSms extends Command
                     // Default: 09:00 on the day after the event, in Tanzania time.
                     // Never send before the event has been completed.
                     $timezone = 'Africa/Dar_es_Salaam';
-                    $eventDay = Carbon::parse($event->event_date)->timezone($timezone)->startOfDay();
+                    $eventDay = Carbon::parse($event->event_date->toDateString(), $timezone)->startOfDay();
                     $time = $event->auto_thank_you_time
                         ? $event->auto_thank_you_time->format('H:i')
                         : '09:00';

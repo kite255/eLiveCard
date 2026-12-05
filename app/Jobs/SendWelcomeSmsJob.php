@@ -235,6 +235,10 @@ class SendWelcomeSmsJob implements ShouldQueue
             $successful = (bool) ($result['success'] ?? false);
             $status = (string) ($result['status'] ?? ($successful ? 'sent' : 'failed'));
 
+            if ($status === 'skipped' && ! $event->fresh()?->hasWelcomeSmsEnabled()) {
+                return;
+            }
+
             if (! $successful) {
                 throw new \RuntimeException(
                     filled($result['error'] ?? null)

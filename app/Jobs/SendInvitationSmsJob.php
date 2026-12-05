@@ -82,6 +82,17 @@ class SendInvitationSmsJob implements ShouldQueue
             return;
         }
 
+        if (! $event->allowsSms('invitation_card')) {
+            AuditLogService::system(
+                action: 'invitation_sms.disabled',
+                description: 'Queued invitation SMS skipped because SMS is disabled.',
+                eventId: $event->id,
+                metadata: ['invitee_id' => $this->inviteeId],
+            );
+
+            return;
+        }
+
         $invitee = Invitee::query()
             ->with(['event', 'cardType'])
             ->where('event_id', $event->id)
@@ -251,6 +262,11 @@ class SendInvitationSmsJob implements ShouldQueue
             */
 
             $result = $smsService->sendInvitation($invitee, $this->customMessage);
+
+            if (($result['status'] ?? null) === 'skipped'
+                && ! $event->fresh()?->allowsSms('invitation_card')) {
+                return;
+            }
 
             if (! (bool) ($result['success'] ?? false)) {
                 throw new \RuntimeException(
