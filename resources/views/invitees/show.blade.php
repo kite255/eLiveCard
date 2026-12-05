@@ -494,11 +494,14 @@
     @endphp
     @include('invitees.partials.hero-layout-styles')
     <section id="event-hero" data-hero-layout="{{ $heroLayout }}" data-hero-alignment="{{ $heroAlignment }}" class="hero-card rounded-2xl text-white {{ $heroLayout === 'classic' && $hasCover ? 'hero-overlay-grid' : '' }}"
-        @if ($hasGradientCover || ($heroLayout === 'classic' && $hasCover)) style="--hero-cover-fit: {{ $coverFit === 'original' ? 'contain' : $coverFit }}; --hero-cover-position: {{ $coverPosition }}; --hero-alpha-bottom: {{ $gradientAlphas[2] }}; @if ($heroLayout === 'classic') --classic-photo-gradient: {{ \App\Support\InvitationCoverPreview::classicPhotoGradient($event) }}; @endif @if ($customGradientRgb !== null) --hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }}; @endif" @endif>
+        @if ($hasGradientCover || ($heroLayout === 'classic' && $hasCover)) style="--hero-cover-fit: {{ $coverFit === 'original' ? 'contain' : $coverFit }}; --hero-cover-position: {{ $coverPosition }}; --hero-alpha-bottom: {{ $gradientAlphas[2] }}; @if ($customGradientRgb !== null) --hero-gradient-top: {{ $customGradientRgb }}; --hero-gradient-bottom: {{ $customGradientRgb }}; @endif" @endif>
         @if ($hasCover)
-            <div id="plain-event-cover" class="hero-photo {{ $coverFit === 'original' ? 'is-original' : (($showCoverGradient || $heroLayout === 'classic') ? 'is-framed' : '') }} {{ $showCoverGradient ? 'has-gradient' : 'bg-white' }}">
+            <div id="plain-event-cover" class="hero-photo {{ $coverFit === 'original' ? 'is-original' : (($showCoverGradient || $heroLayout === 'classic') ? 'is-framed' : '') }} {{ $showCoverGradient && $heroLayout !== 'classic' ? 'has-gradient' : ($showCoverGradient ? '' : 'bg-white') }}">
                 <img id="event-hero-cover" src="{{ $coverImageUrl }}" alt="{{ $language === 'sw' ? 'Picha ya' : 'Cover image for' }} {{ $eventName }}" class="{{ ($showCoverGradient || $heroLayout === 'classic') ? 'hero-cover' : ($coverFit === 'original' ? 'w-full h-auto' : 'max-h-56 w-full object-contain') }}" referrerpolicy="no-referrer" fetchpriority="high">
             </div>
+        @endif
+        @if ($heroLayout === 'classic' && $hasGradientCover)
+            <div class="classic-hero-gradient" data-classic-gradient aria-hidden="true" style="background:{{ \App\Support\InvitationCoverPreview::classicPhotoGradient($event) }}"></div>
         @endif
         @if ($heroLayout !== 'classic' && $hasGradientCover && $coverFit === 'original')<div class="hero-original-content">@endif
         <div class="hero-info hero-layout-info" style="text-align:{{ $heroAlignment }}">
@@ -932,6 +935,7 @@
         if (cover) {
             const fallback = () => {
                 document.getElementById('event-hero').classList.remove('has-cover', 'hero-overlay-grid');
+                document.querySelector('#event-hero > [data-classic-gradient]')?.remove();
                 const plainCover = document.getElementById('plain-event-cover');
                 if (plainCover) plainCover.remove();
                 else cover.remove();

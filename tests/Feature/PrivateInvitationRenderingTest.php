@@ -74,6 +74,22 @@ class PrivateInvitationRenderingTest extends TestCase
         }
     }
 
+    public function test_classic_gradient_is_rendered_as_single_layer_and_respects_toggle(): void
+    {
+        $this->withoutVite();
+        $invitee = $this->makeInvitee();
+        Storage::disk('public')->put('events/cover-images/gradient.jpg', 'test');
+        $invitee->event->update(['hero_layout' => 'classic', 'cover_image' => 'events/cover-images/gradient.jpg', 'show_cover_gradient' => true, 'cover_gradient_opacity' => 94]);
+        $url = route('invitee.page', ['shortCode' => $invitee->short_code, 'lang' => 'en']);
+        $this->get($url)->assertOk()
+            ->assertSee('class="classic-hero-gradient" data-classic-gradient', false)
+            ->assertSee('rgba(12, 23, 44, 0.827) 100%', false);
+        $invitee->event->update(['show_cover_gradient' => false]);
+        $this->get($url)->assertOk()->assertDontSee('class="classic-hero-gradient" data-classic-gradient', false);
+        $invitee->event->update(['hero_layout' => 'modern', 'show_cover_gradient' => true]);
+        $this->get($url)->assertOk()->assertDontSee('class="classic-hero-gradient" data-classic-gradient', false);
+    }
+
     public function test_selectable_hero_layouts_preserve_calendar_and_actions(): void
     {
         $this->withoutVite();

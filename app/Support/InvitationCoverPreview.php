@@ -58,9 +58,9 @@ final class InvitationCoverPreview
         $bottom = $color === Event::DEFAULT_COVER_GRADIENT_COLOR ? '12, 23, 44' : $rgb;
         $alpha = $event?->coverGradientAlphaStops()[2] ?? 0.94;
         // Scale the configured opacity rather than clamp it, so the slider stays responsive.
-        $end = round($alpha * 0.76, 3);
-        $middle = round($end * 0.48, 3);
-        $start = round($end * 0.12, 3);
+        $end = round($alpha * 0.88, 3);
+        $middle = round($end * 0.65, 3);
+        $start = round($end * 0.15, 3);
 
         return "linear-gradient(180deg, rgba($top, 0) 0%, rgba($top, $start) 25%, rgba($top, $middle) 58%, rgba($bottom, $end) 100%)";
     }

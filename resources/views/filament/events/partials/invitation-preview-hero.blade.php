@@ -9,10 +9,13 @@
                 <div x-show="!failed" class="relative overflow-hidden hero-preview-photo {{ $coverFit === 'original' ? 'is-original' : '' }}" style="{{ $coverFit === 'original' ? '' : (($showGradient || ($heroLayout ?? 'modern') === 'classic') ? 'height:220px' : 'background:white') }}">
                     <img src="{{ $imageUrl }}" alt="Event cover" referrerpolicy="no-referrer" x-on:error="failed = true"
                         style="{{ $coverFit === 'original' ? 'display:block;width:100%;height:auto' : (($showGradient || ($heroLayout ?? 'modern') === 'classic') ? 'width:100%;height:100%;object-fit:'.$coverFit.';object-position:'.$coverObjectPosition : 'width:100%;max-height:224px;object-fit:contain') }}">
-                    @if ($showGradient)
-                        <div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;background:{{ ($heroLayout ?? 'modern') === 'classic' ? $classicPhotoGradient : $photoGradient }}"></div>
+                    @if ($showGradient && ($heroLayout ?? 'modern') !== 'classic')
+                        <div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;background:{{ $photoGradient }}"></div>
                     @endif
                 </div>
+            @endif
+            @if (($heroLayout ?? 'modern') === 'classic' && $imageUrl && $showGradient)
+                <div x-show="!failed" class="classic-hero-gradient" data-classic-gradient aria-hidden="true" style="background:{{ $classicPhotoGradient }}"></div>
             @endif
             <div class="p-4 hero-layout-info" style="text-align:{{ $heroAlignment ?? 'center' }}">
                 @if (($heroLayout ?? 'modern') !== 'classic' && $heroEyebrow !== '')<p class="text-xs font-medium uppercase tracking-wide text-white/80">{{ $heroEyebrow }}</p>@endif
