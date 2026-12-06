@@ -72,7 +72,7 @@ class LoggedThankYouRecoveryTest extends TestCase
         return [$event, $guest, $log];
     }
 
-    private function options(Event $event): array
+    private function recoveryOptions(Event $event): array
     {
         return ['--event' => $event->id, '--execute' => true, '--confirm-event' => (string) $event->id, '--limit' => 1];
     }
@@ -93,8 +93,8 @@ class LoggedThankYouRecoveryTest extends TestCase
     {
         [$event, $guest, $log] = $this->loggedFixture();
         $this->productionConfig();
-        $this->artisan('sms:recover-logged-thank-you', $this->options($event))->assertSuccessful();
-        $this->artisan('sms:recover-logged-thank-you', $this->options($event))->assertSuccessful();
+        $this->artisan('sms:recover-logged-thank-you', $this->recoveryOptions($event))->assertSuccessful();
+        $this->artisan('sms:recover-logged-thank-you', $this->recoveryOptions($event))->assertSuccessful();
         Http::assertSentCount(1);
         $this->assertDatabaseCount('sms_logs', 2);
         $this->assertSame('logged', $log->fresh()->status);
@@ -113,7 +113,7 @@ class LoggedThankYouRecoveryTest extends TestCase
             ->expectsOutputToContain('eligible=0')->assertSuccessful();
         $guest->update(['phone' => '255754123456']);
         $log->update(['provider_response' => ['driver' => 'http']]);
-        $this->artisan('sms:recover-logged-thank-you', $this->options($event))->assertSuccessful();
+        $this->artisan('sms:recover-logged-thank-you', $this->recoveryOptions($event))->assertSuccessful();
         Http::assertNothingSent();
         $this->assertDatabaseCount('sms_logs', 1);
     }
@@ -122,11 +122,11 @@ class LoggedThankYouRecoveryTest extends TestCase
     {
         [$event] = $this->loggedFixture();
         $this->productionConfig();
-        $options = $this->options($event);
+        $options = $this->recoveryOptions($event);
         unset($options['--confirm-event']);
         $this->artisan('sms:recover-logged-thank-you', $options)->assertFailed();
         config(['services.sms.driver' => 'log']);
-        $this->artisan('sms:recover-logged-thank-you', $this->options($event))->assertFailed();
+        $this->artisan('sms:recover-logged-thank-you', $this->recoveryOptions($event))->assertFailed();
         Http::assertNothingSent();
         $this->assertDatabaseCount('sms_logs', 1);
     }
@@ -135,8 +135,8 @@ class LoggedThankYouRecoveryTest extends TestCase
     {
         [$event, $guest] = $this->loggedFixture();
         $this->productionConfig(fail: true);
-        $this->artisan('sms:recover-logged-thank-you', $this->options($event))->assertFailed();
-        $this->artisan('sms:recover-logged-thank-you', $this->options($event))->assertSuccessful();
+        $this->artisan('sms:recover-logged-thank-you', $this->recoveryOptions($event))->assertFailed();
+        $this->artisan('sms:recover-logged-thank-you', $this->recoveryOptions($event))->assertSuccessful();
         Http::assertSentCount(1);
         $this->assertDatabaseHas('automatic_thank_you_sends', [
             'invitee_id' => $guest->id, 'status' => 'failed', 'error' => LoggedThankYouRecovery::REVIEW_ERROR,
