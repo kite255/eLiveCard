@@ -110,6 +110,7 @@ class PrivateInvitationRenderingTest extends TestCase
 
     public function test_card_viewer_renders_localized_controls_and_protected_download(): void
     {
+        $this->withoutVite();
         $invitee = $this->makeInvitee();
         $path = 'events/'.$invitee->event_id.'/generated-cards/'.\Illuminate\Support\Str::slug($invitee->name).'-'.$invitee->serial_number.'.jpg';
         Storage::disk('public')->put($path, 'test card');
@@ -301,6 +302,7 @@ class PrivateInvitationRenderingTest extends TestCase
 
     public function test_calendar_download_requires_active_invitation(): void
     {
+        $this->withoutVite();
         $invitee = $this->makeInvitee();
         $url = route('invitee.calendar', $invitee->short_code);
 
