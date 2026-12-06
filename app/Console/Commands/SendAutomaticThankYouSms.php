@@ -22,6 +22,15 @@ class SendAutomaticThankYouSms extends Command
 
     public function handle(ReminderSmsService $sms, MessageTemplateRenderer $renderer, SmsService $policy): int
     {
+        // A deployed production scheduler must not burn delivery claims using
+        // a development-only SMS driver. Fail before selecting any recipients.
+        if (app()->environment('production') && config('services.sms.driver') !== 'http') {
+            \Illuminate\Support\Facades\Log::error('Automatic thank-you SMS blocked: production HTTP SMS driver is not configured.');
+            $this->error('Automatic thank-you SMS blocked: production HTTP SMS driver is not configured.');
+
+            return self::FAILURE;
+        }
+
         Event::query()
             ->where('thank_you_mode', 'automatic')
             ->where('status', Event::STATUS_COMPLETED)
