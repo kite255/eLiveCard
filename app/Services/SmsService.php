@@ -202,6 +202,35 @@ class SmsService
         return $invitee;
     }
 
+    /**
+     * Recover only a persisted, verified local-only automatic thank-you attempt.
+     * The recovery service consumes the original claim before any provider call.
+     */
+    public function recoverLoggedThankYou(int $eventId, int $inviteeId, int $originalLogId): array
+    {
+        $recovery = app(LoggedThankYouRecovery::class);
+        $log = $recovery->reserve($eventId, $inviteeId, $originalLogId, $this);
+        if (! $log) {
+            return ['success' => false, 'status' => 'skipped'];
+        }
+
+        try {
+            $result = $this->sendToInvitee(
+                invitee: $log->invitee,
+                message: (string) $log->message,
+                type: 'thank_you',
+                recoveryLog: $log,
+            );
+        } catch (Throwable $exception) {
+            report($exception);
+            $result = ['success' => false, 'status' => 'review_required'];
+        }
+
+        $submitted = $recovery->finish($log, $result);
+
+        return ['success' => $submitted, 'status' => $submitted ? 'sent' : 'review_required'];
+    }
+
     protected function sendToInvitee(
         Invitee $invitee,
         string $message,
@@ -210,8 +239,14 @@ class SmsService
         ?string $failedCallback = null,
         bool $authorizedResend = false,
         ?\App\Models\ScheduledEventSmsRecipient $scheduledRecipient = null,
+        ?\App\Models\SmsLog $recoveryLog = null,
     ): array {
         $invitee->loadMissing(['event', 'cardType']);
+
+        if ($recoveryLog && ($type !== 'thank_you'
+            || ! app(LoggedThankYouRecovery::class)->canSubmit($recoveryLog, $invitee, $this))) {
+            return ['success' => false, 'status' => 'skipped', 'error' => 'Recovery eligibility changed.'];
+        }
 
         if (! $invitee->event()->first()?->allowsSms($type)) {
             return ['success' => false, 'status' => 'skipped', 'error' => 'SMS disabled for this event.'];
@@ -241,7 +276,7 @@ class SmsService
             ];
         }
 
-        $thankYouClaim = ! $authorizedResend && config('scheduled_sms.enabled', false)
+        $thankYouClaim = ! $recoveryLog && ! $authorizedResend && config('scheduled_sms.enabled', false)
             && in_array($type, ['thank_you', 'thank_you_sms'], true);
         if ($thankYouClaim && ! app(ScheduledSmsDeliveryEvidence::class)->claimThankYou($invitee)) {
             return ['success' => false, 'status' => 'skipped', 'type' => $type,
@@ -256,6 +291,9 @@ class SmsService
             'send_mode' => $schedule->send_mode,
             'send_source' => 'manual',
         ] : [];
+        if ($recoveryLog) {
+            $auditContext['recovery_original_sms_log_id'] = (int) $recoveryLog->id;
+        }
         $auditOldValues = $invitee->only([
             'message_status',
             'sms_status',
@@ -292,6 +330,10 @@ class SmsService
         // Always send to the approved snapshot, never a newly edited phone.
         if ($scheduledRecipient && ! $this->freshScheduledInvitee($scheduledRecipient)) {
             return ['success' => false, 'status' => 'skipped', 'error' => 'Recipient changed before submission.'];
+        }
+
+        if ($recoveryLog && ! app(LoggedThankYouRecovery::class)->canSubmit($recoveryLog, $invitee, $this)) {
+            return ['success' => false, 'status' => 'skipped', 'error' => 'Recovery eligibility changed before submission.'];
         }
 
         try {
