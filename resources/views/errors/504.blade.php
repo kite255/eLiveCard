@@ -1,0 +1,1 @@
+@include('errors.layout', ['errorCode' => '504', 'errorTitle' => 'Request timed out', 'errorMessage' => 'The service took too long to respond. Check whether your previous action was completed before trying again.', 'errorIcon' => 'clock'])

@@ -1,0 +1,1 @@
+@include('errors.layout', ['errorCode' => '500', 'errorTitle' => 'Something went wrong', 'errorMessage' => 'We could not complete your request. Please try again later. If you were sending a message or making a payment, verify its status before repeating the action.', 'errorIcon' => 'alert'])

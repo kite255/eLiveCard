@@ -1,0 +1,1 @@
+@include('errors.layout', ['errorCode' => '419', 'errorTitle' => 'Session expired', 'errorMessage' => 'For your security, this session or form has expired. Open the original page again before submitting information.', 'errorIcon' => 'clock'])
