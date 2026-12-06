@@ -17,7 +17,7 @@ class LoggedThankYouRecoveryTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function productionConfig(): void
+    private function productionConfig(bool $fail = false): void
     {
         $this->app->instance('env', 'production');
         config([
@@ -30,9 +30,9 @@ class LoggedThankYouRecoveryTest extends TestCase
             'services.sms.sender_id' => 'TEST',
         ]);
         Http::preventStrayRequests();
-        Http::fake(['https://sms.invalid/send' => Http::response([
-            'success' => true, 'data' => ['shootId' => 'fake-provider-id'],
-        ], 200)]);
+        Http::fake(['https://sms.invalid/send' => $fail
+            ? Http::response(['success' => false], 500)
+            : Http::response(['success' => true, 'data' => ['shootId' => 'fake-provider-id']], 200)]);
     }
 
     private function loggedFixture(): array
@@ -134,8 +134,7 @@ class LoggedThankYouRecoveryTest extends TestCase
     public function test_gateway_failure_is_held_for_review_without_retry(): void
     {
         [$event, $guest] = $this->loggedFixture();
-        $this->productionConfig();
-        Http::fake(['https://sms.invalid/send' => Http::response(['success' => false], 500)]);
+        $this->productionConfig(fail: true);
         $this->artisan('sms:recover-logged-thank-you', $this->options($event))->assertFailed();
         $this->artisan('sms:recover-logged-thank-you', $this->options($event))->assertSuccessful();
         Http::assertSentCount(1);
