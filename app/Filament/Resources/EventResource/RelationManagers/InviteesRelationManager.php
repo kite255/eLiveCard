@@ -740,6 +740,7 @@ class InviteesRelationManager extends RelationManager
                         $sms = $this->displaySmsStatus($record);
                         $whatsapp = match ($record->report_whatsapp_status) {
                             'queued' => 'Pending',
+                            'not_sent' => 'Not Sent',
                             'unknown' => 'Needs Review',
                             'logged_only' => 'Logged Only',
                             default => ucfirst(str_replace('_', ' ', $record->report_whatsapp_status ?? 'not_sent')),
