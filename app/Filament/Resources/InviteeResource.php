@@ -522,7 +522,15 @@ class InviteeResource extends Resource
             ->defaultPaginationPageOption(25)
             ->paginated([10, 25, 50, 100])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->select('invitees.*')
-                ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->expression().') AS report_whatsapp_status'))
+                ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->expression().') AS report_whatsapp_status')
+                ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->timestampExpression().') AS report_whatsapp_status_at')
+                ->addSelect(['report_invitation_sms_log_id' => \App\Models\SmsLog::query()
+                    ->select('id')->whereColumn('event_id', 'invitees.event_id')
+                    ->whereColumn('invitee_id', 'invitees.id')
+                    ->whereIn('sms_type', [\App\Models\SmsLog::TYPE_INVITATION, \App\Models\SmsLog::TYPE_INVITATION_CARD])
+                    ->where(fn ($q) => $q->whereNull('invitees.invitation_phone_changed_at')
+                        ->orWhereRaw('sms_logs.id > COALESCE(invitees.invitation_sms_reset_log_id, 0)'))
+                    ->latest('id')->limit(1)]))
             ->columns([
                 Tables\Columns\TextColumn::make('name')
                     ->label('Invitee')
@@ -610,6 +618,13 @@ class InviteeResource extends Resource
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
 
+                Tables\Columns\ViewColumn::make('message_status_summary')
+                    ->label('Delivery Status')
+                    ->view('filament.tables.columns.invitation-delivery-status')
+                    ->state(fn (Invitee $record, $livewire): array => \App\Support\InviteeDeliveryPresentation::channels(
+                        $record, $livewire->displayInvitationSmsStatus($record)
+                    )),
+
                 Tables\Columns\TextColumn::make('sms_status')
                     ->label('SMS')
                     ->badge()
@@ -620,7 +635,8 @@ class InviteeResource extends Resource
                         'danger' => Invitee::SMS_STATUS_FAILED,
                         'info' => Invitee::SMS_STATUS_DELIVERED,
                     ])
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('whatsapp_status')
                     ->label('WhatsApp')
@@ -632,7 +648,8 @@ class InviteeResource extends Resource
                         'failed' => 'danger',
                         default => 'gray',
                     })
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('last_reply_message')
                     ->label('Message / Reply')
@@ -683,7 +700,7 @@ class InviteeResource extends Resource
                         'danger' => Invitee::SMS_STATUS_FAILED,
                         'info' => Invitee::SMS_STATUS_DELIVERED,
                     ])
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('final_sms_status')
                     ->label('Final SMS')

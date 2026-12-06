@@ -17,6 +17,36 @@ class ListInvitees extends ListRecords
 {
     protected static string $resource = InviteeResource::class;
 
+    protected ?\Illuminate\Support\Collection $invitationSmsReceipts = null;
+
+    public function displayInvitationSmsStatus(\App\Models\Invitee $record): array
+    {
+        $service = app(\App\Services\InvitationSmsDeliveryStatusService::class);
+        if (! array_key_exists('report_invitation_sms_log_id', $record->getAttributes())) {
+            return $service->forInvitee($record);
+        }
+        if ($this->invitationSmsReceipts === null) {
+            $records = $this->getTableRecords();
+            $rows = $records instanceof \Illuminate\Database\Eloquent\Collection ? $records : collect($records->items());
+            $ids = $rows->pluck('report_invitation_sms_log_id')->filter()->unique()->all();
+            $this->invitationSmsReceipts = \App\Models\SmsLog::query()->whereKey($ids)->get()->keyBy('id');
+        }
+
+        return $service->fromLog($record, $this->invitationSmsReceipts->get($record->report_invitation_sms_log_id));
+    }
+
+    public function flushCachedTableRecords(): void
+    {
+        $this->invitationSmsReceipts = null;
+        parent::flushCachedTableRecords();
+    }
+
+    protected function getHeaderWidgets(): array
+    {
+        return [\App\Filament\Widgets\InviteeWorkspaceStats::class];
+    }
+
+
     protected function getHeaderActions(): array
     {
         return [
