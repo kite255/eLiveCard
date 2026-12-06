@@ -7,16 +7,17 @@
     <meta name="referrer" content="no-referrer">
     <meta name="color-scheme" content="light dark">
     <title>{{ $errorTitle }} | eLive Card</title>
+    <link rel="icon" href="/favicon.ico">
     <style>
         :root { color-scheme:light; --blue:#213B73; --orange:#FD9618; --text:#111827; --muted:#475569; --bg:#F8FAFC; --surface:#FFFFFF; --border:#E2E8F0; --heading:#213B73; }
         * { box-sizing:border-box; }
         body { margin:0; min-height:100vh; font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--text); background:var(--bg); }
         main { min-height:100vh; min-height:100dvh; display:grid; place-items:center; padding:24px 16px; }
-        .panel { width:min(100%,530px); border:1px solid var(--border); border-radius:20px; background:var(--surface); padding:40px 36px 28px; text-align:center; box-shadow:0 16px 48px rgba(15,23,42,.07); }
-        .brand { display:inline-flex; gap:10px; align-items:center; font-weight:750; color:var(--heading); font-size:20px; }
-        .mark { display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:10px; background:var(--blue); color:white; font-weight:800; font-size:17px; }
-        .mark span { color:var(--orange); }
-        .symbol { margin:30px auto 18px; width:64px; height:64px; display:grid; place-items:center; border-radius:18px; background:#FFF7ED; color:#9A4C08; }
+        .panel { width:min(100%,530px); border:1px solid var(--border); border-top:3px solid var(--blue); border-radius:20px; background:var(--surface); padding:40px 36px 28px; text-align:center; box-shadow:0 16px 48px rgba(15,23,42,.07); }
+        .brand { display:flex; justify-content:center; align-items:center; margin:0 auto; width:fit-content; max-width:100%; }
+        .brand img { display:block; width:auto; height:54px; max-width:100%; object-fit:contain; }
+        .brand { padding:8px 12px; background:#FFFFFF; border-radius:10px; }
+        .symbol { margin:22px auto 18px; width:64px; height:64px; display:grid; place-items:center; border-radius:18px; background:#FFF7ED; color:#9A4C08; }
         .symbol svg { width:32px; height:32px; }
         .code { color:var(--muted); font-size:12px; font-weight:750; letter-spacing:.15em; text-transform:uppercase; margin:0 0 10px; }
         h1 { color:var(--heading); font-size:clamp(25px,5vw,35px); line-height:1.2; letter-spacing:-.035em; margin:0; overflow-wrap:anywhere; }
@@ -29,14 +30,14 @@
         a:focus-visible { outline:3px solid var(--orange); outline-offset:4px; }
         footer { border-top:1px solid var(--border); margin-top:30px; padding-top:20px; font-size:12px; line-height:1.6; color:var(--muted); }
         footer a { color:inherit; text-underline-offset:3px; }
-        @media(max-width:480px) { .panel { padding:30px 20px 24px; border-radius:16px; } .actions { flex-direction:column; } .button { width:100%; } }
+        @media(max-width:480px) { .panel { padding:30px 20px 24px; border-radius:16px; } .brand img { height:46px; } .actions { flex-direction:column; } .button { width:100%; } }
         @media(prefers-color-scheme:dark) { :root { color-scheme:dark; --text:#F1F5F9; --muted:#CBD5E1; --bg:#0F172A; --surface:#111827; --border:#334155; --heading:#E2E8F0; } .symbol { background:#422C1D; color:#FDBA74; } .primary { border-color:#7391D0; } }
     </style>
 </head>
 <body>
 <main>
     <section class="panel" aria-labelledby="error-title">
-        <div class="brand"><span class="mark" aria-hidden="true">e<span>L</span></span> eLive Card</div>
+        <div class="brand"><img src="/images/elive-card-logo.png" alt="eLive Card" decoding="async"></div>
         <div class="symbol" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                 @switch($errorIcon)

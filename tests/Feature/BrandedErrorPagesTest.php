@@ -16,6 +16,8 @@ class BrandedErrorPagesTest extends TestCase
             $this->get('/_test/error/'.$code)
                 ->assertStatus($code)
                 ->assertSee('eLive Card')
+                ->assertSee('src="/images/elive-card-logo.png"', false)
+                ->assertDontSee('class="mark"', false)
                 ->assertSee('Error '.$code)
                 ->assertDontSee('Internal diagnostic must stay private')
                 ->assertDontSee('build/manifest.json');
