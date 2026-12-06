@@ -549,10 +549,10 @@ class InviteesRelationManager extends RelationManager
                     ->weight('bold')
                     ->description(function (Invitee $record): ?string {
                         $record->setRelation('event', $this->getOwnerRecord());
-                        $others = app(\App\Services\SharedInviteePhoneService::class)->others($record);
+                        $sharedCount = app(\App\Services\SharedInviteePhoneService::class)->countFor($this->getOwnerRecord(), $record->phone);
                         $parts = array_filter([$record->phone, $record->email]);
-                        if ($others !== []) {
-                            $parts[] = 'Shared number · '.(count($others) + 1).' invitees';
+                        if ($sharedCount > 1) {
+                            $parts[] = 'Shared number · '.$sharedCount.' invitees';
                         }
 
                         return implode(' • ', $parts) ?: null;
@@ -3310,6 +3310,7 @@ class InviteesRelationManager extends RelationManager
         $this->inviteeDisplayData = null;
         $this->inviteeSmsDisplayStates = [];
         $this->inviteePageSizes = null;
+        app(\App\Services\SharedInviteePhoneService::class)->clear($this->getOwnerRecord());
         parent::flushCachedTableRecords();
     }
 

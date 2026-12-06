@@ -35,7 +35,7 @@ final class InviteeTableSearch
             $statusCandidates,
         ): void {
             $query
-                ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$likeSearch])
+                ->whereRaw("LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'", [$likeSearch])
                 ->orWhereRaw("LOWER(COALESCE(email, '')) LIKE ? ESCAPE '!'", [$likeSearch])
                 ->orWhereRaw("LOWER(COALESCE(category, '')) LIKE ? ESCAPE '!'", [$likeSearch])
                 ->orWhereRaw("LOWER(COALESCE(table_number, '')) LIKE ? ESCAPE '!'", [$likeSearch])
@@ -45,7 +45,7 @@ final class InviteeTableSearch
                 });
 
             foreach ($phoneCandidates as $phoneCandidate) {
-                $query->orWhere('phone', 'like', '%'.$phoneCandidate.'%');
+                $query->orWhereRaw("LOWER(COALESCE(phone, '')) LIKE ? ESCAPE '!'", ['%'.$phoneCandidate.'%']);
             }
 
             foreach ($serialCandidates as $serialCandidate) {
