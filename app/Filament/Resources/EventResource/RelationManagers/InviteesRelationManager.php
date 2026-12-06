@@ -577,7 +577,7 @@ class InviteesRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('guest_summary')
                     ->label('Guests')
                     ->state(function (Invitee $record): string {
-                        $allowed = max(1, (int) $record->allowed_guests);
+                        $allowed = max(1, (int) $record->final_allowed_guests);
                         $confirmed = min(
                             $allowed,
                             max(0, (int) $record->confirmed_guests),
@@ -586,7 +586,7 @@ class InviteesRelationManager extends RelationManager
                         return "{$confirmed} / {$allowed}";
                     })
                     ->description(function (Invitee $record): string {
-                        $allowed = max(1, (int) $record->allowed_guests);
+                        $allowed = max(1, (int) $record->final_allowed_guests);
                         $confirmed = min(
                             $allowed,
                             max(0, (int) $record->confirmed_guests),
@@ -597,7 +597,7 @@ class InviteesRelationManager extends RelationManager
                     })
                     ->badge()
                     ->color(function (Invitee $record): string {
-                        $allowed = max(1, (int) $record->allowed_guests);
+                        $allowed = max(1, (int) $record->final_allowed_guests);
                         $confirmed = min(
                             $allowed,
                             max(0, (int) $record->confirmed_guests),
@@ -660,6 +660,9 @@ class InviteesRelationManager extends RelationManager
                         Invitee::RSVP_MAYBE => 'info',
                         default => 'gray',
                     })
+                    ->description(fn (Invitee $record): ?string => $record->rsvp_confirmed_at
+                        ? Carbon::parse($record->rsvp_confirmed_at)->timezone('Africa/Dar_es_Salaam')->format('d M, H:i')
+                        : null)
                     ->sortable(),
 
                 // Keep the operational card lifecycle available through column settings;
@@ -719,6 +722,7 @@ class InviteesRelationManager extends RelationManager
 
                 Tables\Columns\TextColumn::make('checked_in_count')
                     ->label('Check-in')
+                    ->formatStateUsing(fn ($state, Invitee $record): string => (int) $state.' / '.max(1, (int) $record->final_allowed_guests))
                     ->alignCenter()
                     ->badge()
                     ->description(fn (Invitee $record): ?string =>
@@ -2196,7 +2200,7 @@ class InviteesRelationManager extends RelationManager
                         ->action(function (Invitee $record, array $data): void {
                             abort_unless($this->canManageInviteesForOwner(), 403);
                             $status = (string) $data['rsvp_status'];
-                            $allowed = max(1, (int) $record->allowed_guests);
+                            $allowed = max(1, (int) $record->final_allowed_guests);
                             $guests = $status === Invitee::RSVP_ATTENDING
                                 ? max(1, min($allowed, (int) ($data['confirmed_guests'] ?? 1)))
                                 : 0;

@@ -30,7 +30,7 @@ class ListInvitees extends ListRecords
                 ->form([
                     Forms\Components\Select::make('event_id')
                         ->label('Event')
-                        ->options(Event::query()->pluck('title', 'id'))
+                        ->options(fn () => Event::query()->visibleTo(auth()->user())->pluck('title', 'id'))
                         ->searchable()
                         ->preload()
                         ->required()
@@ -52,6 +52,9 @@ class ListInvitees extends ListRecords
                 ->modalDescription('Valid rows are imported even if other rows contain errors.')
                 ->modalSubmitActionLabel('Import Invitees')
                 ->action(function (array $data) {
+                    $event = Event::query()->findOrFail((int) $data['event_id']);
+                    abort_unless(auth()->user()?->canImportInvitees() && auth()->user()->canManageEvent($event), 403);
+
                     $filePath = Storage::disk('local')->path($data['import_file']);
 
                     if (! file_exists($filePath)) {

@@ -97,7 +97,7 @@ class InviteeResource extends Resource
 
         if (method_exists($user, 'isEventAdmin') && $user->isEventAdmin()) {
             return $query->whereHas('event', function (Builder $eventQuery) use ($user): Builder {
-                return $eventQuery->where('user_id', $user->id);
+                return $eventQuery->visibleTo($user);
             });
         }
 
@@ -185,7 +185,7 @@ class InviteeResource extends Resource
         }
 
         if (method_exists($user, 'isEventAdmin') && $user->isEventAdmin()) {
-            return (int) ($invitee->event?->user_id ?? $invitee->event()->value('user_id')) === (int) $user->id;
+            return $invitee->event && $user->canManageEvent($invitee->event);
         }
 
         return false;
@@ -193,6 +193,9 @@ class InviteeResource extends Resource
 
     private static function whatsappInvitationStatus(Invitee $record): string
     {
+        if ($record->getAttribute('report_whatsapp_status') !== null) {
+            return (string) $record->getAttribute('report_whatsapp_status');
+        }
         $service = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
         return (string) Invitee::query()->whereKey($record->id)
             ->selectRaw('('.$service->expression().') as invitation_status')->first()?->invitation_status;
@@ -263,10 +266,7 @@ class InviteeResource extends Resource
         }
 
         if (method_exists($user, 'isEventAdmin') && $user->isEventAdmin()) {
-            return Event::query()
-                ->whereKey($eventId)
-                ->where('user_id', $user->id)
-                ->exists();
+            return Event::query()->visibleTo($user)->whereKey($eventId)->exists();
         }
 
         return false;
@@ -298,7 +298,9 @@ class InviteeResource extends Resource
                             ->required()
                             ->live()
                             ->afterStateUpdated(fn (callable $set): null => $set('card_type_id', null))
-                            ->helperText('Super Admin can select any event. Event Admin can select only owned events.'),
+                            ->helperText('Select an authorized event. Existing invitees remain in their original event.')
+                            ->disabledOn('edit')
+                            ->dehydrated(),
 
                         Forms\Components\Select::make('card_type_id')
                             ->label('Card Type')
@@ -516,6 +518,10 @@ class InviteeResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->searchDebounce('500ms')
+            ->defaultPaginationPageOption(25)
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->select('invitees.*')
+                ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->expression().') AS report_whatsapp_status'))
             ->columns([
                 Tables\Columns\TextColumn::make('name')
                     ->label('Invitee')
@@ -774,7 +780,7 @@ class InviteeResource extends Resource
 
                 Tables\Filters\SelectFilter::make('card_type_id')
                     ->label('Card Type')
-                    ->relationship('cardType', 'name')
+                    ->relationship('cardType', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->whereIn('event_id', Event::query()->visibleTo(auth()->user())->select('id')))
                     ->searchable()
                     ->preload(),
 
