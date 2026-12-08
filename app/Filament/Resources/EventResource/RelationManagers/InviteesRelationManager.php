@@ -549,10 +549,10 @@ class InviteesRelationManager extends RelationManager
                     ->weight('bold')
                     ->description(function (Invitee $record): ?string {
                         $record->setRelation('event', $this->getOwnerRecord());
-                        $others = app(\App\Services\SharedInviteePhoneService::class)->others($record);
+                        $sharedCount = app(\App\Services\SharedInviteePhoneService::class)->countFor($this->getOwnerRecord(), $record->phone);
                         $parts = array_filter([$record->phone, $record->email]);
-                        if ($others !== []) {
-                            $parts[] = 'Shared number · '.(count($others) + 1).' invitees';
+                        if ($sharedCount > 1) {
+                            $parts[] = 'Shared number · '.$sharedCount.' invitees';
                         }
 
                         return implode(' • ', $parts) ?: null;
@@ -577,7 +577,7 @@ class InviteesRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('guest_summary')
                     ->label('Guests')
                     ->state(function (Invitee $record): string {
-                        $allowed = max(1, (int) $record->allowed_guests);
+                        $allowed = max(1, (int) $record->final_allowed_guests);
                         $confirmed = min(
                             $allowed,
                             max(0, (int) $record->confirmed_guests),
@@ -586,7 +586,7 @@ class InviteesRelationManager extends RelationManager
                         return "{$confirmed} / {$allowed}";
                     })
                     ->description(function (Invitee $record): string {
-                        $allowed = max(1, (int) $record->allowed_guests);
+                        $allowed = max(1, (int) $record->final_allowed_guests);
                         $confirmed = min(
                             $allowed,
                             max(0, (int) $record->confirmed_guests),
@@ -597,7 +597,7 @@ class InviteesRelationManager extends RelationManager
                     })
                     ->badge()
                     ->color(function (Invitee $record): string {
-                        $allowed = max(1, (int) $record->allowed_guests);
+                        $allowed = max(1, (int) $record->final_allowed_guests);
                         $confirmed = min(
                             $allowed,
                             max(0, (int) $record->confirmed_guests),
@@ -660,6 +660,9 @@ class InviteesRelationManager extends RelationManager
                         Invitee::RSVP_MAYBE => 'info',
                         default => 'gray',
                     })
+                    ->description(fn (Invitee $record): ?string => $record->rsvp_confirmed_at
+                        ? Carbon::parse($record->rsvp_confirmed_at)->timezone('Africa/Dar_es_Salaam')->format('d M, H:i')
+                        : null)
                     ->sortable(),
 
                 // Keep the operational card lifecycle available through column settings;
@@ -719,6 +722,7 @@ class InviteesRelationManager extends RelationManager
 
                 Tables\Columns\TextColumn::make('checked_in_count')
                     ->label('Check-in')
+                    ->formatStateUsing(fn ($state, Invitee $record): string => (int) $state.' / '.max(1, (int) $record->final_allowed_guests))
                     ->alignCenter()
                     ->badge()
                     ->description(fn (Invitee $record): ?string =>
@@ -736,6 +740,7 @@ class InviteesRelationManager extends RelationManager
                         $sms = $this->displaySmsStatus($record);
                         $whatsapp = match ($record->report_whatsapp_status) {
                             'queued' => 'Pending',
+                            'not_sent' => 'Not Sent',
                             'unknown' => 'Needs Review',
                             'logged_only' => 'Logged Only',
                             default => ucfirst(str_replace('_', ' ', $record->report_whatsapp_status ?? 'not_sent')),
@@ -2196,7 +2201,7 @@ class InviteesRelationManager extends RelationManager
                         ->action(function (Invitee $record, array $data): void {
                             abort_unless($this->canManageInviteesForOwner(), 403);
                             $status = (string) $data['rsvp_status'];
-                            $allowed = max(1, (int) $record->allowed_guests);
+                            $allowed = max(1, (int) $record->final_allowed_guests);
                             $guests = $status === Invitee::RSVP_ATTENDING
                                 ? max(1, min($allowed, (int) ($data['confirmed_guests'] ?? 1)))
                                 : 0;
@@ -3264,201 +3269,8 @@ class InviteesRelationManager extends RelationManager
 
     protected function applyInviteeTableSearch(Builder $query, string $search): Builder
     {
-        $search = trim(preg_replace('/\s+/', ' ', $search) ?? '');
-
-        if ($search === '') {
-            return $query;
-        }
-
-        $lowerSearch = mb_strtolower($search);
-        $likeSearch = '%'.$this->escapeLikeValue($lowerSearch).'%';
-
-        $phoneDigits = preg_replace('/\D+/', '', $search) ?? '';
-        $phoneCandidates = $this->phoneSearchCandidates($phoneDigits);
-
-        $serialCompact = strtoupper(
-            preg_replace('/[^A-Za-z0-9]+/', '', $search) ?? ''
-        );
-        $serialCandidates = $this->serialSearchCandidates($serialCompact);
-
-        $statusCandidates = $this->statusSearchCandidates($lowerSearch);
-
-        return $query->where(function (Builder $query) use (
-            $likeSearch,
-            $phoneCandidates,
-            $serialCandidates,
-            $statusCandidates,
-        ): void {
-            $query
-                ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$likeSearch])
-                ->orWhereRaw("LOWER(COALESCE(email, '')) LIKE ? ESCAPE '!'", [$likeSearch])
-                ->orWhereRaw("LOWER(COALESCE(category, '')) LIKE ? ESCAPE '!'", [$likeSearch])
-                ->orWhereRaw("LOWER(COALESCE(table_number, '')) LIKE ? ESCAPE '!'", [$likeSearch])
-                ->orWhereRaw("LOWER(COALESCE(short_code, '')) LIKE ? ESCAPE '!'", [$likeSearch])
-                ->orWhereHas('cardType', function (Builder $cardTypeQuery) use ($likeSearch): void {
-                    $cardTypeQuery->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$likeSearch]);
-                });
-
-            foreach ($phoneCandidates as $phoneCandidate) {
-                $query->orWhere('phone', 'like', '%'.$phoneCandidate.'%');
-            }
-
-            foreach ($serialCandidates as $serialCandidate) {
-                $query->orWhere('serial_number', 'like', '%'.$serialCandidate.'%');
-            }
-
-            foreach ($statusCandidates as $column => $values) {
-                if (! empty($values)) {
-                    $query->orWhereIn($column, $values);
-                }
-            }
-        });
+        return app(\App\Services\InviteeTableSearch::class)->apply($query, $search);
     }
-
-    protected function escapeLikeValue(string $value): string
-    {
-        return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $value);
-    }
-
-    protected function phoneSearchCandidates(string $digits): array
-    {
-        if ($digits === '') {
-            return [];
-        }
-
-        $candidates = [$digits];
-
-        if (str_starts_with($digits, '00')) {
-            $candidates[] = substr($digits, 2);
-        }
-
-        if (str_starts_with($digits, '0') && strlen($digits) >= 10) {
-            $local = substr($digits, 1);
-            $candidates[] = $local;
-            $candidates[] = '255'.$local;
-        }
-
-        if (strlen($digits) === 9 && preg_match('/^[67]/', $digits)) {
-            $candidates[] = '255'.$digits;
-            $candidates[] = '0'.$digits;
-        }
-
-        if (str_starts_with($digits, '255') && strlen($digits) >= 12) {
-            $local = substr($digits, 3);
-            $candidates[] = $local;
-            $candidates[] = '0'.$local;
-        }
-
-        return array_values(array_unique(array_filter($candidates)));
-    }
-
-    protected function serialSearchCandidates(string $serialCompact): array
-    {
-        if ($serialCompact === '') {
-            return [];
-        }
-
-        $candidates = [$serialCompact];
-
-        if (preg_match('/^\d{6}$/', $serialCompact)) {
-            $candidates[] = 'ELV-'.$serialCompact;
-            $candidates[] = 'ELV'.$serialCompact;
-        }
-
-        if (preg_match('/^ELV(\d{6})$/', $serialCompact, $matches)) {
-            $candidates[] = $matches[1];
-            $candidates[] = 'ELV-'.$matches[1];
-        }
-
-        return array_values(array_unique($candidates));
-    }
-
-    protected function statusSearchCandidates(string $search): array
-    {
-        $search = str_replace(['-', '_'], ' ', $search);
-
-        $matches = [
-            'rsvp_status' => [],
-            'card_status' => [],
-            'sms_status' => [],
-            'whatsapp_status' => [],
-        ];
-
-        $map = [
-            'pending' => [
-                'rsvp_status' => [Invitee::RSVP_PENDING],
-                'card_status' => [Invitee::CARD_STATUS_PENDING],
-                'sms_status' => [Invitee::SMS_STATUS_PENDING],
-                'whatsapp_status' => ['sending'],
-            ],
-            'attending' => [
-                'rsvp_status' => [Invitee::RSVP_ATTENDING],
-            ],
-            'not attending' => [
-                'rsvp_status' => [Invitee::RSVP_NOT_ATTENDING],
-            ],
-            'maybe' => [
-                'rsvp_status' => [Invitee::RSVP_MAYBE],
-            ],
-            'active' => [
-                'card_status' => [Invitee::CARD_STATUS_ACTIVE],
-            ],
-            'cancelled' => [
-                'card_status' => [Invitee::CARD_STATUS_CANCELLED],
-            ],
-            'canceled' => [
-                'card_status' => [Invitee::CARD_STATUS_CANCELLED],
-            ],
-            'blocked' => [
-                'card_status' => [Invitee::CARD_STATUS_BLOCKED],
-            ],
-            'used' => [
-                'card_status' => [Invitee::CARD_STATUS_USED],
-            ],
-            'not sent' => [
-                'sms_status' => [Invitee::SMS_STATUS_NOT_SENT],
-                'whatsapp_status' => ['not_sent'],
-            ],
-            'sent' => [
-                'sms_status' => [Invitee::SMS_STATUS_SENT],
-                'whatsapp_status' => ['sent'],
-            ],
-            'delivered' => [
-                'sms_status' => [Invitee::SMS_STATUS_DELIVERED],
-                'whatsapp_status' => ['delivered'],
-            ],
-            'read' => [
-                'whatsapp_status' => ['read'],
-            ],
-            'failed' => [
-                'sms_status' => [Invitee::SMS_STATUS_FAILED],
-                'whatsapp_status' => ['failed'],
-            ],
-            'sending' => [
-                'whatsapp_status' => ['sending'],
-            ],
-            'submitted' => [
-                'whatsapp_status' => ['submitted'],
-            ],
-        ];
-
-        foreach ($map as $keyword => $groups) {
-            if (! str_contains($search, $keyword)) {
-                continue;
-            }
-
-            foreach ($groups as $column => $values) {
-                $matches[$column] = array_merge($matches[$column], $values);
-            }
-        }
-
-        foreach ($matches as $column => $values) {
-            $matches[$column] = array_values(array_unique($values));
-        }
-
-        return $matches;
-    }
-
 
     protected ?array $inviteePageSizes = null;
 
@@ -3498,6 +3310,7 @@ class InviteesRelationManager extends RelationManager
         $this->inviteeDisplayData = null;
         $this->inviteeSmsDisplayStates = [];
         $this->inviteePageSizes = null;
+        app(\App\Services\SharedInviteePhoneService::class)->clear($this->getOwnerRecord());
         parent::flushCachedTableRecords();
     }
 

@@ -1,0 +1,1 @@
+@include('errors.layout', ['errorCode' => '503', 'errorTitle' => 'Temporarily unavailable', 'errorMessage' => 'The service is temporarily unavailable, possibly due to maintenance. Please try again later.', 'errorIcon' => 'clock'])

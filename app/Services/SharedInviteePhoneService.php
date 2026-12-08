@@ -27,25 +27,78 @@ class SharedInviteePhoneService
             return request()->attributes->get($key);
         }
 
+        // Aggregate raw values first, then normalize in PHP to preserve legacy
+        // formatting and international-number rules. Only load names for shared numbers.
+        $counts = $this->normalizedCounts($event);
         $groups = [];
-        Invitee::query()->where('event_id', $event->getKey())
-            ->whereNotNull('phone')->select(['id', 'name', 'phone'])
-            ->chunkById(500, function ($invitees) use (&$groups): void {
-                foreach ($invitees as $invitee) {
-                    $phone = $this->normalize($invitee->phone);
-                    if ($phone !== null) {
-                        $groups[$phone][] = [
-                            'id' => (int) $invitee->id,
-                            'name' => (string) $invitee->name,
-                        ];
+        $rawShared = [];
+        foreach ($this->rawPhoneCounts($event) as $row) {
+            $phone = $this->normalize($row->phone);
+            if ($phone !== null && ($counts[$phone] ?? 0) > 1) {
+                $rawShared[] = $row->phone;
+            }
+        }
+        foreach (array_chunk($rawShared, 400) as $phones) {
+            Invitee::query()->where('event_id', $event->getKey())->whereIn('phone', $phones)
+                ->select(['id', 'name', 'phone'])->chunkById(500, function ($invitees) use (&$groups): void {
+                    foreach ($invitees as $invitee) {
+                        $phone = $this->normalize($invitee->phone);
+                        if ($phone !== null) {
+                            $groups[$phone][] = ['id' => (int) $invitee->id, 'name' => (string) $invitee->name];
+                        }
                     }
-                }
-            });
-
+                });
+        }
         $groups = array_filter($groups, static fn (array $members): bool => count($members) > 1);
+        foreach ($groups as &$members) {
+            usort($members, static fn (array $a, array $b): int => $a['id'] <=> $b['id']);
+        }
+        unset($members);
         request()->attributes->set($key, $groups);
 
         return $groups;
+    }
+
+    private function rawPhoneCounts(Event $event): \Illuminate\Support\Collection
+    {
+        $key = 'elive_raw_phone_counts_'.$event->getKey();
+        if (! request()->attributes->has($key)) {
+            request()->attributes->set($key, Invitee::query()
+                ->where('event_id', $event->getKey())->whereNotNull('phone')
+                ->toBase()->select('phone')->selectRaw('COUNT(*) AS member_count')->groupBy('phone')->get());
+        }
+        return request()->attributes->get($key);
+    }
+
+    /** @return array<string, int> */
+    public function normalizedCounts(Event $event): array
+    {
+        $key = 'elive_normalized_phone_counts_'.$event->getKey();
+        if (request()->attributes->has($key)) {
+            return request()->attributes->get($key);
+        }
+        $counts = [];
+        foreach ($this->rawPhoneCounts($event) as $row) {
+            $phone = $this->normalize($row->phone);
+            if ($phone !== null) {
+                $counts[$phone] = ($counts[$phone] ?? 0) + (int) $row->member_count;
+            }
+        }
+        request()->attributes->set($key, $counts);
+        return $counts;
+    }
+
+    public function countFor(Event $event, ?string $phone): int
+    {
+        $normalized = $this->normalize($phone);
+        return $normalized === null ? 0 : ($this->normalizedCounts($event)[$normalized] ?? 0);
+    }
+
+    public function clear(Event $event): void
+    {
+        foreach (['elive_raw_phone_counts_', 'elive_normalized_phone_counts_', 'elive_shared_phone_groups_'] as $prefix) {
+            request()->attributes->remove($prefix.$event->getKey());
+        }
     }
 
     /**
