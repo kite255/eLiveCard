@@ -36,3 +36,63 @@ for directory in storage/app/public/contribution-campaigns storage/app/public/co
         exit 1
     fi
 done
+
+# Generated invitation card storage validation.
+# Run after dropping root privileges.
+if [ "$(id -un)" != "www-data" ]; then
+    echo "ERROR: Storage validation must run as www-data." >&2
+    exit 1
+fi
+
+validate_card_directory() {
+    directory="$1"
+
+    if [ -L "$directory" ] || \
+       [ ! -d "$directory" ] || \
+       [ ! -w "$directory" ] || \
+       [ ! -x "$directory" ]; then
+        echo "ERROR: Generated card storage is inaccessible: $directory" >&2
+        return 1
+    fi
+
+    if ! probe=$(mktemp "$directory/.elive-storage-check.XXXXXXXX"); then
+        echo "ERROR: Storage write probe failed: $directory" >&2
+        return 1
+    fi
+
+    if ! printf '%s\n' 'elive-storage-ok' > "$probe"; then
+        rm -f -- "$probe"
+        echo "ERROR: Cannot write to generated card storage: $directory" >&2
+        return 1
+    fi
+
+    if ! rm -f -- "$probe"; then
+        echo "ERROR: Cannot remove storage probe: $directory" >&2
+        return 1
+    fi
+}
+
+validate_card_directory storage/app/public
+
+if [ -e storage/app/public/events ] || \
+   [ -L storage/app/public/events ]; then
+
+    validate_card_directory storage/app/public/events
+
+    for event_directory in storage/app/public/events/*; do
+        [ -e "$event_directory" ] || \
+            [ -L "$event_directory" ] || continue
+
+        [ -d "$event_directory" ] || continue
+
+        validate_card_directory "$event_directory"
+
+        directory="$event_directory/generated-cards"
+
+        if [ -e "$directory" ] || [ -L "$directory" ]; then
+            validate_card_directory "$directory"
+        fi
+    done
+fi
+
+echo "eLive Card generated storage validation passed."
