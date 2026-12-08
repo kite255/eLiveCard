@@ -6,10 +6,44 @@ use Illuminate\Support\Facades\Schema;
 
 class InvitationWhatsAppDeliveryStatusService
 {
+    /**
+     * Reuse schema metadata within the current HTTP request.
+     * Do not cache delivery evidence or authorization decisions.
+     */
+    protected function schemaHasTable(string $table): bool
+    {
+        $key = 'elive_wa_schema_table_' . $table;
+        $attributes = request()->attributes;
+
+        if (! $attributes->has($key)) {
+            $attributes->set(
+                $key,
+                Schema::hasTable($table)
+            );
+        }
+
+        return (bool) $attributes->get($key);
+    }
+
+    protected function schemaColumns(string $table): array
+    {
+        $key = 'elive_wa_schema_columns_' . $table;
+        $attributes = request()->attributes;
+
+        if (! $attributes->has($key)) {
+            $attributes->set(
+                $key,
+                Schema::getColumnListing($table)
+            );
+        }
+
+        return $attributes->get($key);
+    }
+
     /** Current invitation evidence, independent of the duplicate-send claim. */
     public function expression(): string
     {
-        $receipt = Schema::hasTable('message_logs')
+        $receipt = $this->schemaHasTable('message_logs')
             ? "(SELECT LOWER(TRIM(ml.status)) FROM message_logs ml
                 WHERE ml.event_id = invitees.event_id AND ml.invitee_id = invitees.id
                 AND ml.channel = 'whatsapp' AND ml.type = 'invitation'
@@ -20,7 +54,7 @@ class InvitationWhatsAppDeliveryStatusService
         // that uncertainty to operators without changing the claim or retrying.
         // Keep newer message_log receipts authoritative over the claim.
         $staleCutoff = now()->subDay()->toDateTimeString();
-        $claim = Schema::hasTable('whatsapp_template_sends')
+        $claim = $this->schemaHasTable('whatsapp_template_sends')
             ? "(SELECT CASE
                     WHEN LOWER(TRIM(wt.status)) IN ('pending', 'queued', 'sending', 'processing')
                         AND wt.updated_at < '{$staleCutoff}'
@@ -69,11 +103,11 @@ class InvitationWhatsAppDeliveryStatusService
     /** Timestamp from the same current invitation log, never a reminder. */
     public function timestampExpression(): string
     {
-        if (! Schema::hasTable('message_logs')) {
+        if (! $this->schemaHasTable('message_logs')) {
             return 'NULL';
         }
 
-        $columns = Schema::getColumnListing('message_logs');
+        $columns = $this->schemaColumns('message_logs');
         $cases = [];
         foreach (['read' => 'read_at', 'delivered' => 'delivered_at', 'failed' => 'failed_at', 'sent' => 'sent_at', 'submitted' => 'sent_at', 'accepted' => 'sent_at'] as $status => $field) {
             if (in_array($field, $columns, true)) {

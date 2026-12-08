@@ -126,11 +126,12 @@ class InviteesRelationManager extends RelationManager
             return false;
         }
 
-        return Invitee::query()
-            ->where('event_id', $this->getOwnerRecord()->getKey())
-            ->whereNotNull($column)
-            ->where($column, '<>', '')
-            ->exists();
+        return $this->inviteeColumnVisibility[$column] ??=
+            Invitee::query()
+                ->where('event_id', $this->getOwnerRecord()->getKey())
+                ->whereNotNull($column)
+                ->where($column, '<>', '')
+                ->exists();
     }
 
     protected function canGenerateCardsForOwner(): bool
@@ -321,6 +322,9 @@ class InviteesRelationManager extends RelationManager
 
     /** Render-only data, never persisted in Livewire state or used to authorize sends. */
     protected ?array $inviteeDisplayData = null;
+
+    /** Optional column visibility for the current render. */
+    protected array $inviteeColumnVisibility = [];
 
     /** Display-only caches; never authorize message dispatch. */
     protected ?int $failedWhatsAppHeaderCount = null;
@@ -614,7 +618,13 @@ class InviteesRelationManager extends RelationManager
                     ->selectRaw('CASE WHEN '.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->inFlightExpression().' THEN 1 ELSE 0 END AS whatsapp_in_flight')
                     ->selectRaw('CASE WHEN '.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->submittedExpression().' THEN 1 ELSE 0 END AS whatsapp_ever_submitted')
                     ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->timestampExpression().') AS report_whatsapp_status_at')
-                    ->with(['cardType', 'latestGeneratedCard', 'latestPersonalMessage', 'latestMeaningfulReply'])
+                    ->with([
+                        'cardType',
+                        'latestGeneratedCard',
+                        'latestSuccessfulGeneratedCard',
+                        'latestPersonalMessage',
+                        'latestMeaningfulReply',
+                    ])
             )
             ->columns([
                 Tables\Columns\TextColumn::make('name')
@@ -3387,6 +3397,7 @@ class InviteesRelationManager extends RelationManager
     public function flushCachedTableRecords(): void
     {
         $this->inviteeDisplayData = null;
+        $this->inviteeColumnVisibility = [];
         $this->failedWhatsAppHeaderCount = null;
         $this->failedWhatsAppTemplateAvailable = null;
         $this->failedWhatsAppPageEligibility = null;
