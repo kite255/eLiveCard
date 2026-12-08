@@ -322,6 +322,13 @@ class InviteesRelationManager extends RelationManager
     /** Render-only data, never persisted in Livewire state or used to authorize sends. */
     protected ?array $inviteeDisplayData = null;
 
+    /** Display-only caches; never authorize message dispatch. */
+    protected ?int $failedWhatsAppHeaderCount = null;
+
+    protected ?bool $failedWhatsAppTemplateAvailable = null;
+
+    protected ?array $failedWhatsAppPageEligibility = null;
+
     /** Formatted SMS receipts for the current table render only. */
     protected array $inviteeSmsDisplayStates = [];
 
@@ -378,7 +385,7 @@ class InviteesRelationManager extends RelationManager
 
     protected function displayWhatsAppStatus(Invitee $record): ?string
     {
-        if ($record->getAttribute('report_whatsapp_status') !== null) {
+        if (array_key_exists('report_whatsapp_status', $record->getAttributes())) {
             return $record->getAttribute('report_whatsapp_status');
         }
         $service = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
@@ -386,25 +393,95 @@ class InviteesRelationManager extends RelationManager
             ->selectRaw('('.$service->expression().') AS current_status')->first()?->current_status;
     }
 
+    protected function hasFailedWhatsAppRetryTemplate(): bool
+    {
+        return $this->failedWhatsAppTemplateAvailable ??= (bool)
+            app(\App\Services\InviteeInvitationService::class)
+                ->template($this->getOwnerRecord(), 'whatsapp');
+    }
+
     protected function failedWhatsAppRetryCount(?array $ids = null): int
     {
-        $event = $this->getOwnerRecord();
-        if (! app(\App\Services\InviteeInvitationService::class)->template($event, 'whatsapp')) {
+        if ($ids === []) {
             return 0;
         }
+
+        if ($ids === null && $this->failedWhatsAppHeaderCount !== null) {
+            return $this->failedWhatsAppHeaderCount;
+        }
+
+        if (! $this->hasFailedWhatsAppRetryTemplate()) {
+            return 0;
+        }
+
+        $query = app(\App\Services\WhatsAppFailedRetryService::class)
+            ->eligibleQuery($this->getOwnerRecord());
+
         $count = 0;
-        app(\App\Services\WhatsAppFailedRetryService::class)->eligibleQuery($event)
-            ->when($ids !== null, fn ($query) => $query->whereKey($ids))
-            ->with('latestGeneratedCard')
-            ->chunkById(100, function ($records) use (&$count, $ids): void {
-                foreach ($records as $record) {
-                    if (filled(WhatsAppPhone::normalize((string) $record->phone))
-                        && ($ids === null || $this->generatedCardFileExists($record))) {
-                        $count++;
-                    }
+
+        if ($ids !== null) {
+            $query->whereKey($ids)->with('latestGeneratedCard');
+        } else {
+            $query->select(['invitees.id', 'invitees.phone']);
+        }
+
+        $query->chunkById(100, function ($records) use (&$count, $ids): void {
+            foreach ($records as $record) {
+                if (filled(WhatsAppPhone::normalize((string) $record->phone))
+                    && ($ids === null || $this->generatedCardFileExists($record))) {
+                    $count++;
                 }
-            });
+            }
+        });
+
+        if ($ids === null) {
+            $this->failedWhatsAppHeaderCount = $count;
+        }
+
         return $count;
+    }
+
+    protected function failedWhatsAppRowEligible(Invitee $record): bool
+    {
+        if ((int) $record->event_id !== (int) $this->getOwnerRecord()->id
+            || ! $this->hasFailedWhatsAppRetryTemplate()) {
+            return false;
+        }
+
+        if ($this->failedWhatsAppPageEligibility === null) {
+            $records = $this->getTableRecords();
+
+            $rows = $records instanceof Collection
+                ? $records
+                : collect($records->items());
+
+            $ids = $rows->pluck('id')->all();
+
+            $this->failedWhatsAppPageEligibility = array_fill_keys(
+                $ids,
+                false
+            );
+
+            if ($ids !== []) {
+                $eligible = app(\App\Services\WhatsAppFailedRetryService::class)
+                    ->eligibleQuery($this->getOwnerRecord())
+                    ->whereKey($ids)
+                    ->with('latestGeneratedCard')
+                    ->get();
+
+                foreach ($eligible as $invitee) {
+                    $this->failedWhatsAppPageEligibility[$invitee->id] =
+                        filled(WhatsAppPhone::normalize((string) $invitee->phone))
+                        && $this->generatedCardFileExists($invitee);
+                }
+            }
+        }
+
+        if (array_key_exists($record->id, $this->failedWhatsAppPageEligibility)) {
+            return $this->failedWhatsAppPageEligibility[$record->id];
+        }
+
+        return $this->failedWhatsAppRetryCount([(int) $record->id]) > 0;
     }
 
     protected function selectedMessagingEligibleCount(string $channel, bool $resend = false): int
@@ -1558,6 +1635,7 @@ class InviteesRelationManager extends RelationManager
                         ->action(function (): void {
                             abort_unless($this->canSendMessagesForOwner(), 403);
                             $result = app(\App\Services\WhatsAppFailedRetryService::class)->retry($this->getOwnerRecord());
+                            $this->flushCachedTableRecords();
 
                             if (isset($result['error'])) {
                                 $this->brandedNotification()->title('WhatsApp retry unavailable')
@@ -2120,7 +2198,7 @@ class InviteesRelationManager extends RelationManager
                             && ! (bool) $record->whatsapp_in_flight
                             && ! (bool) $record->whatsapp_ever_submitted
                             && $this->displayWhatsAppStatus($record) === 'failed'
-                            && $this->failedWhatsAppRetryCount([(int) $record->id]) > 0)
+                            && $this->failedWhatsAppRowEligible($record))
                         ->requiresConfirmation()
                         ->modalHeading(fn (Invitee $record): string => 'Retry WhatsApp invitation for '.$record->name.'?')
                         ->modalDescription('Retry only this invitation using the active invitation template. Pending, accepted and uncertain submissions are excluded.')
@@ -2135,6 +2213,7 @@ class InviteesRelationManager extends RelationManager
                             }
                             $result = app(\App\Services\WhatsAppFailedRetryService::class)
                                 ->retry($this->getOwnerRecord(), (int) $record->id);
+                                $this->flushCachedTableRecords();
 
                             $notification = $this->brandedNotification();
                             if (isset($result['error'])) {
@@ -3308,6 +3387,9 @@ class InviteesRelationManager extends RelationManager
     public function flushCachedTableRecords(): void
     {
         $this->inviteeDisplayData = null;
+        $this->failedWhatsAppHeaderCount = null;
+        $this->failedWhatsAppTemplateAvailable = null;
+        $this->failedWhatsAppPageEligibility = null;
         $this->inviteeSmsDisplayStates = [];
         $this->inviteePageSizes = null;
         app(\App\Services\SharedInviteePhoneService::class)->clear($this->getOwnerRecord());
