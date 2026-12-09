@@ -14,7 +14,7 @@ class InviteeActionsMenuStructureTest extends TestCase
         $menu = substr($source, $start, $end - $start);
 
         $this->assertSame(0, substr_count($menu, '->dropdown(false)'));
-        $this->assertSame(2, substr_count($menu, 'Tables\\Actions\\ActionGroup::make(['));
+        $this->assertSame(2, substr_count($menu, 'Tables\\Actions\\DeferredInviteeActionGroup::make(['));
         $this->assertStringContainsString("->label('Manage invitee')", $menu);
         $this->assertStringContainsString("->label('More invitee actions')", $menu);
         $this->assertStringContainsString('MaxWidth::Medium', $menu);
@@ -29,8 +29,8 @@ class InviteeActionsMenuStructureTest extends TestCase
         $this->assertStringContainsString("shared_phone_sort", $source);
         $this->assertStringContainsString("Action::make('audit_missing_invitation_sms_logs')", $source);
 
-        $mainStart = strpos($menu, "Tables\\Actions\\ActionGroup::make([");
-        $advancedStart = strpos($menu, "Tables\\Actions\\ActionGroup::make([", $mainStart + 1);
+        $mainStart = strpos($menu, "Tables\\Actions\\DeferredInviteeActionGroup::make([");
+        $advancedStart = strpos($menu, "Tables\\Actions\\DeferredInviteeActionGroup::make([", $mainStart + 1);
         $this->assertNotFalse($advancedStart);
         $primary = substr($menu, $mainStart, $advancedStart - $mainStart);
         $advanced = substr($menu, $advancedStart);

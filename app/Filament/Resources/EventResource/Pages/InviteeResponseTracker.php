@@ -220,6 +220,10 @@ class InviteeResponseTracker extends Page
 
     protected function scheduledSmsTemplate(string $purpose): string
     {
+        if (array_key_exists($purpose, \App\Support\DefaultSmsTemplates::ORIGINALS)) {
+            return \App\Support\DefaultSmsTemplates::resolve($purpose, (int) $this->record->id);
+        }
+
         return (string) (MessageTemplate::query()->where('channel', 'sms')
             ->where('type', $purpose === 'custom_reminder' ? 'custom' : $purpose)
             ->where('status', MessageTemplate::STATUS_ACTIVE)

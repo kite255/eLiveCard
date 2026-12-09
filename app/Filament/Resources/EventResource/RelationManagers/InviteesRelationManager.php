@@ -126,11 +126,12 @@ class InviteesRelationManager extends RelationManager
             return false;
         }
 
-        return Invitee::query()
-            ->where('event_id', $this->getOwnerRecord()->getKey())
-            ->whereNotNull($column)
-            ->where($column, '<>', '')
-            ->exists();
+        return $this->inviteeColumnVisibility[$column] ??=
+            Invitee::query()
+                ->where('event_id', $this->getOwnerRecord()->getKey())
+                ->whereNotNull($column)
+                ->where($column, '<>', '')
+                ->exists();
     }
 
     protected function canGenerateCardsForOwner(): bool
@@ -322,6 +323,16 @@ class InviteesRelationManager extends RelationManager
     /** Render-only data, never persisted in Livewire state or used to authorize sends. */
     protected ?array $inviteeDisplayData = null;
 
+    /** Optional column visibility for the current render. */
+    protected array $inviteeColumnVisibility = [];
+
+    /** Display-only caches; never authorize message dispatch. */
+    protected ?int $failedWhatsAppHeaderCount = null;
+
+    protected ?bool $failedWhatsAppTemplateAvailable = null;
+
+    protected ?array $failedWhatsAppPageEligibility = null;
+
     /** Formatted SMS receipts for the current table render only. */
     protected array $inviteeSmsDisplayStates = [];
 
@@ -378,7 +389,7 @@ class InviteesRelationManager extends RelationManager
 
     protected function displayWhatsAppStatus(Invitee $record): ?string
     {
-        if ($record->getAttribute('report_whatsapp_status') !== null) {
+        if (array_key_exists('report_whatsapp_status', $record->getAttributes())) {
             return $record->getAttribute('report_whatsapp_status');
         }
         $service = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
@@ -386,25 +397,95 @@ class InviteesRelationManager extends RelationManager
             ->selectRaw('('.$service->expression().') AS current_status')->first()?->current_status;
     }
 
+    protected function hasFailedWhatsAppRetryTemplate(): bool
+    {
+        return $this->failedWhatsAppTemplateAvailable ??= (bool)
+            app(\App\Services\InviteeInvitationService::class)
+                ->template($this->getOwnerRecord(), 'whatsapp');
+    }
+
     protected function failedWhatsAppRetryCount(?array $ids = null): int
     {
-        $event = $this->getOwnerRecord();
-        if (! app(\App\Services\InviteeInvitationService::class)->template($event, 'whatsapp')) {
+        if ($ids === []) {
             return 0;
         }
+
+        if ($ids === null && $this->failedWhatsAppHeaderCount !== null) {
+            return $this->failedWhatsAppHeaderCount;
+        }
+
+        if (! $this->hasFailedWhatsAppRetryTemplate()) {
+            return 0;
+        }
+
+        $query = app(\App\Services\WhatsAppFailedRetryService::class)
+            ->eligibleQuery($this->getOwnerRecord());
+
         $count = 0;
-        app(\App\Services\WhatsAppFailedRetryService::class)->eligibleQuery($event)
-            ->when($ids !== null, fn ($query) => $query->whereKey($ids))
-            ->with('latestGeneratedCard')
-            ->chunkById(100, function ($records) use (&$count, $ids): void {
-                foreach ($records as $record) {
-                    if (filled(WhatsAppPhone::normalize((string) $record->phone))
-                        && ($ids === null || $this->generatedCardFileExists($record))) {
-                        $count++;
-                    }
+
+        if ($ids !== null) {
+            $query->whereKey($ids)->with('latestGeneratedCard');
+        } else {
+            $query->select(['invitees.id', 'invitees.phone']);
+        }
+
+        $query->chunkById(100, function ($records) use (&$count, $ids): void {
+            foreach ($records as $record) {
+                if (filled(WhatsAppPhone::normalize((string) $record->phone))
+                    && ($ids === null || $this->generatedCardFileExists($record))) {
+                    $count++;
                 }
-            });
+            }
+        });
+
+        if ($ids === null) {
+            $this->failedWhatsAppHeaderCount = $count;
+        }
+
         return $count;
+    }
+
+    protected function failedWhatsAppRowEligible(Invitee $record): bool
+    {
+        if ((int) $record->event_id !== (int) $this->getOwnerRecord()->id
+            || ! $this->hasFailedWhatsAppRetryTemplate()) {
+            return false;
+        }
+
+        if ($this->failedWhatsAppPageEligibility === null) {
+            $records = $this->getTableRecords();
+
+            $rows = $records instanceof Collection
+                ? $records
+                : collect($records->items());
+
+            $ids = $rows->pluck('id')->all();
+
+            $this->failedWhatsAppPageEligibility = array_fill_keys(
+                $ids,
+                false
+            );
+
+            if ($ids !== []) {
+                $eligible = app(\App\Services\WhatsAppFailedRetryService::class)
+                    ->eligibleQuery($this->getOwnerRecord())
+                    ->whereKey($ids)
+                    ->with('latestGeneratedCard')
+                    ->get();
+
+                foreach ($eligible as $invitee) {
+                    $this->failedWhatsAppPageEligibility[$invitee->id] =
+                        filled(WhatsAppPhone::normalize((string) $invitee->phone))
+                        && $this->generatedCardFileExists($invitee);
+                }
+            }
+        }
+
+        if (array_key_exists($record->id, $this->failedWhatsAppPageEligibility)) {
+            return $this->failedWhatsAppPageEligibility[$record->id];
+        }
+
+        return $this->failedWhatsAppRetryCount([(int) $record->id]) > 0;
     }
 
     protected function selectedMessagingEligibleCount(string $channel, bool $resend = false): int
@@ -518,6 +599,43 @@ class InviteesRelationManager extends RelationManager
             ->first()?->action_status ?? 'unknown';
     }
 
+
+    #[\Livewire\Attributes\Locked]
+    public ?string $openedInviteeActionRecord = null;
+
+    #[\Livewire\Attributes\Locked]
+    public ?string $openedInviteeActionGroup = null;
+
+    public function openInviteeActionMenu(
+        string $recordKey,
+        string $menu
+    ): void {
+        abort_unless(
+            static::userCanAccessOwnerRecord(
+                auth()->user(),
+                $this->getOwnerRecord()
+            ),
+            403
+        );
+
+        abort_unless(
+            in_array($menu, ['manage', 'advanced'], true),
+            422
+        );
+
+        $record = $this->getTableRecord($recordKey);
+
+        abort_unless(
+            $record instanceof Invitee
+                && (int) $record->event_id ===
+                    (int) $this->getOwnerRecord()->getKey(),
+            404
+        );
+
+        $this->openedInviteeActionRecord = $recordKey;
+        $this->openedInviteeActionGroup = $menu;
+    }
+
     public function table(Table $table): Table
     {
         return $table
@@ -537,7 +655,13 @@ class InviteesRelationManager extends RelationManager
                     ->selectRaw('CASE WHEN '.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->inFlightExpression().' THEN 1 ELSE 0 END AS whatsapp_in_flight')
                     ->selectRaw('CASE WHEN '.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->submittedExpression().' THEN 1 ELSE 0 END AS whatsapp_ever_submitted')
                     ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->timestampExpression().') AS report_whatsapp_status_at')
-                    ->with(['cardType', 'latestGeneratedCard', 'latestPersonalMessage', 'latestMeaningfulReply'])
+                    ->with([
+                        'cardType',
+                        'latestGeneratedCard',
+                        'latestSuccessfulGeneratedCard',
+                        'latestPersonalMessage',
+                        'latestMeaningfulReply',
+                    ])
             )
             ->columns([
                 Tables\Columns\TextColumn::make('name')
@@ -549,10 +673,10 @@ class InviteesRelationManager extends RelationManager
                     ->weight('bold')
                     ->description(function (Invitee $record): ?string {
                         $record->setRelation('event', $this->getOwnerRecord());
-                        $others = app(\App\Services\SharedInviteePhoneService::class)->others($record);
+                        $sharedCount = app(\App\Services\SharedInviteePhoneService::class)->countFor($this->getOwnerRecord(), $record->phone);
                         $parts = array_filter([$record->phone, $record->email]);
-                        if ($others !== []) {
-                            $parts[] = 'Shared number · '.(count($others) + 1).' invitees';
+                        if ($sharedCount > 1) {
+                            $parts[] = 'Shared number · '.$sharedCount.' invitees';
                         }
 
                         return implode(' • ', $parts) ?: null;
@@ -1505,7 +1629,7 @@ class InviteesRelationManager extends RelationManager
 
                             Forms\Components\Placeholder::make('note')
                                 ->label('Template Source')
-                                ->content('Uses the active SMS thank_you template. This action sends immediately.'),
+                                ->content('Uses the effective standard thank-you SMS. This action sends immediately.'),
                         ])
                         ->requiresConfirmation()
                         ->action(function (array $data): void {
@@ -1558,6 +1682,7 @@ class InviteesRelationManager extends RelationManager
                         ->action(function (): void {
                             abort_unless($this->canSendMessagesForOwner(), 403);
                             $result = app(\App\Services\WhatsAppFailedRetryService::class)->retry($this->getOwnerRecord());
+                            $this->flushCachedTableRecords();
 
                             if (isset($result['error'])) {
                                 $this->brandedNotification()->title('WhatsApp retry unavailable')
@@ -1773,7 +1898,7 @@ class InviteesRelationManager extends RelationManager
             ->actionsPosition(Tables\Enums\ActionsPosition::AfterColumns)
             ->actions([
                 // Seven everyday actions. Keep this dropdown brief and readable.
-                Tables\Actions\ActionGroup::make([
+                \App\Filament\Tables\Actions\DeferredInviteeActionGroup::make([
                     Tables\Actions\Action::make('compose_individual_reminder')
                         ->label('Reminder SMS')->icon('heroicon-o-bell')
                         ->visible(fn (): bool => $this->canComposeInviteeSms())
@@ -2120,7 +2245,7 @@ class InviteesRelationManager extends RelationManager
                             && ! (bool) $record->whatsapp_in_flight
                             && ! (bool) $record->whatsapp_ever_submitted
                             && $this->displayWhatsAppStatus($record) === 'failed'
-                            && $this->failedWhatsAppRetryCount([(int) $record->id]) > 0)
+                            && $this->failedWhatsAppRowEligible($record))
                         ->requiresConfirmation()
                         ->modalHeading(fn (Invitee $record): string => 'Retry WhatsApp invitation for '.$record->name.'?')
                         ->modalDescription('Retry only this invitation using the active invitation template. Pending, accepted and uncertain submissions are excluded.')
@@ -2135,6 +2260,7 @@ class InviteesRelationManager extends RelationManager
                             }
                             $result = app(\App\Services\WhatsAppFailedRetryService::class)
                                 ->retry($this->getOwnerRecord(), (int) $record->id);
+                                $this->flushCachedTableRecords();
 
                             $notification = $this->brandedNotification();
                             if (isset($result['error'])) {
@@ -2261,10 +2387,11 @@ class InviteesRelationManager extends RelationManager
                     ->icon('heroicon-m-ellipsis-horizontal')
                     ->color('primary')
                     ->iconButton()
-                    ->tooltip('Manage invitee'),
+                    ->tooltip('Manage invitee')
+                    ->deferInviteeMenu('manage'),
 
                 // Less-used actions stay available without cluttering the main menu.
-                Tables\Actions\ActionGroup::make([
+                \App\Filament\Tables\Actions\DeferredInviteeActionGroup::make([
                     Tables\Actions\Action::make('advanced_card_section')
                         ->label('CARDS & DETAILS')
                         ->disabled()
@@ -2552,7 +2679,8 @@ class InviteesRelationManager extends RelationManager
                     ->icon('heroicon-o-cog-6-tooth')
                     ->color('gray')
                     ->iconButton()
-                    ->tooltip('More invitee actions'),
+                    ->tooltip('More invitee actions')
+                    ->deferInviteeMenu('advanced'),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
@@ -3308,8 +3436,13 @@ class InviteesRelationManager extends RelationManager
     public function flushCachedTableRecords(): void
     {
         $this->inviteeDisplayData = null;
+        $this->inviteeColumnVisibility = [];
+        $this->failedWhatsAppHeaderCount = null;
+        $this->failedWhatsAppTemplateAvailable = null;
+        $this->failedWhatsAppPageEligibility = null;
         $this->inviteeSmsDisplayStates = [];
         $this->inviteePageSizes = null;
+        app(\App\Services\SharedInviteePhoneService::class)->clear($this->getOwnerRecord());
         parent::flushCachedTableRecords();
     }
 
@@ -4177,6 +4310,17 @@ class InviteesRelationManager extends RelationManager
     {
         $eventId = (int) $this->getOwnerRecord()->id;
 
+        if ($channel === 'sms' && array_key_exists($type, \App\Support\DefaultSmsTemplates::ORIGINALS)) {
+            return new MessageTemplate([
+                'event_id' => $eventId,
+                'channel' => 'sms',
+                'type' => $type,
+                'status' => 'active',
+                'name' => $type,
+                'content' => \App\Support\DefaultSmsTemplates::resolve($type, $eventId),
+            ]);
+        }
+
         return MessageTemplate::query()
             ->where('channel', $channel)
             ->where('type', $type)
@@ -4220,6 +4364,10 @@ class InviteesRelationManager extends RelationManager
 
     protected function resolveMessageTemplate(string $channel, string $type, ?int $messageTemplateId = null): ?MessageTemplate
     {
+        if ($channel === 'sms' && array_key_exists($type, \App\Support\DefaultSmsTemplates::ORIGINALS)) {
+            return $this->activeMessageTemplate($channel, $type);
+        }
+
         if ($channel === 'whatsapp' && \App\Services\WhatsAppPurposeRouter::enabled() && in_array($type, ['invitation', 'contribution'], true)) {
             $configured = \App\Services\WhatsAppPurposeRouter::template($type);
             return $configured && (! $messageTemplateId || (int) $configured->id === $messageTemplateId) ? $configured : null;
@@ -4290,6 +4438,12 @@ class InviteesRelationManager extends RelationManager
 
     protected function renderMessageTemplate(MessageTemplate $template, Invitee $invitee): string
     {
+        if ($template->channel === 'sms' && array_key_exists($template->type, \App\Support\DefaultSmsTemplates::ORIGINALS)) {
+            return \App\Support\EliveMessagePlaceholders::render(
+                \App\Support\DefaultSmsTemplates::resolve($template->type, (int) $invitee->event_id), $invitee
+            );
+        }
+
         $message = app(MessageTemplateRenderer::class)
             ->render($template->content, $invitee);
 
@@ -4326,8 +4480,12 @@ class InviteesRelationManager extends RelationManager
             ];
         }
 
-        $message = $this->renderMessageTemplate($template, $invitee);
         $effectiveTemplateType = $template->type ?: $templateType;
+        if ($channel === 'sms' && ! $invitee->event?->allowsSms($effectiveTemplateType)) {
+            return ['status' => 'skipped', 'type' => 'warning', 'title' => 'SMS disabled', 'body' => 'This SMS type is disabled for the event.'];
+        }
+
+        $message = $this->renderMessageTemplate($template, $invitee);
 
         if ($effectiveTemplateType === MessageTemplate::TYPE_INVITATION) {
             if ($channel === MessageTemplate::CHANNEL_SMS) {
@@ -4593,8 +4751,8 @@ class InviteesRelationManager extends RelationManager
 
     protected function buildInvitationMessage(Invitee $invitee): string
     {
-        return $this->replaceMessagePlaceholders(
-            "Habari #NAME#,\n\nKaribu kwenye #EVENT_NAME#. Fungua kadi yako ya mwaliko hapa: #INVITATION_LINK#\n\nSerial No: #SERIAL_NUMBER#",
+        return \App\Support\EliveMessagePlaceholders::render(
+            \App\Support\DefaultSmsTemplates::resolve('invitation', (int) $invitee->event_id),
             $invitee
         );
     }
