@@ -125,6 +125,11 @@
             </a>
         </div>
 
+        @if ($this->getSection() === \App\Filament\Resources\EventResource::RELATION_INVITEES && auth()->user()?->canManageEvent($record))
+            @livewire(\App\Filament\Widgets\InviteeWorkspaceStats::class, ['record' => $record], key('invitee-stats-'.$record->getKey()))
+            <div class="h-3"></div>
+        @endif
+
         <section class="elive-relation-container">
             @if (count($relationManagers))
                 <x-filament-panels::resources.relation-managers

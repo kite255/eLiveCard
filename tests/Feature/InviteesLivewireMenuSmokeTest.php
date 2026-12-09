@@ -43,6 +43,23 @@ class InviteesLivewireMenuSmokeTest extends TestCase
 
         $this->actingAs($user);
 
+        $key = (string) $invitee->getKey();
+
+        Livewire::test(InviteesRelationManager::class, [
+            'ownerRecord' => $event,
+            'pageClass' => ManageEventSection::class,
+        ])
+            ->assertDontSeeHtml('data-elive-menu-content="manage-'.$key.'"')
+            ->call('openInviteeActionMenu', $key, 'manage')
+            ->assertSuccessful()
+            ->assertSeeHtml('data-elive-menu-content="manage-'.$key.'"')
+            ->call('openInviteeActionMenu', $key, 'advanced')
+            ->assertSuccessful()
+            ->assertSeeHtml('data-elive-menu-content="advanced-'.$key.'"')
+            ->assertDontSeeHtml('data-elive-menu-content="manage-'.$key.'"');
+
+
+
         Livewire::test(InviteesRelationManager::class, [
             'ownerRecord' => $event,
             'pageClass' => ManageEventSection::class,

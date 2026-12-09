@@ -10,6 +10,13 @@ class EditInvitee extends EditRecord
 {
     protected static string $resource = InviteeResource::class;
 
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        \App\Support\InviteeFormAuthorization::validate(auth()->user(), $data, (int) $this->record->event_id);
+        return $data;
+    }
+
+
     protected function getHeaderActions(): array
     {
         return [

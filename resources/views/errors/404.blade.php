@@ -1,0 +1,1 @@
+@include('errors.layout', ['errorCode' => '404', 'errorTitle' => 'Page not found', 'errorMessage' => 'This page or invitation may be unavailable or the link may be invalid. Check your link or contact the organizer.', 'errorIcon' => 'search'])

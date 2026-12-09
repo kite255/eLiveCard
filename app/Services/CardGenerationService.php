@@ -195,17 +195,32 @@ class CardGenerationService
                 progressive: false
             );
 
-            Storage::disk('public')->makeDirectory(
-                dirname($path)
-            );
+            $disk = Storage::disk('public');
 
-            $written = Storage::disk('public')->put(
+            $directory = dirname($path);
+
+            if (! $disk->directoryExists($directory)
+                && ! $disk->makeDirectory($directory)) {
+                throw new \RuntimeException(
+                    'Generated card storage directory could not be created.'
+                );
+            }
+
+            $written = $disk->put(
                 $path,
                 (string) $encodedCard
             );
 
-            if (! $written || ! Storage::disk('public')->exists($path)) {
-                throw new \RuntimeException('Generated card image could not be saved to public storage.');
+            if (! $written) {
+                throw new \RuntimeException(
+                    'Generated card image could not be written to public storage.'
+                );
+            }
+
+            if (! $disk->exists($path)) {
+                throw new \RuntimeException(
+                    'Generated card image could not be verified after writing.'
+                );
             }
 
             $generatedCard = GeneratedCard::updateOrCreate(

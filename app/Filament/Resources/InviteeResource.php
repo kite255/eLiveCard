@@ -97,7 +97,7 @@ class InviteeResource extends Resource
 
         if (method_exists($user, 'isEventAdmin') && $user->isEventAdmin()) {
             return $query->whereHas('event', function (Builder $eventQuery) use ($user): Builder {
-                return $eventQuery->where('user_id', $user->id);
+                return $eventQuery->visibleTo($user);
             });
         }
 
@@ -185,7 +185,7 @@ class InviteeResource extends Resource
         }
 
         if (method_exists($user, 'isEventAdmin') && $user->isEventAdmin()) {
-            return (int) ($invitee->event?->user_id ?? $invitee->event()->value('user_id')) === (int) $user->id;
+            return $invitee->event && $user->canManageEvent($invitee->event);
         }
 
         return false;
@@ -193,6 +193,9 @@ class InviteeResource extends Resource
 
     private static function whatsappInvitationStatus(Invitee $record): string
     {
+        if ($record->getAttribute('report_whatsapp_status') !== null) {
+            return (string) $record->getAttribute('report_whatsapp_status');
+        }
         $service = app(\App\Services\InvitationWhatsAppDeliveryStatusService::class);
         return (string) Invitee::query()->whereKey($record->id)
             ->selectRaw('('.$service->expression().') as invitation_status')->first()?->invitation_status;
@@ -263,10 +266,7 @@ class InviteeResource extends Resource
         }
 
         if (method_exists($user, 'isEventAdmin') && $user->isEventAdmin()) {
-            return Event::query()
-                ->whereKey($eventId)
-                ->where('user_id', $user->id)
-                ->exists();
+            return Event::query()->visibleTo($user)->whereKey($eventId)->exists();
         }
 
         return false;
@@ -298,7 +298,9 @@ class InviteeResource extends Resource
                             ->required()
                             ->live()
                             ->afterStateUpdated(fn (callable $set): null => $set('card_type_id', null))
-                            ->helperText('Super Admin can select any event. Event Admin can select only owned events.'),
+                            ->helperText('Select an authorized event. Existing invitees remain in their original event.')
+                            ->disabledOn('edit')
+                            ->dehydrated(),
 
                         Forms\Components\Select::make('card_type_id')
                             ->label('Card Type')
@@ -516,16 +518,31 @@ class InviteeResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->searchDebounce('500ms')
+            ->defaultPaginationPageOption(25)
+            ->paginated([10, 25, 50, 100])
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->select('invitees.*')
+                ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->expression().') AS report_whatsapp_status')
+                ->selectRaw('('.app(\App\Services\InvitationWhatsAppDeliveryStatusService::class)->timestampExpression().') AS report_whatsapp_status_at')
+                ->addSelect(['report_invitation_sms_log_id' => \App\Models\SmsLog::query()
+                    ->select('id')->whereColumn('event_id', 'invitees.event_id')
+                    ->whereColumn('invitee_id', 'invitees.id')
+                    ->whereIn('sms_type', [\App\Models\SmsLog::TYPE_INVITATION, \App\Models\SmsLog::TYPE_INVITATION_CARD])
+                    ->where(fn ($q) => $q->whereNull('invitees.invitation_phone_changed_at')
+                        ->orWhereRaw('sms_logs.id > COALESCE(invitees.invitation_sms_reset_log_id, 0)'))
+                    ->latest('id')->limit(1)]))
             ->columns([
                 Tables\Columns\TextColumn::make('name')
                     ->label('Invitee')
-                    ->searchable()
+                    ->searchable(query: fn (Builder $query, string $search): Builder => app(\App\Services\InviteeTableSearch::class)->apply($query, $search))
+                    ->description(fn (Invitee $record): ?string => $record->phone)
+                    ->wrap()
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('phone')
                     ->label('Phone')
-                    ->searchable()
-                    ->copyable(),
+                    ->copyable()
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('event.title')
                     ->label('Event')
@@ -539,20 +556,23 @@ class InviteeResource extends Resource
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('final_allowed_guests')
-                    ->label('Allowed'),
+                    ->label('Allowed')
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('checked_in_count')
-                    ->label('In')
+                    ->label('Check-in')
+                    ->formatStateUsing(fn ($state, Invitee $record): string => (int) $state.' / '.max(1, (int) $record->final_allowed_guests))
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('remaining_guests')
-                    ->label('Remain'),
+                    ->label('Remain')
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('serial_number')
                     ->label('Serial')
-                    ->searchable()
                     ->copyable()
-                    ->copyMessage('Serial number copied'),
+                    ->copyMessage('Serial number copied')
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('private_invitation_url')
                     ->label('Invitation Link')
@@ -574,6 +594,7 @@ class InviteeResource extends Resource
 
                 Tables\Columns\TextColumn::make('rsvp_status')
                     ->label('RSVP')
+                    ->description(fn (Invitee $record): ?string => $record->rsvp_confirmed_at ? \Illuminate\Support\Carbon::parse($record->rsvp_confirmed_at)->timezone('Africa/Dar_es_Salaam')->format('d M, H:i') : null)
                     ->badge()
                     ->formatStateUsing(fn (?string $state): string => Invitee::rsvpStatuses()[$state] ?? 'Pending')
                     ->colors([
@@ -585,7 +606,8 @@ class InviteeResource extends Resource
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('confirmed_guests')
-                    ->label('Confirmed')
+                    ->label('Guests')
+                    ->formatStateUsing(fn ($state, Invitee $record): string => max(0, (int) $state).' / '.max(1, (int) $record->final_allowed_guests))
                     ->placeholder('-')
                     ->sortable(),
 
@@ -595,6 +617,13 @@ class InviteeResource extends Resource
                     ->placeholder('-')
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
+
+                Tables\Columns\ViewColumn::make('message_status_summary')
+                    ->label('Delivery Status')
+                    ->view('filament.tables.columns.invitation-delivery-status')
+                    ->state(fn (Invitee $record, $livewire): array => \App\Support\InviteeDeliveryPresentation::channels(
+                        $record, $livewire->displayInvitationSmsStatus($record)
+                    )),
 
                 Tables\Columns\TextColumn::make('sms_status')
                     ->label('SMS')
@@ -606,7 +635,8 @@ class InviteeResource extends Resource
                         'danger' => Invitee::SMS_STATUS_FAILED,
                         'info' => Invitee::SMS_STATUS_DELIVERED,
                     ])
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('whatsapp_status')
                     ->label('WhatsApp')
@@ -618,14 +648,16 @@ class InviteeResource extends Resource
                         'failed' => 'danger',
                         default => 'gray',
                     })
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('last_reply_message')
-                    ->label('Receiver Comment')
+                    ->label('Message / Reply')
                     ->limit(55)
                     ->wrap()
                     ->placeholder('-')
-                    ->tooltip(fn (?string $state): ?string => $state),
+                    ->tooltip(fn (?string $state): ?string => $state)
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('whatsapp_delivered_at')
                     ->label('WhatsApp Delivered')
@@ -668,7 +700,7 @@ class InviteeResource extends Resource
                         'danger' => Invitee::SMS_STATUS_FAILED,
                         'info' => Invitee::SMS_STATUS_DELIVERED,
                     ])
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('final_sms_status')
                     ->label('Final SMS')
@@ -711,7 +743,8 @@ class InviteeResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('card_status')
-                    ->label('Card')
+                    ->label('Card Lifecycle Status')
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->badge()
                     ->formatStateUsing(fn (?string $state): string => match ($state) {
                         Invitee::CARD_STATUS_PENDING => 'Pending',
@@ -732,7 +765,7 @@ class InviteeResource extends Resource
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('latestGeneratedCard.status')
-                    ->label('Card Gen')
+                    ->label('Generated Card')
                     ->badge()
                     ->default('not_generated')
                     ->formatStateUsing(fn (?string $state): string => match ($state) {
@@ -774,7 +807,7 @@ class InviteeResource extends Resource
 
                 Tables\Filters\SelectFilter::make('card_type_id')
                     ->label('Card Type')
-                    ->relationship('cardType', 'name')
+                    ->relationship('cardType', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->whereIn('event_id', Event::query()->visibleTo(auth()->user())->select('id')))
                     ->searchable()
                     ->preload(),
 
@@ -1179,90 +1212,21 @@ class InviteeResource extends Resource
                     ->modalDescription(fn (Invitee $record): string => 'Invitee: ' . $record->name . ' | Remaining guests: ' . $record->remaining_guests)
                     ->modalSubmitActionLabel('Confirm Check In')
                     ->action(function (Invitee $record, array $data) {
-                        $record->refresh();
-
-                        $guestsToCheckIn = (int) $data['guests_to_check_in'];
-
-                        if ($guestsToCheckIn < 1) {
-                            Notification::make()
-                                ->title('Invalid guest number')
-                                ->body('The number of guests must be at least 1.')
-                                ->danger()
-                                ->send();
-
-                            return;
-                        }
-
-                        if ($record->card_status === Invitee::CARD_STATUS_BLOCKED) {
-                            Notification::make()
-                                ->title('Card blocked')
-                                ->body('This invitation card is blocked and cannot be checked in.')
-                                ->danger()
-                                ->send();
-
-                            return;
-                        }
-
-                        if ($record->rsvp_status === Invitee::RSVP_NOT_ATTENDING) {
-                            Notification::make()
-                                ->title('Invitee marked Not Attending')
-                                ->body('This invitee selected Not Attending in RSVP. Check-in has been stopped.')
-                                ->danger()
-                                ->send();
-
-                            return;
-                        }
-
-                        if ($record->remaining_guests <= 0) {
-                            Notification::make()
-                                ->title('Guest limit reached')
-                                ->body('This invitee has no remaining guests allowed.')
-                                ->danger()
-                                ->send();
-
-                            return;
-                        }
-
-                        if ($guestsToCheckIn > $record->remaining_guests) {
-                            Notification::make()
-                                ->title('Guest limit exceeded')
-                                ->body('Only ' . $record->remaining_guests . ' guest(s) remaining for this card.')
-                                ->danger()
-                                ->send();
-
-                            return;
-                        }
-
-                        $previousCount = $record->checked_in_count;
-                        $newCount = $previousCount + $guestsToCheckIn;
-                        $remainingGuests = max(0, $record->final_allowed_guests - $newCount);
-
-                        $record->checkIns()->create([
-                            'event_id' => $record->event_id,
-                            'checked_in_by' => Auth::id(),
-                            'checkin_method' => 'manual',
-                            'guests_checked_in' => $guestsToCheckIn,
-                            'previous_checked_in_count' => $previousCount,
-                            'remaining_guests' => $remainingGuests,
-                            'status' => 'success',
-                            'remarks' => 'Checked in manually from Filament admin panel.',
-                            'checked_in_at' => now(),
-                        ]);
-
-                        $record->update([
-                            'checked_in_count' => $newCount,
-                            'checked_in_at' => now(),
-                        ]);
-
-                        if (method_exists($record, 'markAsUsedIfFullyCheckedIn')) {
-                            $record->refresh();
-                            $record->markAsUsedIfFullyCheckedIn();
-                        }
-
+                        abort_unless(self::currentUserCanScanGuests() && self::currentUserCanAccessInvitee($record)
+                            && auth()->user()?->canCheckInForEvent($record->event), 403);
+                        abort_unless($record->event && $record->event->status !== 'cancelled', 422);
+                        $result = app(\App\Services\CheckInService::class)->checkIn(
+                            invitee: $record,
+                            guestsCount: (int) $data['guests_to_check_in'],
+                            user: auth()->user(),
+                            method: \App\Models\CheckIn::METHOD_MANUAL,
+                            expectedEventId: (int) $record->event_id,
+                            expectedCheckedInCount: (int) $record->checked_in_count,
+                        );
                         Notification::make()
-                            ->title('Check-in successful')
-                            ->body($guestsToCheckIn . ' guest(s) checked in for ' . $record->name . '. Remaining: ' . $remainingGuests)
-                            ->success()
+                            ->title($result['title'])
+                            ->body($result['message'])
+                            ->color($result['success'] ? 'success' : 'danger')
                             ->send();
                     }),
 

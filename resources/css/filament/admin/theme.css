@@ -1520,3 +1520,24 @@
     justify-content: center;
     align-items: center;
 }
+
+
+/* Keep the existing invitee actions intact; scroll only the table on small screens. */
+@media (max-width: 640px) {
+    .fi-ta:has(.elive-delivery-status) .fi-ta-content {
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        max-width: 100%;
+    }
+    .fi-ta:has(.elive-delivery-status) .fi-ta-content table {
+        min-width: 760px;
+    }
+    .fi-ta:has(.elive-delivery-status) .fi-ta-search-field,
+    .fi-ta:has(.elive-delivery-status) .fi-ta-search-field input {
+        min-width: 0;
+        max-width: 100%;
+    }
+    .fi-ta:has(.elive-delivery-status) .fi-ta-cell {
+        vertical-align: middle;
+    }
+}

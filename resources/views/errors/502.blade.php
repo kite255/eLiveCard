@@ -1,0 +1,1 @@
+@include('errors.layout', ['errorCode' => '502', 'errorTitle' => 'Service temporarily unavailable', 'errorMessage' => 'A service could not respond correctly. Please try again later.', 'errorIcon' => 'clock'])

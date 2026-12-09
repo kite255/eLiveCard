@@ -1,0 +1,1 @@
+@include('errors.layout', ['errorCode' => '413', 'errorTitle' => 'File or request too large', 'errorMessage' => 'Choose a smaller file or reduce the submitted content before trying again.', 'errorIcon' => 'alert'])
