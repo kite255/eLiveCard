@@ -599,6 +599,43 @@ class InviteesRelationManager extends RelationManager
             ->first()?->action_status ?? 'unknown';
     }
 
+
+    #[\Livewire\Attributes\Locked]
+    public ?string $openedInviteeActionRecord = null;
+
+    #[\Livewire\Attributes\Locked]
+    public ?string $openedInviteeActionGroup = null;
+
+    public function openInviteeActionMenu(
+        string $recordKey,
+        string $menu
+    ): void {
+        abort_unless(
+            static::userCanAccessOwnerRecord(
+                auth()->user(),
+                $this->getOwnerRecord()
+            ),
+            403
+        );
+
+        abort_unless(
+            in_array($menu, ['manage', 'advanced'], true),
+            422
+        );
+
+        $record = $this->getTableRecord($recordKey);
+
+        abort_unless(
+            $record instanceof Invitee
+                && (int) $record->event_id ===
+                    (int) $this->getOwnerRecord()->getKey(),
+            404
+        );
+
+        $this->openedInviteeActionRecord = $recordKey;
+        $this->openedInviteeActionGroup = $menu;
+    }
+
     public function table(Table $table): Table
     {
         return $table
@@ -1861,7 +1898,7 @@ class InviteesRelationManager extends RelationManager
             ->actionsPosition(Tables\Enums\ActionsPosition::AfterColumns)
             ->actions([
                 // Seven everyday actions. Keep this dropdown brief and readable.
-                Tables\Actions\ActionGroup::make([
+                \App\Filament\Tables\Actions\DeferredInviteeActionGroup::make([
                     Tables\Actions\Action::make('compose_individual_reminder')
                         ->label('Reminder SMS')->icon('heroicon-o-bell')
                         ->visible(fn (): bool => $this->canComposeInviteeSms())
@@ -2350,10 +2387,11 @@ class InviteesRelationManager extends RelationManager
                     ->icon('heroicon-m-ellipsis-horizontal')
                     ->color('primary')
                     ->iconButton()
-                    ->tooltip('Manage invitee'),
+                    ->tooltip('Manage invitee')
+                    ->deferInviteeMenu('manage'),
 
                 // Less-used actions stay available without cluttering the main menu.
-                Tables\Actions\ActionGroup::make([
+                \App\Filament\Tables\Actions\DeferredInviteeActionGroup::make([
                     Tables\Actions\Action::make('advanced_card_section')
                         ->label('CARDS & DETAILS')
                         ->disabled()
@@ -2641,7 +2679,8 @@ class InviteesRelationManager extends RelationManager
                     ->icon('heroicon-o-cog-6-tooth')
                     ->color('gray')
                     ->iconButton()
-                    ->tooltip('More invitee actions'),
+                    ->tooltip('More invitee actions')
+                    ->deferInviteeMenu('advanced'),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
