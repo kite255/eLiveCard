@@ -1819,6 +1819,7 @@ class EventResource extends Resource
             'index' => Pages\ListEvents::route('/'),
             'create' => Pages\CreateEvent::route('/create'),
             'view' => Pages\ViewEvent::route('/{record}'),
+            'checklist' => Pages\EventChecklist::route('/{record}/checklist'),
             'section' => Pages\ManageEventSection::route('/{record}/section/{section}'),
             'edit' => Pages\EditEvent::route('/{record}/edit'),
             'send-message' => Pages\SendEventMessage::route('/{record}/send-message'),
