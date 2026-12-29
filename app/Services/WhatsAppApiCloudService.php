@@ -400,6 +400,36 @@ class WhatsAppApiCloudService
         );
     }
 
+    // Submit a contribution-management template without writing legacy card or
+    // invitation logs. The contribution outbox owns the submission and receipt state.
+    public function submitContributionManagementTemplate(string $phone, string $templateName, string $languageCode, array $parameters): string
+    {
+        $this->validateConfiguration();
+        $recipient = $this->normalizePhone($phone);
+        \App\Support\WhatsAppStagingRecipient::ensureAllowed($recipient);
+        $payload = [
+            'messaging_product' => 'whatsapp', 'recipient_type' => 'individual', 'to' => $recipient,
+            'type' => 'template',
+            'template' => ['name' => $templateName, 'language' => ['code' => $languageCode],
+                'components' => [['type' => 'body', 'parameters' => array_map(
+                    fn (string $value): array => $this->textParameter($value), $parameters
+                )]]],
+        ];
+
+        // One POST only. Do not log the rendered template or raw provider response:
+        // it may contain the contributor's private pledge link.
+        $response = Http::withToken((string) config('services.whatsapp.access_token'))
+            ->acceptJson()->asJson()
+            ->connectTimeout((int) config('services.whatsapp.connect_timeout', 10))
+            ->timeout((int) config('services.whatsapp.timeout', 30))
+            ->post($this->messagesEndpoint(), $payload);
+        $id = trim((string) $response->json('messages.0.id'));
+        if (! $response->successful() || $id === '' || strlen($id) > 255) {
+            throw new RuntimeException('WhatsApp contribution submission was not confirmed.');
+        }
+        return $id;
+    }
+
     public function sendTemplate(
         string $phone,
         string $templateName,

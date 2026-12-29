@@ -44,6 +44,9 @@ class ContributionSmsService
 
             $existing = $record->messageSends()->where('request_key', $data['request_key'])->first();
             if ($existing) {
+                if ($existing->channel !== 'sms') {
+                    $this->reject('This request already belongs to another channel.');
+                }
                 return $existing;
             }
 
@@ -56,6 +59,7 @@ class ContributionSmsService
                 'contribution_campaign_id' => $campaign->id,
                 'requested_by' => $actor->id,
                 'contribution_reminder_schedule_id' => $schedule?->id,
+                'channel' => 'sms',
                 'phone' => $phone,
                 'status' => 'queued',
             ]));
@@ -68,7 +72,7 @@ class ContributionSmsService
     public function process(int $id): void
     {
         // A job replay cannot claim a send a second time, even after a timeout.
-        if (! ContributionMessageSend::query()->whereKey($id)->where('status', 'queued')
+        if (! ContributionMessageSend::query()->whereKey($id)->where('channel', 'sms')->where('status', 'queued')
             ->update(['status' => 'processing', 'updated_at' => now()])) {
             return;
         }
@@ -135,7 +139,7 @@ class ContributionSmsService
     {
         $send = $send->fresh();
         abort_unless($send && ContributionAccess::allows($send->campaign, $actor->fresh(), ContributionAccess::COMMUNICATION), 403);
-        if (! config('contribution_messaging.enabled') || ! $send->provider_message_id
+        if ($send->channel !== 'sms' || ! config('contribution_messaging.enabled') || ! $send->provider_message_id
             || ! in_array($send->status, ['submitted', 'pending'], true)) {
             $this->reject('This message has no pending provider delivery report.');
         }
@@ -196,7 +200,7 @@ class ContributionSmsService
         return $normalized;
     }
 
-    private function checkEligibility(ContributionCampaign $campaign, ContributionRecipient $recipient, string $kind): void
+    public function checkEligibility(ContributionCampaign $campaign, ContributionRecipient $recipient, string $kind): void
     {
         if (! $campaign->acceptsPledges()) {
             $this->reject('SMS requires an active pledge-enabled campaign.');

@@ -10,7 +10,7 @@ class ContributionMessageSend extends Model
     protected $fillable = [
         'contribution_recipient_id', 'contribution_campaign_id', 'requested_by', 'contribution_reminder_schedule_id',
         'request_key', 'kind', 'language', 'phone', 'status', 'provider_message_id',
-        'error', 'submitted_at', 'checked_at',
+        'error', 'submitted_at', 'checked_at', 'channel', 'template_name', 'template_language', 'provider_sender_id',
     ];
 
     protected $casts = ['submitted_at' => 'datetime', 'checked_at' => 'datetime'];

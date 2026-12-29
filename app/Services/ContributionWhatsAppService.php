@@ -1,0 +1,206 @@
+<?php
+
+namespace App\Services;
+
+use App\Jobs\SendContributionWhatsAppJob;
+use App\Models\ContributionCampaign;
+use App\Models\ContributionMessageSend;
+use App\Models\ContributionRecipient;
+use App\Models\User;
+use App\Support\ContributionAccess;
+use App\Support\WhatsAppPhone;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Throwable;
+
+class ContributionWhatsAppService
+{
+    public function __construct(
+        private WhatsAppApiCloudService $whatsapp,
+        private ContributionPledgeService $pledges,
+        private ContributionSmsService $eligibility,
+    ) {}
+
+    public function enqueue(ContributionRecipient $recipient, User $actor, array $data): ContributionMessageSend
+    {
+        $data = Validator::make($data, [
+            'kind' => ['required', Rule::in(array_keys(ContributionMessageSend::kinds()))],
+            'language' => ['required', Rule::in(['sw', 'en'])],
+            'request_key' => ['required', 'uuid'],
+        ])->validate();
+
+        return DB::transaction(function () use ($recipient, $actor, $data): ContributionMessageSend {
+            $campaign = ContributionCampaign::query()->lockForUpdate()->findOrFail($recipient->contribution_campaign_id);
+            $record = $campaign->recipients()->lockForUpdate()->findOrFail($recipient->id);
+            abort_unless(ContributionAccess::allows($campaign, $actor->fresh(), ContributionAccess::COMMUNICATION), 403);
+            $this->eligibility->checkEligibility($campaign, $record, $data['kind']);
+            $phone = $this->checkedPhone($record->phone);
+            [$template, $language, $sender] = $this->definition($data['kind'], $data['language']);
+
+            $existing = $record->messageSends()->where('request_key', $data['request_key'])->first();
+            if ($existing) {
+                if ($existing->channel !== 'whatsapp' || $existing->kind !== $data['kind'] || $existing->language !== $data['language']) {
+                    $this->reject('This request has already been used. Reopen the send action.');
+                }
+                return $existing;
+            }
+            if ($record->messageSends()->where('kind', $data['kind'])
+                ->whereIn('status', ['queued', 'processing', 'review_required'])->exists()) {
+                $this->reject('An earlier message of this type is queued, processing or requires review.');
+            }
+
+            $send = $record->messageSends()->create(array_merge($data, [
+                'contribution_campaign_id' => $campaign->id, 'requested_by' => $actor->id,
+                'phone' => $phone, 'status' => 'queued', 'channel' => 'whatsapp',
+                'template_name' => $template, 'template_language' => $language, 'provider_sender_id' => $sender,
+            ]));
+            SendContributionWhatsAppJob::dispatch($send->id)->afterCommit();
+            return $send;
+        });
+    }
+
+    public function process(int $id): void
+    {
+        if (! ContributionMessageSend::query()->whereKey($id)->where('channel', 'whatsapp')->where('status', 'queued')
+            ->update(['status' => 'processing', 'updated_at' => now()])) {
+            return;
+        }
+        $send = ContributionMessageSend::findOrFail($id);
+
+        try {
+            $parameters = DB::transaction(function () use ($send): array {
+                $campaign = ContributionCampaign::query()->lockForUpdate()->findOrFail($send->contribution_campaign_id);
+                $recipient = $campaign->recipients()->lockForUpdate()->findOrFail($send->contribution_recipient_id);
+                $actor = User::find($send->requested_by);
+                abort_unless(ContributionAccess::allows($campaign, $actor, ContributionAccess::COMMUNICATION), 403);
+                $this->eligibility->checkEligibility($campaign, $recipient, $send->kind);
+                if ($this->checkedPhone($recipient->phone) !== $send->phone) {
+                    $this->reject('Contributor phone changed after queueing.');
+                }
+                [$template, $language, $sender] = $this->definition($send->kind, $send->language);
+                if ($template !== $send->template_name || $language !== $send->template_language || $sender !== $send->provider_sender_id) {
+                    $this->reject('The WhatsApp template or sender changed after queueing.');
+                }
+
+                $value = match ($send->kind) {
+                    'pledge_request' => config('contribution_messaging.whatsapp_mode') === 'log'
+                        ? '[test link]' : $this->pledges->messagingLink($recipient, $actor),
+                    'pledge_confirmation' => number_format((int) $recipient->latestPledge?->amount),
+                    'payment_acknowledgement', 'thank_you' => number_format($recipient->verified_payment_total),
+                    'outstanding_reminder' => number_format($recipient->outstanding_amount),
+                };
+                // Meta body values are plain text, not arbitrary message templates.
+                return array_map(fn (string $text): string => trim(preg_replace('/\s+/u', ' ', $text) ?? ''), [
+                    $recipient->name, $campaign->name, $value,
+                ]);
+            });
+        } catch (Throwable $e) {
+            $send->update(['status' => 'skipped', 'error' => $e instanceof ValidationException
+                ? $e->validator->errors()->first() : 'Recipient, campaign or authorization no longer available.']);
+            return;
+        }
+
+        if (config('contribution_messaging.whatsapp_mode') === 'log') {
+            $send->update(['status' => 'logged', 'submitted_at' => now()]);
+            return;
+        }
+
+        try {
+            $id = $this->whatsapp->submitContributionManagementTemplate(
+                '+'.$send->phone, $send->template_name, $send->template_language, $parameters,
+            );
+            $send->update(['status' => 'submitted', 'provider_message_id' => $id, 'submitted_at' => now()]);
+        } catch (Throwable) {
+            $send->update(['status' => 'review_required', 'error' => 'WhatsApp outcome uncertain. Verify with Meta before resending.']);
+        }
+    }
+
+    private function checkedPhone(?string $phone): string
+    {
+        if (! config('contribution_messaging.whatsapp_enabled')) {
+            $this->reject('Contribution WhatsApp messaging is disabled.');
+        }
+        $phone = WhatsAppPhone::normalize((string) $phone);
+        if (! $phone) {
+            $this->reject('Enter a valid WhatsApp number.');
+        }
+        if (! app()->environment('production') || ! config('contribution_messaging.whatsapp_allow_live')
+            || parse_url((string) config('app.url'), PHP_URL_HOST) !== 'digital.elive.co.tz') {
+            $allowed = WhatsAppPhone::normalize((string) config('contribution_messaging.whatsapp_test_phone'));
+            if (! $allowed || $allowed !== $phone) {
+                $this->reject('WhatsApp test messaging is restricted to the configured test phone.');
+            }
+        }
+        return ltrim($phone, '+');
+    }
+
+    /** @return array{string, string, string|null} */
+    private function definition(string $kind, string $language): array
+    {
+        $template = (string) config("contribution_messaging.whatsapp_templates.{$kind}.{$language}");
+        $code = (string) config("contribution_messaging.whatsapp_languages.{$language}");
+        if (! preg_match('/^[a-z0-9_]{1,255}$/D', $template) || ! preg_match('/^[a-z]{2}(?:_[A-Z]{2})?$/D', $code)) {
+            $this->reject('Configure the exact approved WhatsApp template and language first.');
+        }
+        $mode = config('contribution_messaging.whatsapp_mode');
+        if ($mode === 'log') {
+            return [$template, $code, null];
+        }
+        $sender = trim((string) config('services.whatsapp.phone_number_id'));
+        if ($mode !== 'live' || ! config('services.whatsapp.enabled') || config('services.whatsapp.driver') !== 'meta_cloud_api'
+            || blank(config('services.whatsapp.access_token')) || $sender === ''
+            || ! filter_var(config('services.whatsapp.verify_webhook_signature', true), FILTER_VALIDATE_BOOL) || blank(config('services.whatsapp.app_secret'))) {
+            $this->reject('WhatsApp Cloud API and signed delivery callbacks must be configured.');
+        }
+        return [$template, $code, $sender];
+    }
+
+    /** Called only from the existing signed webhook handler. Returns true for known contribution IDs. */
+    public function applyDeliveryStatus(array $status, array $sourceMetadata): bool
+    {
+        $id = $status['id'] ?? null;
+        if (! is_string($id) || $id === '' || strlen($id) > 255) {
+            return false;
+        }
+
+        return DB::transaction(function () use ($id, $status, $sourceMetadata): bool {
+            $matches = ContributionMessageSend::query()->where('channel', 'whatsapp')
+                ->where('provider_message_id', $id)->limit(2)->lockForUpdate()->get();
+            if ($matches->isEmpty()) {
+                return false;
+            }
+            if ($matches->count() !== 1) {
+                return true;
+            }
+            $send = $matches->first();
+            $fromSender = (string) ($sourceMetadata['phone_number_id'] ?? '');
+            $phone = WhatsAppPhone::normalize('+'.ltrim((string) ($status['recipient_id'] ?? ''), '+'));
+            if (! filter_var(config('services.whatsapp.verify_webhook_signature', true), FILTER_VALIDATE_BOOL)
+                || blank(config('services.whatsapp.app_secret'))
+                || ! $phone || ltrim($phone, '+') !== $send->phone
+                || blank($send->provider_sender_id) || $fromSender !== $send->provider_sender_id
+                || $fromSender !== (string) config('services.whatsapp.phone_number_id')) {
+                return true;
+            }
+            $incoming = (string) ($status['status'] ?? '');
+            $order = ['submitted' => 0, 'sent' => 1, 'failed' => 1, 'delivered' => 2, 'read' => 3];
+            if (! in_array($incoming, ['sent', 'failed', 'delivered', 'read'], true)
+                || ! array_key_exists($send->status, $order) || $order[$incoming] < $order[$send->status]
+                || ($send->status === 'failed' && $incoming === 'sent')) {
+                return true;
+            }
+            $send->update([
+                'status' => $incoming, 'checked_at' => now(),
+                'error' => $incoming === 'failed' ? 'Meta reported a delivery failure.' : null,
+            ]);
+            return true;
+        });
+    }
+
+    private function reject(string $message): never
+    {
+        throw ValidationException::withMessages(['kind' => $message]);
+    }
+}

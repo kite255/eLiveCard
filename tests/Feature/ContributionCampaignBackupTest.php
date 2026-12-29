@@ -74,7 +74,7 @@ class ContributionCampaignBackupTest extends TestCase
         $this->assertCount(1, $data['Contributors']['rows']);
         $this->assertCount(2, $data['Pledge History']['rows']);
         $this->assertCount(3, $data['Payments']['rows']);
-        $this->assertCount(1, $data['SMS History']['rows']);
+        $this->assertCount(1, $data['Message History']['rows']);
         $summary = array_column($data['Campaign Summary']['rows'], 1, 0);
         $this->assertSame(150000, $summary['Total pledged (TZS)']);
         $this->assertSame(40000, $summary['Verified collected (TZS)']);

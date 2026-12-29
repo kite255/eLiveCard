@@ -18,7 +18,7 @@ class ContributionMessageSendResource extends Resource
     protected static ?string $model = ContributionMessageSend::class;
     protected static ?string $navigationIcon = 'heroicon-o-chat-bubble-left-right';
     protected static ?string $navigationGroup = 'Contribution Management';
-    protected static ?string $navigationLabel = 'SMS History';
+    protected static ?string $navigationLabel = 'Message History';
     protected static ?int $navigationSort = 7;
 
     public static function canViewAny(): bool
@@ -49,11 +49,12 @@ class ContributionMessageSendResource extends Resource
         return $table->defaultSort('id', 'desc')->columns([
             Tables\Columns\TextColumn::make('campaign.name')->label('Campaign')->searchable(),
             Tables\Columns\TextColumn::make('recipient.name')->label('Contributor')->searchable(),
+            Tables\Columns\TextColumn::make('channel')->badge()->formatStateUsing(fn (string $state): string => $state === 'sms' ? 'SMS' : 'WhatsApp'),
             Tables\Columns\TextColumn::make('kind')->label('Message')->formatStateUsing(fn (string $state): string => ContributionMessageSend::kinds()[$state] ?? $state),
             Tables\Columns\TextColumn::make('language')->label('Language')->formatStateUsing(fn (string $state): string => $state === 'sw' ? 'Kiswahili' : 'English'),
             Tables\Columns\TextColumn::make('status')->badge()->color(fn (string $state): string => match ($state) {
-                'delivered' => 'success',
-                'submitted', 'logged' => 'info',
+                'delivered', 'read' => 'success',
+                'submitted', 'sent', 'logged' => 'info',
                 'failed', 'review_required' => 'danger',
                 default => 'warning',
             }),
@@ -61,17 +62,19 @@ class ContributionMessageSendResource extends Resource
             Tables\Columns\TextColumn::make('requester.name')->label('Requested by'),
             Tables\Columns\TextColumn::make('created_at')->label('Requested at')->dateTime('d M Y H:i'),
             Tables\Columns\TextColumn::make('submitted_at')->dateTime('d M Y H:i')->placeholder('—'),
+            Tables\Columns\TextColumn::make('checked_at')->label('Status checked at')->dateTime('d M Y H:i')->placeholder('—'),
             Tables\Columns\TextColumn::make('error')->wrap()->placeholder('—'),
         ])->filters([
+            Tables\Filters\SelectFilter::make('channel')->options(['sms' => 'SMS', 'whatsapp' => 'WhatsApp']),
             Tables\Filters\SelectFilter::make('kind')->options(ContributionMessageSend::kinds()),
             Tables\Filters\SelectFilter::make('status')->options(array_combine(
-                ['queued', 'processing', 'submitted', 'pending', 'delivered', 'logged', 'skipped', 'failed', 'review_required'],
-                ['Queued', 'Processing', 'Submitted', 'Pending', 'Delivered', 'Log only', 'Skipped', 'Failed', 'Review required']
+                ['queued', 'processing', 'submitted', 'sent', 'pending', 'delivered', 'read', 'logged', 'skipped', 'failed', 'review_required'],
+                ['Queued', 'Processing', 'Submitted', 'Sent', 'Pending', 'Delivered', 'Read', 'Log only', 'Skipped', 'Failed', 'Review required']
             )),
         ])->actions([
             Tables\Actions\Action::make('refresh_delivery')->label('Check Delivery')->icon('heroicon-o-arrow-path')
                 ->visible(fn (ContributionMessageSend $record): bool => static::canView($record)
-                    && filled($record->provider_message_id) && in_array($record->status, ['submitted', 'pending'], true))
+                    && $record->channel === 'sms' && filled($record->provider_message_id) && in_array($record->status, ['submitted', 'pending'], true))
                 ->action(function (ContributionMessageSend $record): void {
                     $result = app(ContributionSmsService::class)->refreshDelivery($record, auth()->user());
                     Notification::make()->title($result)->send();

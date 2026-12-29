@@ -74,12 +74,12 @@ class ContributionCampaignBackupService
                     fn ($r): array => [(string) $r->id, $r->name, (int) $r->report_pledged, (int) $r->report_paid,
                         (int) $r->report_outstanding, (int) $r->report_pending, ContributionReportService::statuses()[$r->report_status]],
                 ],
-                'SMS History' => [
-                    ['Message ID', 'Contributor ID', 'Message type', 'Language', 'Status', 'Requested by (user ID)', 'Requested at', 'Submitted at', 'Last checked at', 'Schedule ID'],
+                'Message History' => [
+                    ['Message ID', 'Contributor ID', 'Channel', 'Message type', 'Language', 'Status', 'Requested by (user ID)', 'Requested at', 'Submitted at', 'Last checked at', 'Schedule ID'],
                     DB::table('contribution_message_sends')->where('contribution_campaign_id', $id)
-                        ->select('id', 'contribution_recipient_id', 'kind', 'language', 'status', 'requested_by', 'created_at',
+                        ->select('id', 'contribution_recipient_id', 'channel', 'kind', 'language', 'status', 'requested_by', 'created_at',
                             'submitted_at', 'checked_at', 'contribution_reminder_schedule_id')->orderBy('id'),
-                    fn ($r): array => [(string) $r->id, (string) $r->contribution_recipient_id, ContributionMessageSend::kinds()[$r->kind] ?? $r->kind,
+                    fn ($r): array => [(string) $r->id, (string) $r->contribution_recipient_id, $r->channel, ContributionMessageSend::kinds()[$r->kind] ?? $r->kind,
                         $r->language, $r->status, self::idOrNull($r->requested_by), $r->created_at, $r->submitted_at, $r->checked_at,
                         self::idOrNull($r->contribution_reminder_schedule_id)],
                 ],
@@ -130,7 +130,7 @@ class ContributionCampaignBackupService
                 ['Contributors', count($data['Contributors']['rows'])],
                 ['Pledge revisions', count($data['Pledge History']['rows'])],
                 ['Payment records', count($data['Payments']['rows'])],
-                ['SMS records', count($data['SMS History']['rows'])],
+                ['Message records', count($data['Message History']['rows'])],
                 ['Total pledged (TZS)', $campaign->supportsPledges() ? $totals['pledged'] : null],
                 ['Verified collected (TZS)', $campaign->supportsPledges() ? $totals['paid'] : null],
                 ['Outstanding (TZS)', $campaign->supportsPledges() ? $totals['outstanding'] : null],

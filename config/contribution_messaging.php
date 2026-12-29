@@ -6,4 +6,22 @@ return [
     'allow_live' => env('CONTRIBUTION_SMS_ALLOW_LIVE', false),
     'scheduled_enabled' => env('CONTRIBUTION_SMS_SCHEDULED_ENABLED', false),
     'test_phone' => env('CONTRIBUTION_SMS_TEST_PHONE'),
+
+    // New contribution templates have independent flags from legacy WhatsApp cards.
+    'whatsapp_enabled' => env('CONTRIBUTION_WA_ENABLED', false),
+    'whatsapp_allow_live' => env('CONTRIBUTION_WA_ALLOW_LIVE', false),
+    'whatsapp_mode' => env('CONTRIBUTION_WA_MODE', 'log'),
+    'whatsapp_test_phone' => env('CONTRIBUTION_WA_TEST_PHONE'),
+    'whatsapp_languages' => [
+        'sw' => env('CONTRIBUTION_WA_LANGUAGE_SW', 'sw'),
+        'en' => env('CONTRIBUTION_WA_LANGUAGE_EN', 'en'),
+    ],
+    // Configure only after matching the exact approved Meta body parameter order.
+    'whatsapp_templates' => [
+        'pledge_request' => ['sw' => env('CONTRIBUTION_WA_PLEDGE_REQUEST_SW'), 'en' => env('CONTRIBUTION_WA_PLEDGE_REQUEST_EN')],
+        'pledge_confirmation' => ['sw' => env('CONTRIBUTION_WA_PLEDGE_CONFIRMATION_SW'), 'en' => env('CONTRIBUTION_WA_PLEDGE_CONFIRMATION_EN')],
+        'payment_acknowledgement' => ['sw' => env('CONTRIBUTION_WA_PAYMENT_ACK_SW'), 'en' => env('CONTRIBUTION_WA_PAYMENT_ACK_EN')],
+        'outstanding_reminder' => ['sw' => env('CONTRIBUTION_WA_OUTSTANDING_REMINDER_SW'), 'en' => env('CONTRIBUTION_WA_OUTSTANDING_REMINDER_EN')],
+        'thank_you' => ['sw' => env('CONTRIBUTION_WA_THANK_YOU_SW'), 'en' => env('CONTRIBUTION_WA_THANK_YOU_EN')],
+    ],
 ];

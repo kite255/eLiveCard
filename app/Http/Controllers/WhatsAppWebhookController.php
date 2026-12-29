@@ -341,6 +341,14 @@ class WhatsAppWebhookController extends Controller
             return;
         }
 
+        // A contextual reply to a contribution-management template is not an
+        // invitation RSVP or contribution-card comment. Pledges use the private form.
+        $contextId = $message['context']['id'] ?? null;
+        if (is_string($contextId) && $contextId !== '' && Schema::hasColumn('contribution_message_sends', 'channel')
+            && \App\Models\ContributionMessageSend::query()->where('channel', 'whatsapp')->where('provider_message_id', $contextId)->exists()) {
+            return;
+        }
+
         /*
          * New eLive Card payload format:
          *
@@ -371,6 +379,26 @@ class WhatsAppWebhookController extends Controller
          * free-text reply with the most recent contribution message sent to
          * this phone number before attempting the invitee RSVP workflow.
          */
+        if (! $shortCode && Schema::hasColumn('contribution_message_sends', 'channel')) {
+            // Without an explicit reply context, a free-text reply following a
+            // newer pledge message is ambiguous. Do not attach it to an older card.
+            $latestContribution = \App\Models\ContributionMessageSend::query()
+                ->where('channel', 'whatsapp')->where('phone', $fromPhone)
+                ->whereIn('status', ['submitted', 'sent', 'delivered', 'read'])
+                ->whereNotNull('provider_message_id')->latest('submitted_at')->first();
+            if ($latestContribution) {
+                $latestLegacy = Schema::hasTable('message_logs')
+                    ? DB::table('message_logs')->where('channel', 'whatsapp')
+                        ->whereRaw("REPLACE(REPLACE(REPLACE(phone, '+', ''), ' ', ''), '-', '') = ?", [$fromPhone])
+                        ->whereNotNull('provider_message_id')->whereNotIn('status', ['received', 'replied'])
+                        ->latest('created_at')->value('created_at')
+                    : null;
+                if (! $latestLegacy || $latestContribution->submitted_at?->gte(Carbon::parse($latestLegacy))) {
+                    return;
+                }
+            }
+        }
+
         if (! $shortCode) {
             $contributionRecipient =
                 $this->findContributionRecipientForIncomingMessage(
@@ -1232,6 +1260,12 @@ class WhatsAppWebhookController extends Controller
         );
 
         if ($messageId === '') {
+            return;
+        }
+
+        // New contribution management receipts are isolated from legacy cards.
+        if (Schema::hasColumn('contribution_message_sends', 'channel')
+            && app(\App\Services\ContributionWhatsAppService::class)->applyDeliveryStatus($status, $sourceMetadata)) {
             return;
         }
 
