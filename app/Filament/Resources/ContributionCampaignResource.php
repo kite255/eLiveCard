@@ -89,6 +89,7 @@ class ContributionCampaignResource extends Resource
     {
         return $form->schema([
             Forms\Components\Section::make('Campaign Information')
+                ->extraAttributes(['class' => 'elive-contribution-campaign-section'])
                 ->description('Basic details about your contribution campaign.')
                 ->schema([
                     Forms\Components\Select::make('mode')
@@ -119,7 +120,7 @@ class ContributionCampaignResource extends Resource
                     Forms\Components\Select::make('status')
                         ->options(ContributionCampaign::statuses())
                         ->default(ContributionCampaign::STATUS_DRAFT)
-                        ->required()->native(false),
+                        ->required()->native(true),
                 ])->columns(2),
 
             Forms\Components\Section::make('Pledge Settings')
@@ -213,6 +214,7 @@ class ContributionCampaignResource extends Resource
                 ])->collapsible(),
 
             Forms\Components\Section::make('WhatsApp Template Assignments')
+                ->extraAttributes(['class' => 'elive-contribution-campaign-section'])
                 ->description('Inherit the system default or choose a separately registered template for this campaign.')
                 ->schema(array_map(
                     fn (string $slot, string $label) => Forms\Components\Select::make('whatsapp_template_overrides.'.$slot)
@@ -227,6 +229,7 @@ class ContributionCampaignResource extends Resource
                 ))->columns(2)->collapsible(),
 
             Forms\Components\Section::make('Legacy Contribution Card Delivery')
+                ->extraAttributes(['class' => 'elive-contribution-campaign-section'])
                 ->visible(fn (Forms\Get $get): bool => $get('mode') !== ContributionCampaign::MODE_PLEDGES)
                 ->description('Fallback card settings are used only when no registered card template is assigned.')
                 ->schema([

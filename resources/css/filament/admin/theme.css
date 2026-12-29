@@ -533,6 +533,11 @@
     box-shadow: none;
 }
 
+.fi-section.elive-contribution-campaign-section {
+    /* Keep enhanced selects and date pickers visible beyond the section edge. */
+    overflow: visible;
+}
+
 .fi-section-header {
     border-bottom-color: var(--elive-border);
 }
