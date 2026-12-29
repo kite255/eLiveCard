@@ -38,7 +38,7 @@ class ContributionWhatsAppService
             abort_unless(ContributionAccess::allows($campaign, $actor->fresh(), ContributionAccess::COMMUNICATION), 403);
             $this->eligibility->checkEligibility($campaign, $record, $data['kind']);
             $phone = $this->checkedPhone($record->phone);
-            [$template, $language, $sender, $layout, $buttonBase] = $this->definition($data['kind'], $data['language']);
+            [$template, $language, $sender, $layout, $buttonBase] = $this->definition($campaign, $data['kind'], $data['language']);
 
             $existing = $record->messageSends()->where('request_key', $data['request_key'])->first();
             if ($existing) {
@@ -81,7 +81,7 @@ class ContributionWhatsAppService
                 if ($this->checkedPhone($recipient->phone) !== $send->phone) {
                     $this->reject('Contributor phone changed after queueing.');
                 }
-                [$template, $language, $sender, $layout, $buttonBase] = $this->definition($send->kind, $send->language);
+                [$template, $language, $sender, $layout, $buttonBase] = $this->definition($campaign, $send->kind, $send->language);
                 if ($template !== $send->template_name || $language !== $send->template_language || $sender !== $send->provider_sender_id
                     || $layout !== ($send->template_layout ?? 'body') || $buttonBase !== $send->button_base_url) {
                     $this->reject('The WhatsApp template or sender changed after queueing.');
@@ -153,15 +153,16 @@ class ContributionWhatsAppService
     }
 
     /** @return array{string, string, string|null, string, string|null} */
-    private function definition(string $kind, string $language): array
+    private function definition(ContributionCampaign $campaign, string $kind, string $language): array
     {
-        $template = (string) config("contribution_messaging.whatsapp_templates.{$kind}.{$language}");
-        $code = (string) config("contribution_messaging.whatsapp_languages.{$language}");
+        $assigned = ContributionWhatsAppTemplateRegistry::assignment($campaign, $kind.'_'.$language);
+        $template = $assigned?->name ?? (string) config("contribution_messaging.whatsapp_templates.{$kind}.{$language}");
+        $code = $assigned?->language_code ?? (string) config("contribution_messaging.whatsapp_languages.{$language}");
         if (! preg_match('/^[a-z0-9_]{1,255}$/D', $template) || ! preg_match('/^[a-z]{2}(?:_[A-Z]{2})?$/D', $code)) {
             $this->reject('Configure the exact approved WhatsApp template and language first.');
         }
         $layout = $kind === 'pledge_request' ? 'image_button' : 'body';
-        $buttonBase = $layout === 'image_button' ? (string) config('contribution_messaging.whatsapp_pledge_button_base') : null;
+        $buttonBase = $layout === 'image_button' ? ($assigned?->button_base_url ?? (string) config('contribution_messaging.whatsapp_pledge_button_base')) : null;
         if ($buttonBase !== null && ! preg_match('#^https://[A-Za-z0-9.-]+/p/$#D', $buttonBase)) {
             $this->reject('Configure the approved HTTPS pledge button base, ending in /p/.');
         }

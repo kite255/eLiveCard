@@ -36,7 +36,7 @@ class ContributionPanelProvider extends PanelProvider
             ->homeUrl(fn (): string => \App\Filament\Resources\ContributionReportResource::canViewAny()
                 ? \App\Filament\Resources\ContributionReportResource::getUrl('index', panel: 'contributions')
                 : ContributionCampaignResource::getUrl('index', panel: 'contributions'))
-            ->resources([ContributionCampaignResource::class, ContributionPaymentResource::class, \App\Filament\Resources\ContributionMessageSendResource::class, \App\Filament\Resources\ContributionReminderScheduleResource::class, \App\Filament\Resources\ContributionReportResource::class, \App\Filament\Resources\ContributionContributorReportResource::class])
+            ->resources([\App\Filament\Resources\ContributionWhatsAppTemplateResource::class, ContributionCampaignResource::class, ContributionPaymentResource::class, \App\Filament\Resources\ContributionMessageSendResource::class, \App\Filament\Resources\ContributionReminderScheduleResource::class, \App\Filament\Resources\ContributionReportResource::class, \App\Filament\Resources\ContributionContributorReportResource::class])
             ->middleware([
                 EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class,
                 AuthenticateSession::class, ShareErrorsFromSession::class, VerifyCsrfToken::class,

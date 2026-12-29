@@ -340,7 +340,11 @@ class WhatsAppApiCloudService
         $languageCode = $templateName === config('whatsapp_templates.contribution.name')
             ? config('whatsapp_templates.contribution.language')
             : ($campaign->whatsapp_language_code ?: MessageTemplate::LANGUAGE_SWAHILI);
-        if (WhatsAppPurposeRouter::enabled()) {
+        $assigned = ContributionWhatsAppTemplateRegistry::assignment($campaign, 'card');
+        if ($assigned) {
+            $templateName = $assigned->name;
+            $languageCode = $assigned->language_code;
+        } elseif (WhatsAppPurposeRouter::enabled()) {
             $configured = WhatsAppPurposeRouter::template('contribution');
             if (! $configured) {
                 throw new RuntimeException('The configured contribution template is unavailable.');
@@ -351,7 +355,7 @@ class WhatsAppApiCloudService
         $components = [$this->imageHeaderComponent($imageUrl)];
 
         // contribution_plain has a static body: Meta rejects unexpected body parameters.
-        if ($templateName !== 'contribution_plain') {
+        if ($assigned ? $assigned->body_parameters === 1 : $templateName !== 'contribution_plain') {
             $components[] = [
                 'type' => 'body',
                 'parameters' => [$this->textParameter($recipient->name)],

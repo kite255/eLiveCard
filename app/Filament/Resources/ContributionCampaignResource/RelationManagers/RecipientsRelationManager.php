@@ -250,7 +250,7 @@ class RecipientsRelationManager extends RelationManager
                             ->whereNotIn('whatsapp_status', ['submitted', 'sent', 'delivered', 'read', 'replied'])
                             ->whereNotIn('send_status', ['sent', 'submitted', 'delivered', 'read'])
                             ->eachById(function (ContributionRecipient $recipient) use (&$count): void {
-                                SendContributionCardJob::dispatch($recipient->id);
+                                SendContributionCardJob::dispatchFor($recipient);
                                 $count++;
                             });
                         Notification::make()->title("{$count} WhatsApp contribution card(s) queued")->success()->send();
@@ -295,7 +295,7 @@ class RecipientsRelationManager extends RelationManager
                     ->icon('heroicon-o-paper-airplane')->color('success')->requiresConfirmation()
                     ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && $record->generation_status === ContributionRecipient::STATUS_GENERATED)
                     ->action(function (ContributionRecipient $record): void {
-                        SendContributionCardJob::dispatch($record->id);
+                        SendContributionCardJob::dispatchFor($record);
                         Notification::make()->title('WhatsApp delivery queued')->success()->send();
                     }),
                 Tables\Actions\Action::make('send_contribution_sms')
@@ -485,7 +485,7 @@ class RecipientsRelationManager extends RelationManager
                         ->label('Send Selected via WhatsApp')->icon('heroicon-o-paper-airplane')->color('success')->requiresConfirmation()
                         ->action(function (Collection $records): void {
                             $records->filter(fn (ContributionRecipient $record): bool => filled($record->generated_card_path))
-                                ->each(fn (ContributionRecipient $record) => SendContributionCardJob::dispatch($record->id));
+                                ->each(fn (ContributionRecipient $record) => SendContributionCardJob::dispatchFor($record));
                         })->deselectRecordsAfterCompletion(),
                     Tables\Actions\BulkAction::make('download_selected')
                     ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))

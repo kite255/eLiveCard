@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\ContributionRecipient;
 use App\Services\WhatsAppApiCloudService;
+use App\Services\ContributionWhatsAppTemplateRegistry;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -27,9 +28,15 @@ class SendContributionCardJob implements ShouldBeUnique, ShouldQueue
         return (string) $this->recipientId;
     }
 
-    public function __construct(public int $recipientId)
+    public function __construct(public int $recipientId, public ?int $assignedTemplateId = null, public bool $snapshotCaptured = false)
     {
         $this->onQueue(self::QUEUE);
+    }
+
+    public static function dispatchFor(ContributionRecipient $recipient): void
+    {
+        $assigned = ContributionWhatsAppTemplateRegistry::assignment($recipient->campaign, 'card');
+        self::dispatch($recipient->id, $assigned?->id, true);
     }
 
     public function middleware(): array
@@ -42,6 +49,10 @@ class SendContributionCardJob implements ShouldBeUnique, ShouldQueue
         $recipient = ContributionRecipient::with('campaign.event')->find($this->recipientId);
 
         if ($recipient && $recipient->campaign?->supportsCards()) {
+            if (($this->snapshotCaptured ?? false) && ContributionWhatsAppTemplateRegistry::assignment($recipient->campaign, 'card')?->id !== ($this->assignedTemplateId ?? null)) {
+                $this->failed(new \RuntimeException('Card template assignment changed after queueing. Review and resend.'));
+                return;
+            }
             $service->sendContributionRecipient($recipient);
         }
     }

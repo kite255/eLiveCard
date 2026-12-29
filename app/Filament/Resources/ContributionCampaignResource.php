@@ -212,12 +212,26 @@ class ContributionCampaignResource extends Resource
                         ->imagePreviewHeight('180'),
                 ])->collapsible(),
 
-            Forms\Components\Section::make('WhatsApp Delivery')
+            Forms\Components\Section::make('WhatsApp Template Assignments')
+                ->description('Inherit the system default or choose a separately registered template for this campaign.')
+                ->schema(array_map(
+                    fn (string $slot, string $label) => Forms\Components\Select::make('whatsapp_template_overrides.'.$slot)
+                        ->label($label)->placeholder('Use system default')
+                        ->options(fn (): array => \App\Services\ContributionWhatsAppTemplateRegistry::options($slot))
+                        ->helperText(fn (): string => 'Default: '.\App\Services\ContributionWhatsAppTemplateRegistry::defaultLabel($slot))
+                        ->visible(fn (Forms\Get $get): bool => $slot === 'card'
+                            ? $get('mode') !== ContributionCampaign::MODE_PLEDGES : $get('mode') !== ContributionCampaign::MODE_CARDS)
+                        ->searchable()->native(false),
+                    array_keys(\App\Services\ContributionWhatsAppTemplateRegistry::slots()),
+                    array_values(\App\Services\ContributionWhatsAppTemplateRegistry::slots()),
+                ))->columns(2)->collapsible(),
+
+            Forms\Components\Section::make('Legacy Contribution Card Delivery')
                 ->visible(fn (Forms\Get $get): bool => $get('mode') !== ContributionCampaign::MODE_PLEDGES)
-                ->description('The backend selects the contribution template automatically when automatic routing is enabled.')
+                ->description('Fallback card settings are used only when no registered card template is assigned.')
                 ->schema([
                     Forms\Components\Placeholder::make('automatic_contribution_template')
-                        ->label('Automatic WhatsApp Template')
+                        ->label('Configured fallback template')
                         ->content(fn () => config('whatsapp_templates.contribution.name').' ('.config('whatsapp_templates.contribution.language').')')
                         ->visible(fn () => \App\Services\WhatsAppPurposeRouter::enabled()),
                     Forms\Components\Select::make('whatsapp_template_name')

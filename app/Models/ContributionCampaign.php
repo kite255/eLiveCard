@@ -56,12 +56,14 @@ class ContributionCampaign extends Model
         'name_font_family',
         'name_font_weight',
         'name_text_align',
+        'whatsapp_template_overrides',
         'whatsapp_template_name',
         'whatsapp_language_code',
         'status',
     ];
 
     protected $casts = [
+        'whatsapp_template_overrides' => 'array',
         'event_id' => 'integer',
         'include_member_name' => 'boolean',
         'created_by' => 'integer',
@@ -81,6 +83,7 @@ class ContributionCampaign extends Model
     {
         static::saving(function (self $campaign): void {
             ContributionPledgeSettings::validateAndNormalize($campaign);
+            \App\Services\ContributionWhatsAppTemplateRegistry::validateOverrides($campaign);
             if ($campaign->isDirty('pledge_whatsapp_image') && filled($campaign->pledge_whatsapp_image)) {
                 if (! $campaign->exists || ! preg_match(
                     '#^contribution-campaigns/'.preg_quote((string) $campaign->id, '#').'/pledge-whatsapp/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png)$#iD',
@@ -103,6 +106,13 @@ class ContributionCampaign extends Model
                 if ($campaign->isDirty('event_id')) {
                     throw \Illuminate\Validation\ValidationException::withMessages(['event_id' => 'The associated event cannot be changed after pledge management is enabled.']);
                 }
+            }
+        });
+        static::saved(function (self $campaign): void {
+            if ($campaign->wasChanged('whatsapp_template_overrides') || ($campaign->wasRecentlyCreated && $campaign->whatsapp_template_overrides)) {
+                \App\Services\AuditLogService::record(action: 'contribution.campaign_whatsapp_templates_changed',
+                    subject: $campaign, eventId: $campaign->event_id, description: 'Campaign WhatsApp assignments updated.',
+                    newValues: ['template_ids' => $campaign->whatsapp_template_overrides], userId: auth()->id());
             }
         });
     }
