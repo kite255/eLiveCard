@@ -269,6 +269,11 @@ class ContributionCampaignResource extends Resource
                     ->options(ContributionCampaign::statuses()),
             ])
             ->actions([
+                Tables\Actions\Action::make('financial_report')->label('Report')->icon('heroicon-o-chart-bar')
+                    ->visible(fn (ContributionCampaign $record): bool => ContributionReportResource::canView($record))
+                    ->url(fn (ContributionCampaign $record): string => ContributionContributorReportResource::getUrl('index', [
+                        'tableFilters' => ['contribution_campaign_id' => ['value' => $record->id]],
+                    ])),
                 Tables\Actions\ViewAction::make(),
                 Tables\Actions\EditAction::make(),
                 Tables\Actions\DeleteAction::make(),

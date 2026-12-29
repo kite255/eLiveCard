@@ -76,6 +76,12 @@ Route::post('/p/{token}', [ContributionPledgeController::class, 'store'])
     ->middleware(['throttle:15,1', 'cache.headers:no_store'])
     ->name('contribution.pledge.store');
 
+// Authenticated, campaign-scoped finance export; no invitation-panel permission required.
+Route::get('/contribution-reports/{campaign}/balances.csv', \App\Http\Controllers\ContributionReportExportController::class)
+    ->whereNumber('campaign')
+    ->middleware(['auth', 'throttle:15,1', 'cache.headers:no_store'])
+    ->name('contribution.reports.csv');
+
 Route::view('/about', 'pages.about')
     ->name('about');
 

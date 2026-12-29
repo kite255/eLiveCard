@@ -1,0 +1,140 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Resources\ContributionContributorReportResource;
+use App\Filament\Resources\ContributionReportResource;
+use App\Models\ContributionCampaign;
+use App\Models\ContributionRecipient;
+use App\Models\User;
+use App\Services\ContributionCommitteeService;
+use App\Services\ContributionPaymentService;
+use App\Services\ContributionPledgeService;
+use App\Services\ContributionReportService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class ContributionReportTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function user(string $role = User::ROLE_CONTRIBUTION_MANAGER): User
+    {
+        return User::factory()->create(['role' => $role, 'is_active' => true]);
+    }
+
+    private function campaign(User $owner, string $name = 'Church Fund'): ContributionCampaign
+    {
+        return ContributionCampaign::create(['created_by' => $owner->id, 'name' => $name,
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE]);
+    }
+
+    private function recipient(ContributionCampaign $campaign, string $name): ContributionRecipient
+    {
+        return $campaign->recipients()->create(['name' => $name, 'phone' => '2557'.fake()->unique()->numerify('########')]);
+    }
+
+    private function pay(ContributionRecipient $recipient, User $actor, int $amount)
+    {
+        return app(ContributionPaymentService::class)->record($recipient, $actor, [
+            'amount' => $amount, 'method' => 'cash', 'payment_date' => today()->toDateString(),
+            'request_key' => (string) Str::uuid(),
+        ]);
+    }
+
+    public function test_current_pledges_and_verified_payments_are_aggregated_without_cross_contributor_netting(): void
+    {
+        $owner = $this->user();
+        $campaign = $this->campaign($owner);
+        $a = $this->recipient($campaign, 'Partial');
+        $b = $this->recipient($campaign, 'Exceeded');
+        $c = $this->recipient($campaign, 'Direct');
+        $this->recipient($campaign, 'No pledge');
+
+        $pledges = app(ContributionPledgeService::class);
+        $old = $pledges->recordAdmin($a, $owner, 100000, 0);
+        $pledges->recordAdmin($a, $owner, 150000, $old->id);
+        $pledges->recordAdmin($b, $owner, 100000, 0);
+
+        $this->pay($a, $owner, 30000);
+        $this->pay($a, $owner, 20000);
+        $reversed = $this->pay($a, $owner, 10000);
+        app(ContributionPaymentService::class)->reverse($reversed, $owner, 'Incorrect receipt');
+        $this->pay($b, $owner, 160000);
+        $this->pay($c, $owner, 25000);
+        $campaign->update(['payment_verification_mode' => ContributionCampaign::PAYMENT_APPROVAL]);
+        $this->pay($a, $owner, 45000);
+
+        $service = app(ContributionReportService::class);
+        $row = $service->campaignReports($owner)->whereKey($campaign->id)->sole();
+        $this->assertSame(250000, (int) $row->report_pledged);
+        $this->assertSame(235000, (int) $row->report_paid);
+        $this->assertSame(100000, (int) $row->report_outstanding);
+        $this->assertSame(45000, (int) $row->report_pending);
+        $this->assertSame(4, (int) $row->report_contributors);
+        $this->assertSame(2, (int) $row->report_pledges);
+        $this->assertSame(1, (int) $row->report_settled);
+
+        $totals = $service->totals($owner);
+        $this->assertSame(100000, (int) $totals->outstanding);
+        $this->assertSame(235000, (int) $totals->paid);
+        $partial = $service->filterStatus($service->recipients($owner), 'partial')->sole();
+        $this->assertSame($a->id, $partial->id);
+        $this->assertSame(150000, (int) $partial->report_pledged);
+        $this->assertSame(50000, (int) $partial->report_paid);
+    }
+
+    public function test_empty_campaign_has_zero_totals_and_card_only_is_excluded(): void
+    {
+        $owner = $this->user();
+        $campaign = $this->campaign($owner);
+        ContributionCampaign::create(['name' => 'Cards', 'created_by' => $owner->id,
+            'mode' => ContributionCampaign::MODE_CARDS, 'template_image' => 'cards/template.png',
+            'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $service = app(ContributionReportService::class);
+        $row = $service->campaignReports($owner)->sole();
+        $this->assertSame($campaign->id, $row->id);
+        $this->assertSame(0, (int) $row->report_pledged);
+        $this->assertSame(0, (int) $row->report_outstanding);
+    }
+
+    public function test_report_viewer_only_sees_assigned_financial_campaigns_and_can_export(): void
+    {
+        $owner = $this->user();
+        $viewer = $this->user(User::ROLE_CONTRIBUTION_STAFF);
+        $campaign = $this->campaign($owner);
+        $other = $this->campaign($this->user(), 'Private campaign');
+        $recipient = $this->recipient($campaign, '=1+1');
+        $this->recipient($other, 'Other contributor');
+        app(ContributionCommitteeService::class)->assign($campaign, $owner, ['email' => $viewer->email, 'role' => 'viewer']);
+        $service = app(ContributionReportService::class);
+
+        $this->actingAs($viewer);
+        $this->assertTrue(ContributionReportResource::canViewAny());
+        $this->assertFalse(ContributionReportResource::canEdit($campaign));
+        $this->assertSame([$campaign->id], $service->campaignReports($viewer)->pluck('contribution_campaigns.id')->all());
+        $this->assertSame([$recipient->id], ContributionContributorReportResource::getEloquentQuery()->pluck('contribution_recipients.id')->all());
+
+        $response = $this->get(route('contribution.reports.csv', ['campaign' => $campaign->id]));
+        $response->assertOk()->assertDownload('contribution-balances-'.$campaign->id.'.csv');
+        $content = $response->streamedContent();
+        $this->assertStringContainsString("'=1+1", $content);
+        $this->assertStringNotContainsString('Other contributor', $content);
+        $this->assertStringNotContainsString($recipient->phone, $content);
+        $this->get(route('contribution.reports.csv', ['campaign' => $other->id]))->assertForbidden();
+    }
+
+    public function test_communication_officer_cannot_access_financial_reports_or_csv(): void
+    {
+        $owner = $this->user();
+        $staff = $this->user(User::ROLE_CONTRIBUTION_STAFF);
+        $campaign = $this->campaign($owner);
+        $this->recipient($campaign, 'Joseph');
+        app(ContributionCommitteeService::class)->assign($campaign, $owner, ['email' => $staff->email, 'role' => 'communication']);
+        $this->actingAs($staff);
+        $this->assertFalse(ContributionReportResource::canViewAny());
+        $this->assertFalse(ContributionContributorReportResource::getEloquentQuery()->exists());
+        $this->get(route('contribution.reports.csv', ['campaign' => $campaign->id]))->assertForbidden();
+    }
+}

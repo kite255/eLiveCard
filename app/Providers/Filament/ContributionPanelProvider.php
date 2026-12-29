@@ -33,8 +33,10 @@ class ContributionPanelProvider extends PanelProvider
             ->colors(['primary' => Color::hex('#213B73'), 'warning' => Color::hex('#FD9618'), 'gray' => Color::Slate])
             ->maxContentWidth(MaxWidth::Full)
             ->sidebarCollapsibleOnDesktop()
-            ->homeUrl(fn (): string => ContributionCampaignResource::getUrl('index', panel: 'contributions'))
-            ->resources([ContributionCampaignResource::class, ContributionPaymentResource::class, \App\Filament\Resources\ContributionMessageSendResource::class, \App\Filament\Resources\ContributionReminderScheduleResource::class])
+            ->homeUrl(fn (): string => \App\Filament\Resources\ContributionReportResource::canViewAny()
+                ? \App\Filament\Resources\ContributionReportResource::getUrl('index', panel: 'contributions')
+                : ContributionCampaignResource::getUrl('index', panel: 'contributions'))
+            ->resources([ContributionCampaignResource::class, ContributionPaymentResource::class, \App\Filament\Resources\ContributionMessageSendResource::class, \App\Filament\Resources\ContributionReminderScheduleResource::class, \App\Filament\Resources\ContributionReportResource::class, \App\Filament\Resources\ContributionContributorReportResource::class])
             ->middleware([
                 EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class,
                 AuthenticateSession::class, ShareErrorsFromSession::class, VerifyCsrfToken::class,
