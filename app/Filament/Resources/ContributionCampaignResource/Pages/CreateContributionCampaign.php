@@ -18,7 +18,7 @@ class CreateContributionCampaign extends CreateRecord
 
     protected function getRedirectUrl(): string
     {
-        if (! $this->record->include_member_name) {
+        if (! $this->record->supportsCards() || ! $this->record->include_member_name) {
             return ContributionCampaignResource::getUrl('edit', ['record' => $this->record]);
         }
 

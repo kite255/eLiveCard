@@ -15,9 +15,14 @@ class ContributionCampaign extends Model
     public const STATUS_PAUSED = 'paused';
     public const STATUS_COMPLETED = 'completed';
 
+    public const MODE_CARDS = 'cards';
+    public const MODE_PLEDGES = 'pledges';
+    public const MODE_FULL = 'full';
+
     public const MAX_PLEDGE_AMOUNT = 999999999999;
 
     protected $attributes = [
+        'mode' => self::MODE_CARDS,
         'minimum_pledge_enabled' => false,
         'quick_pledge_amounts_enabled' => false,
     ];
@@ -26,6 +31,7 @@ class ContributionCampaign extends Model
         'event_id',
         'created_by',
         'campaign_type',
+        'mode',
         'description',
         'deadline',
         'target_amount',
@@ -69,7 +75,45 @@ class ContributionCampaign extends Model
     {
         static::saving(function (self $campaign): void {
             ContributionPledgeSettings::validateAndNormalize($campaign);
+            \Illuminate\Support\Facades\Validator::make(['mode' => $campaign->mode], [
+                'mode' => ['required', \Illuminate\Validation\Rule::in(array_keys(self::modes()))],
+            ])->validate();
+            if ($campaign->supportsCards() && blank($campaign->template_image)) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['template_image' => 'Card-enabled campaigns require a card template.']);
+            }
+            if ($campaign->exists && $campaign->getOriginal('mode') !== self::MODE_CARDS) {
+                if ($campaign->isDirty('mode') && ! $campaign->supportsPledges()) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['mode' => 'Pledge-enabled campaigns must retain pledge management.']);
+                }
+                if ($campaign->isDirty('event_id')) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['event_id' => 'The associated event cannot be changed after pledge management is enabled.']);
+                }
+            }
         });
+    }
+
+    public static function modes(): array
+    {
+        return [
+            self::MODE_CARDS => 'Contribution Cards Only',
+            self::MODE_PLEDGES => 'Pledge Management Only',
+            self::MODE_FULL => 'Full Contribution Management',
+        ];
+    }
+
+    public function supportsCards(): bool
+    {
+        return in_array($this->mode, [self::MODE_CARDS, self::MODE_FULL], true);
+    }
+
+    public function supportsPledges(): bool
+    {
+        return in_array($this->mode, [self::MODE_PLEDGES, self::MODE_FULL], true);
+    }
+
+    public function acceptsPledges(): bool
+    {
+        return $this->supportsPledges() && $this->status === self::STATUS_ACTIVE;
     }
 
     public function effectiveMinimumPledgeAmount(): int
@@ -139,6 +183,11 @@ class ContributionCampaign extends Model
     public function event(): BelongsTo
     {
         return $this->belongsTo(Event::class);
+    }
+
+    public function pledges(): \Illuminate\Database\Eloquent\Relations\HasManyThrough
+    {
+        return $this->hasManyThrough(ContributionPledge::class, ContributionRecipient::class);
     }
 
     public function recipients(): HasMany

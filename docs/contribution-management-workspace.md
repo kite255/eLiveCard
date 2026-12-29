@@ -23,3 +23,11 @@ Introduce campaign-specific financial permissions, pledges, payments with verifi
 ## Validation
 
 Run `php artisan test --filter=ContributionWorkspaceAccessTest`, `php artisan test --filter=ContributionPledgeSettingsTest`, the existing contribution tests and the full suite against the staging-compatible test database before merge. Check the sidebar, standalone and event-linked creation, filtering, existing URLs, and card generation/sending in staging with real messaging disabled or safely routed to test recipients.
+
+## Phase 2 checkpoint: pledge records and links
+
+Campaign modes default to cards for existing campaigns. Pledge-only campaigns do not require a card template, and card generation/sending is guarded by mode. Full campaigns can use both. Pledge history is append-only, one current amount per recipient (latest revision), with row locks, stale-revision protection and idempotent duplicate submissions. Campaign and recipient deletion is restricted once pledge history exists. Manager-generated bearer links are stored as hashes, rotate on regeneration and are revoked when the phone changes. Copy the link from the transient notification; the raw token is not recoverable. Public pages use the official logo, English/Kiswahili, CSRF, rate limits, no-store and no-referrer. Only active pledge-enabled campaigns accept pledges. Deadlines remain informational at this checkpoint. Restrict access to reverse-proxy logs containing private links. No payment records, contribution-only roles, pledge notifications, SMS or automatic reminders are included in this checkpoint.
+
+Run `php artisan test --filter=ContributionPledgeWorkflowTest` and existing contribution tests before staging. The migration down method drops pledge history, so do not roll it back in an environment with real pledge data without a verified backup and migration plan.
+
+Pledge-enabled campaigns cannot be downgraded to cards-only or reassigned to another event; this protects the existing history and scope. Existing cards-only campaigns can be upgraded.

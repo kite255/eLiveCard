@@ -18,7 +18,7 @@ class ContributionCardService
         $recipient->loadMissing('campaign');
         $campaign = $recipient->campaign;
 
-        if (! $campaign || blank($campaign->template_image)) {
+        if (! $campaign || ! $campaign->supportsCards() || blank($campaign->template_image)) {
             throw new RuntimeException('The contribution campaign has no card template.');
         }
 

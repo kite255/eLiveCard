@@ -2,6 +2,7 @@
 
 use App\Exports\InviteeSampleExport;
 use App\Http\Controllers\CardTemplateDesignerController;
+use App\Http\Controllers\ContributionPledgeController;
 use App\Http\Controllers\GateCheckInController;
 use App\Http\Controllers\GateVerifyController;
 use App\Http\Controllers\InviteeLocationController;
@@ -64,6 +65,16 @@ Route::prefix('go/{event:gate_officer_token}')
         Route::post('/confirm', [GateCheckInController::class, 'confirm'])->name('confirm');
         Route::post('/correct', [GateCheckInController::class, 'correct'])->name('correct');
     });
+
+Route::get('/p/{token}', [ContributionPledgeController::class, 'show'])
+    ->where('token', '[a-f0-9]{64}')
+    ->middleware(['throttle:60,1', 'cache.headers:no_store'])
+    ->name('contribution.pledge.show');
+
+Route::post('/p/{token}', [ContributionPledgeController::class, 'store'])
+    ->where('token', '[a-f0-9]{64}')
+    ->middleware(['throttle:15,1', 'cache.headers:no_store'])
+    ->name('contribution.pledge.store');
 
 Route::view('/about', 'pages.about')
     ->name('about');

@@ -15,6 +15,7 @@ class EditContributionCampaign extends EditRecord
         return [
             Actions\Action::make('designer')
                 ->label('Open Designer')
+                ->visible(fn (): bool => $this->record->supportsCards())
                 ->icon('heroicon-o-cursor-arrow-rays')
                 ->color('primary')
                 ->url(ContributionCampaignResource::getUrl('designer', [

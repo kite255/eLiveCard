@@ -41,7 +41,7 @@ class SendContributionCardJob implements ShouldBeUnique, ShouldQueue
     {
         $recipient = ContributionRecipient::with('campaign.event')->find($this->recipientId);
 
-        if ($recipient) {
+        if ($recipient && $recipient->campaign?->supportsCards()) {
             $service->sendContributionRecipient($recipient);
         }
     }

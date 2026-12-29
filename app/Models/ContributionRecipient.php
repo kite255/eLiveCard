@@ -15,6 +15,17 @@ class ContributionRecipient extends Model
     public const STATUS_SENT = 'sent';
     public const STATUS_FAILED = 'failed';
 
+    protected $hidden = ['pledge_token_hash'];
+
+    protected static function booted(): void
+    {
+        static::updating(function (self $recipient): void {
+            if ($recipient->isDirty(['phone', 'contribution_campaign_id'])) {
+                $recipient->pledge_token_hash = null;
+            }
+        });
+    }
+
     protected $fillable = [
         'contribution_campaign_id',
         'event_id',
@@ -45,6 +56,16 @@ class ContributionRecipient extends Model
         'last_reply_at' => 'datetime',
         'failed_at' => 'datetime',
     ];
+
+    public function pledges(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ContributionPledge::class);
+    }
+
+    public function latestPledge(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(ContributionPledge::class)->latestOfMany();
+    }
 
     public function campaign(): BelongsTo
     {

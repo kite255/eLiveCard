@@ -74,7 +74,7 @@ class ContributionCampaignResource extends Resource
 
     public static function canDelete($record): bool
     {
-        return static::canManage($record);
+        return static::canManage($record) && ! $record->pledges()->exists();
     }
 
     private static function canManage(?ContributionCampaign $campaign): bool
@@ -111,6 +111,10 @@ class ContributionCampaignResource extends Resource
             Forms\Components\Section::make('Campaign Information')
                 ->description('Basic details about your contribution campaign.')
                 ->schema([
+                    Forms\Components\Select::make('mode')
+                        ->label('Campaign Mode')->options(ContributionCampaign::modes())
+                        ->default(ContributionCampaign::MODE_CARDS)->required()->live()
+                        ->rule(Rule::in(array_keys(ContributionCampaign::modes()))),
                     Forms\Components\Select::make('campaign_type')
                         ->label('Campaign Type')
                         ->options(ContributionCampaign::types())
@@ -138,6 +142,7 @@ class ContributionCampaignResource extends Resource
                 ])->columns(2),
 
             Forms\Components\Section::make('Pledge Settings')
+                ->visible(fn (Forms\Get $get): bool => $get('mode') !== ContributionCampaign::MODE_CARDS)
                 ->description('Optional limits and suggestions for the universal pledge form.')
                 ->schema([
                     Forms\Components\Toggle::make('minimum_pledge_enabled')
@@ -163,7 +168,9 @@ class ContributionCampaignResource extends Resource
                         ->columnSpanFull(),
                 ])->columns(2)->collapsible(),
 
-            Forms\Components\Grid::make(2)->schema([
+            Forms\Components\Grid::make(2)
+                ->visible(fn (Forms\Get $get): bool => $get('mode') !== ContributionCampaign::MODE_PLEDGES)
+                ->schema([
                 Forms\Components\Section::make('Contribution Card Template')
                     ->description('Upload a design for your contribution cards.')
                     ->schema([
@@ -198,6 +205,7 @@ class ContributionCampaignResource extends Resource
             ]),
 
             Forms\Components\Section::make('WhatsApp Delivery')
+                ->visible(fn (Forms\Get $get): bool => $get('mode') !== ContributionCampaign::MODE_PLEDGES)
                 ->description('The backend selects the contribution template automatically when automatic routing is enabled.')
                 ->schema([
                     Forms\Components\Placeholder::make('automatic_contribution_template')
@@ -238,6 +246,7 @@ class ContributionCampaignResource extends Resource
                     ->label('Type')->badge()
                     ->formatStateUsing(fn (string $state): string => ContributionCampaign::types()[$state] ?? str($state)->headline()->toString()),
                 Tables\Columns\TextColumn::make('event.title')->label('Associated Event')->placeholder('Standalone')->searchable()->sortable(),
+                Tables\Columns\TextColumn::make('mode')->badge()->formatStateUsing(fn (string $state): string => ContributionCampaign::modes()[$state] ?? $state),
                 Tables\Columns\TextColumn::make('recipients_count')->label('Members')->badge(),
                 Tables\Columns\TextColumn::make('status')->badge()->color(fn (string $state): string => match ($state) {
                     'active' => 'success', 'paused' => 'warning', 'completed' => 'info', 'draft' => 'gray', default => 'gray',
@@ -270,7 +279,12 @@ class ContributionCampaignResource extends Resource
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+                    Tables\Actions\DeleteBulkAction::make()->before(function (\Illuminate\Support\Collection $records, Tables\Actions\DeleteBulkAction $action): void {
+                        if ($records->contains(fn (ContributionCampaign $campaign): bool => ! static::canDelete($campaign))) {
+                            \Filament\Notifications\Notification::make()->title('Campaigns with pledge history cannot be deleted.')->danger()->send();
+                            $action->halt();
+                        }
+                    }),
                 ]),
             ]);
     }

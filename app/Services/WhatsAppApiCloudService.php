@@ -321,8 +321,8 @@ class WhatsAppApiCloudService
         $recipient->loadMissing('campaign.event');
         $campaign = $recipient->campaign;
 
-        if (! $campaign) {
-            throw new RuntimeException('The contribution recipient is not attached to a campaign.');
+        if (! $campaign || ! $campaign->supportsCards()) {
+            throw new RuntimeException('Contribution cards are not enabled for this campaign.');
         }
 
         if (blank($recipient->generated_card_path)
