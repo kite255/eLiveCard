@@ -19,10 +19,14 @@ class ContributionCampaign extends Model
     public const MODE_PLEDGES = 'pledges';
     public const MODE_FULL = 'full';
 
+    public const PAYMENT_DIRECT = 'direct';
+    public const PAYMENT_APPROVAL = 'approval';
+
     public const MAX_PLEDGE_AMOUNT = 999999999999;
 
     protected $attributes = [
         'mode' => self::MODE_CARDS,
+        'payment_verification_mode' => self::PAYMENT_DIRECT,
         'minimum_pledge_enabled' => false,
         'quick_pledge_amounts_enabled' => false,
     ];
@@ -35,6 +39,7 @@ class ContributionCampaign extends Model
         'description',
         'deadline',
         'target_amount',
+        'payment_verification_mode',
         'minimum_pledge_enabled',
         'minimum_pledge_amount',
         'quick_pledge_amounts_enabled',
@@ -75,8 +80,9 @@ class ContributionCampaign extends Model
     {
         static::saving(function (self $campaign): void {
             ContributionPledgeSettings::validateAndNormalize($campaign);
-            \Illuminate\Support\Facades\Validator::make(['mode' => $campaign->mode], [
+            \Illuminate\Support\Facades\Validator::make(['mode' => $campaign->mode, 'payment_verification_mode' => $campaign->payment_verification_mode], [
                 'mode' => ['required', \Illuminate\Validation\Rule::in(array_keys(self::modes()))],
+                'payment_verification_mode' => ['required', \Illuminate\Validation\Rule::in([self::PAYMENT_DIRECT, self::PAYMENT_APPROVAL])],
             ])->validate();
             if ($campaign->supportsCards() && blank($campaign->template_image)) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['template_image' => 'Card-enabled campaigns require a card template.']);
@@ -183,6 +189,11 @@ class ContributionCampaign extends Model
     public function event(): BelongsTo
     {
         return $this->belongsTo(Event::class);
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(ContributionPayment::class);
     }
 
     public function pledges(): \Illuminate\Database\Eloquent\Relations\HasManyThrough

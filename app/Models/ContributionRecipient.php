@@ -20,6 +20,9 @@ class ContributionRecipient extends Model
     protected static function booted(): void
     {
         static::updating(function (self $recipient): void {
+            if ($recipient->isDirty('contribution_campaign_id') && ($recipient->pledges()->exists() || $recipient->payments()->exists())) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['contribution_campaign_id' => 'Contributors with financial history cannot be reassigned.']);
+            }
             if ($recipient->isDirty(['phone', 'contribution_campaign_id'])) {
                 $recipient->pledge_token_hash = null;
             }
@@ -56,6 +59,43 @@ class ContributionRecipient extends Model
         'last_reply_at' => 'datetime',
         'failed_at' => 'datetime',
     ];
+
+    public function payments(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ContributionPayment::class);
+    }
+
+    public function verifiedPayments(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->payments()->where('status', ContributionPayment::STATUS_VERIFIED);
+    }
+
+    public function getVerifiedPaymentTotalAttribute(): int
+    {
+        return (int) (array_key_exists('verified_payments_sum_amount', $this->attributes)
+            ? $this->attributes['verified_payments_sum_amount']
+            : $this->verifiedPayments()->sum('amount'));
+    }
+
+    public function getOutstandingAmountAttribute(): int
+    {
+        return max(0, (int) ($this->latestPledge?->amount ?? 0) - $this->verified_payment_total);
+    }
+
+    public function getContributionStatusAttribute(): string
+    {
+        $pledged = (int) ($this->latestPledge?->amount ?? 0);
+        $paid = $this->verified_payment_total;
+
+        return match (true) {
+            $pledged === 0 && $paid === 0 => 'No pledge',
+            $pledged === 0 => 'Direct contribution',
+            $paid === 0 => 'Unpaid',
+            $paid < $pledged => 'Partially paid',
+            $paid === $pledged => 'Fully paid',
+            default => 'Exceeded pledge',
+        };
+    }
 
     public function pledges(): \Illuminate\Database\Eloquent\Relations\HasMany
     {

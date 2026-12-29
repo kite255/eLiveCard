@@ -11,6 +11,10 @@ use App\Models\ContributionCampaign;
 use App\Filament\Resources\ContributionCampaignResource;
 use App\Services\ContributionCardDownloadService;
 use App\Services\ContributionPledgeService;
+use App\Services\ContributionPaymentService;
+use App\Models\ContributionPayment;
+use App\Filament\Resources\ContributionPaymentResource;
+use Illuminate\Support\Str;
 use App\Support\WhatsAppPhone;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -65,7 +69,7 @@ class RecipientsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->with('latestPledge'))
+            ->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->with('latestPledge')->withSum('verifiedPayments', 'amount')->withExists('payments'))
             ->defaultSort('created_at', 'desc')
             ->emptyStateHeading('No committee members yet')
             ->emptyStateDescription('Import an Excel file containing name and phone columns, or add a member manually.')
@@ -74,6 +78,18 @@ class RecipientsRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('phone')->searchable()->copyable(),
                 Tables\Columns\TextColumn::make('latestPledge.amount')
                     ->label('Pledged (TZS)')->numeric()->placeholder('No pledge')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges()),
+                Tables\Columns\TextColumn::make('verified_payment_total')
+                    ->label('Paid (TZS)')->numeric()
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges()),
+                Tables\Columns\TextColumn::make('outstanding_amount')
+                    ->label('Outstanding (TZS)')->numeric()
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges()),
+                Tables\Columns\TextColumn::make('contribution_status')
+                    ->label('Contribution status')->badge()->color(fn (string $state): string => match ($state) {
+                        'Fully paid', 'Direct contribution', 'Exceeded pledge' => 'success',
+                        'Partially paid' => 'warning', 'Unpaid' => 'danger', default => 'gray',
+                    })
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges()),
                 Tables\Columns\TextColumn::make('generation_status')
                     ->label('Card')->badge()
@@ -249,6 +265,35 @@ class RecipientsRelationManager extends RelationManager
                         SendContributionCardJob::dispatch($record->id);
                         Notification::make()->title('WhatsApp delivery queued')->success()->send();
                     }),
+                Tables\Actions\Action::make('record_payment')
+                    ->label('Record Payment')->icon('heroicon-o-banknotes')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->acceptsPledges())
+                    ->fillForm(fn (): array => ['payment_date' => today()->toDateString(), 'request_key' => (string) Str::uuid()])
+                    ->form([
+                        Forms\Components\Placeholder::make('balance')->label('Outstanding balance')
+                            ->content(fn (ContributionRecipient $record): string => 'TZS '.number_format($record->fresh()->outstanding_amount)),
+                        Forms\Components\TextInput::make('amount')->label('Amount received')->prefix('TZS')
+                            ->integer()->required()->minValue(1)->maxValue(ContributionCampaign::MAX_PLEDGE_AMOUNT),
+                        Forms\Components\Select::make('method')->label('Payment method')
+                            ->options(ContributionPayment::methods())->required()->native(false)->live(),
+                        Forms\Components\DatePicker::make('payment_date')->label('Payment date')
+                            ->default(today())->maxDate(today())->required(),
+                        Forms\Components\TextInput::make('reference')->label('Transaction reference (optional)')
+                            ->maxLength(100)->visible(fn (Forms\Get $get): bool => $get('method') !== 'cash'),
+                        Forms\Components\Hidden::make('request_key'),
+                    ])
+                    ->modalSubmitActionLabel('Save Payment')
+                    ->action(function (ContributionRecipient $record, array $data): void {
+                        $payment = app(ContributionPaymentService::class)->record($record, auth()->user(), $data);
+                        Notification::make()->title($payment->status === ContributionPayment::STATUS_PENDING
+                            ? 'Payment recorded — pending verification' : 'Payment record saved')->success()->send();
+                    }),
+                Tables\Actions\Action::make('payment_history')
+                    ->label('Payment History')->icon('heroicon-o-clock')
+                    ->visible(fn (ContributionRecipient $record): bool => (bool) $record->payments_exists)
+                    ->url(fn (ContributionRecipient $record): string => ContributionPaymentResource::getUrl('index', [
+                        'tableFilters' => ['contributor' => ['value' => $record->id]],
+                    ])),
                 Tables\Actions\Action::make('record_pledge')
                     ->label('Record Pledge')->icon('heroicon-o-hand-raised')
                     ->visible(fn (): bool => $this->getOwnerRecord()->acceptsPledges())
@@ -294,7 +339,7 @@ class RecipientsRelationManager extends RelationManager
                                 ->implode(' | ')),
                     ]),
                 Tables\Actions\EditAction::make(),
-                Tables\Actions\DeleteAction::make()->visible(fn (ContributionRecipient $record): bool => $record->latestPledge === null),
+                Tables\Actions\DeleteAction::make()->visible(fn (ContributionRecipient $record): bool => $record->latestPledge === null && ! $record->payments_exists),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
@@ -319,8 +364,8 @@ class RecipientsRelationManager extends RelationManager
                         ->action(fn (Collection $records): ?BinaryFileResponse => $this->downloadCardArchive($records))
                         ->deselectRecordsAfterCompletion(),
                     Tables\Actions\DeleteBulkAction::make()->before(function (Collection $records, Tables\Actions\DeleteBulkAction $action): void {
-                        if ($records->contains(fn (ContributionRecipient $record): bool => $record->pledges()->exists())) {
-                            Notification::make()->title('Contributors with pledge history cannot be deleted.')->danger()->send();
+                        if ($records->contains(fn (ContributionRecipient $record): bool => $record->pledges()->exists() || $record->payments()->exists())) {
+                            Notification::make()->title('Contributors with financial history cannot be deleted.')->danger()->send();
                             $action->halt();
                         }
                     }),

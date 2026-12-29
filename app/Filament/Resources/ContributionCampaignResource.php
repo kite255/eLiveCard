@@ -74,7 +74,7 @@ class ContributionCampaignResource extends Resource
 
     public static function canDelete($record): bool
     {
-        return static::canManage($record) && ! $record->pledges()->exists();
+        return static::canManage($record) && ! $record->pledges()->exists() && ! $record->payments()->exists();
     }
 
     private static function canManage(?ContributionCampaign $campaign): bool
@@ -167,6 +167,19 @@ class ContributionCampaignResource extends Resource
                         ->helperText('Up to six unique amounts. If a minimum is enabled, every suggestion must meet it.')
                         ->columnSpanFull(),
                 ])->columns(2)->collapsible(),
+
+            Forms\Components\Section::make('Payment Settings')
+                ->visible(fn (Forms\Get $get): bool => $get('mode') !== ContributionCampaign::MODE_CARDS)
+                ->schema([
+                    Forms\Components\Select::make('payment_verification_mode')
+                        ->label('Payment verification')
+                        ->options([
+                            ContributionCampaign::PAYMENT_DIRECT => 'Direct verification',
+                            ContributionCampaign::PAYMENT_APPROVAL => 'Separate approval required',
+                        ])
+                        ->default(ContributionCampaign::PAYMENT_DIRECT)->required()
+                        ->helperText('Payments are recorded manually. Separate approval requires a second authorized user.'),
+                ])->collapsible(),
 
             Forms\Components\Grid::make(2)
                 ->visible(fn (Forms\Get $get): bool => $get('mode') !== ContributionCampaign::MODE_PLEDGES)
@@ -281,7 +294,7 @@ class ContributionCampaignResource extends Resource
                 Tables\Actions\BulkActionGroup::make([
                     Tables\Actions\DeleteBulkAction::make()->before(function (\Illuminate\Support\Collection $records, Tables\Actions\DeleteBulkAction $action): void {
                         if ($records->contains(fn (ContributionCampaign $campaign): bool => ! static::canDelete($campaign))) {
-                            \Filament\Notifications\Notification::make()->title('Campaigns with pledge history cannot be deleted.')->danger()->send();
+                            \Filament\Notifications\Notification::make()->title('Campaigns with financial history cannot be deleted.')->danger()->send();
                             $action->halt();
                         }
                     }),
