@@ -6,6 +6,7 @@ use App\Jobs\SendContributionSmsJob;
 use App\Models\ContributionCampaign;
 use App\Models\ContributionMessageSend;
 use App\Models\ContributionRecipient;
+use App\Models\ContributionReminderSchedule;
 use App\Models\User;
 use App\Support\ContributionAccess;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +19,7 @@ class ContributionSmsService
 {
     public function __construct(private SmsService $sms, private ContributionPledgeService $pledges) {}
 
-    public function enqueue(ContributionRecipient $recipient, User $actor, array $data): ContributionMessageSend
+    public function enqueue(ContributionRecipient $recipient, User $actor, array $data, ?ContributionReminderSchedule $schedule = null): ContributionMessageSend
     {
         $data = Validator::make($data, [
             'kind' => ['required', Rule::in(array_keys(ContributionMessageSend::kinds()))],
@@ -26,7 +27,15 @@ class ContributionSmsService
             'request_key' => ['required', 'uuid'],
         ])->validate();
 
-        return DB::transaction(function () use ($recipient, $actor, $data): ContributionMessageSend {
+        return DB::transaction(function () use ($recipient, $actor, $data, $schedule): ContributionMessageSend {
+            if ($schedule) {
+                $schedule = ContributionReminderSchedule::query()->lockForUpdate()->findOrFail($schedule->id);
+                abort_unless($schedule->status === 'dispatching' && $schedule->maySubmit()
+                    && (int) $schedule->contribution_campaign_id === (int) $recipient->contribution_campaign_id
+                    && (int) $schedule->created_by === (int) $actor->id
+                    && $data['kind'] === 'outstanding_reminder' && $data['language'] === $schedule->language
+                    && $data['request_key'] === $schedule->request_key, 403);
+            }
             $campaign = ContributionCampaign::query()->lockForUpdate()->findOrFail($recipient->contribution_campaign_id);
             $record = $campaign->recipients()->lockForUpdate()->findOrFail($recipient->id);
             abort_unless(ContributionAccess::allows($campaign, $actor->fresh(), ContributionAccess::COMMUNICATION), 403);
@@ -46,6 +55,7 @@ class ContributionSmsService
             $send = $record->messageSends()->create(array_merge($data, [
                 'contribution_campaign_id' => $campaign->id,
                 'requested_by' => $actor->id,
+                'contribution_reminder_schedule_id' => $schedule?->id,
                 'phone' => $phone,
                 'status' => 'queued',
             ]));
@@ -66,6 +76,14 @@ class ContributionSmsService
         $send = ContributionMessageSend::findOrFail($id);
         try {
             $body = DB::transaction(function () use ($send): string {
+                if ($send->contribution_reminder_schedule_id) {
+                    $schedule = ContributionReminderSchedule::query()->lockForUpdate()->findOrFail($send->contribution_reminder_schedule_id);
+                    if (! $schedule->maySubmit()
+                        || (int) $schedule->contribution_campaign_id !== (int) $send->contribution_campaign_id
+                        || (int) $schedule->created_by !== (int) $send->requested_by) {
+                        $this->reject('Scheduled reminder was cancelled, expired or disabled.');
+                    }
+                }
                 $campaign = ContributionCampaign::query()->lockForUpdate()->findOrFail($send->contribution_campaign_id);
                 $recipient = $campaign->recipients()->lockForUpdate()->findOrFail($send->contribution_recipient_id);
                 $actor = User::find($send->requested_by);

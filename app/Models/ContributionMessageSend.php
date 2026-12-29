@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class ContributionMessageSend extends Model
 {
     protected $fillable = [
-        'contribution_recipient_id', 'contribution_campaign_id', 'requested_by',
+        'contribution_recipient_id', 'contribution_campaign_id', 'requested_by', 'contribution_reminder_schedule_id',
         'request_key', 'kind', 'language', 'phone', 'status', 'provider_message_id',
         'error', 'submitted_at', 'checked_at',
     ];
@@ -24,6 +24,11 @@ class ContributionMessageSend extends Model
             'outstanding_reminder' => 'Outstanding balance reminder',
             'thank_you' => 'Thank you',
         ];
+    }
+
+    public function schedule(): BelongsTo
+    {
+        return $this->belongsTo(ContributionReminderSchedule::class, 'contribution_reminder_schedule_id');
     }
 
     public function recipient(): BelongsTo

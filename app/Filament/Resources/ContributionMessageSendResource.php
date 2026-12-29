@@ -38,7 +38,7 @@ class ContributionMessageSendResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['campaign', 'recipient', 'requester'])
+        return parent::getEloquentQuery()->with(['campaign', 'recipient', 'requester', 'schedule'])
             ->whereIn('contribution_campaign_id', ContributionAccess::scope(
                 ContributionCampaign::query(), auth()->user(), ContributionAccess::COMMUNICATION
             )->select('contribution_campaigns.id'));
@@ -57,6 +57,7 @@ class ContributionMessageSendResource extends Resource
                 'failed', 'review_required' => 'danger',
                 default => 'warning',
             }),
+            Tables\Columns\TextColumn::make('schedule.scheduled_at')->label('Scheduled for')->dateTime('d M Y H:i')->placeholder('Manual'),
             Tables\Columns\TextColumn::make('requester.name')->label('Requested by'),
             Tables\Columns\TextColumn::make('created_at')->label('Requested at')->dateTime('d M Y H:i'),
             Tables\Columns\TextColumn::make('submitted_at')->dateTime('d M Y H:i')->placeholder('—'),
