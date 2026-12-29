@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use Filament\Forms\Components\Select;
+use Filament\Tables\Filters\SelectFilter;
 use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -19,6 +21,11 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Consistent enhanced selects in both panels, including table filters.
+        // Individual components can still explicitly opt into native rendering.
+        Select::configureUsing(fn (Select $select): Select => $select->native(false));
+        SelectFilter::configureUsing(fn (SelectFilter $filter): SelectFilter => $filter->native(false));
+
         if (app()->environment(['production', 'staging'])) {
             URL::forceScheme('https');
         }
