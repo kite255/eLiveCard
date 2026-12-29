@@ -526,7 +526,8 @@
 */
 
 .fi-section {
-    overflow: hidden;
+    /* Floating controls (selects, dates and menus) need their overflow visible. */
+    overflow: visible;
     background-color: #ffffff;
     border: 1px solid var(--elive-border);
     border-radius: var(--elive-radius-lg);
@@ -655,10 +656,9 @@
 |--------------------------------------------------------------------------
 | Shared enhanced selects (Filament 3.3 / Choices)
 |--------------------------------------------------------------------------
-| Keep card and table clipping while closed; open choice lists must escape
-| rounded section and filter wrappers. Do not disable table-body scrolling.
+| Section overflow is visible, matching Filament's default. Open choice lists
+| must also escape table/filter wrappers. Do not disable table-body scrolling.
 */
-.fi-section:has(.fi-fo-select .choices.is-open),
 .fi-ta:has(.fi-fo-select .choices.is-open),
 .fi-dropdown-panel:has(.fi-fo-select .choices.is-open) {
     overflow: visible;
