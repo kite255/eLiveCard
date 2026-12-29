@@ -12,6 +12,7 @@ use App\Filament\Resources\ContributionCampaignResource;
 use App\Services\ContributionCardDownloadService;
 use App\Services\ContributionPledgeService;
 use App\Services\ContributionPaymentService;
+use App\Support\ContributionAccess;
 use App\Models\ContributionPayment;
 use App\Filament\Resources\ContributionPaymentResource;
 use Illuminate\Support\Str;
@@ -34,14 +35,34 @@ use Throwable;
 class RecipientsRelationManager extends RelationManager
 {
     protected static string $relationship = 'recipients';
-    protected static ?string $title = 'Committee Members';
-    protected static ?string $modelLabel = 'Committee Member';
-    protected static ?string $pluralModelLabel = 'Committee Members';
+    protected static ?string $title = 'Contributors';
+    protected static ?string $modelLabel = 'Contributor';
+    protected static ?string $pluralModelLabel = 'Contributors';
 
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
         return $ownerRecord instanceof ContributionCampaign
             && ContributionCampaignResource::canView($ownerRecord);
+    }
+
+    public function isReadOnly(): bool
+    {
+        // Explicit action permissions apply even on the campaign view page.
+        return false;
+    }
+
+    private array $capabilityCache = [];
+
+    private function permitted(string $capability): bool
+    {
+        return $this->capabilityCache[$capability] ??= ContributionAccess::allows($this->getOwnerRecord(), auth()->user(), $capability);
+    }
+
+    private function authorizeCapability(string $capability): void
+    {
+        $campaign = $this->getOwnerRecord()->fresh();
+        abort_unless($campaign && ContributionAccess::allows($campaign, auth()->user(), $capability)
+            && ($capability !== ContributionAccess::CARDS || $campaign->supportsCards()), 403);
     }
 
     public function form(Form $form): Form
@@ -71,26 +92,26 @@ class RecipientsRelationManager extends RelationManager
         return $table
             ->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->with('latestPledge')->withSum('verifiedPayments', 'amount')->withExists('payments'))
             ->defaultSort('created_at', 'desc')
-            ->emptyStateHeading('No committee members yet')
+            ->emptyStateHeading('No contributors yet')
             ->emptyStateDescription('Import an Excel file containing name and phone columns, or add a member manually.')
             ->columns([
                 Tables\Columns\TextColumn::make('name')->searchable()->sortable()->weight('bold'),
                 Tables\Columns\TextColumn::make('phone')->searchable()->copyable(),
                 Tables\Columns\TextColumn::make('latestPledge.amount')
                     ->label('Pledged (TZS)')->numeric()->placeholder('No pledge')
-                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges()),
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && ($this->permitted(ContributionAccess::PLEDGES) || $this->permitted(ContributionAccess::FINANCE_VIEW))),
                 Tables\Columns\TextColumn::make('verified_payment_total')
                     ->label('Paid (TZS)')->numeric()
-                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges()),
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW)),
                 Tables\Columns\TextColumn::make('outstanding_amount')
                     ->label('Outstanding (TZS)')->numeric()
-                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges()),
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW)),
                 Tables\Columns\TextColumn::make('contribution_status')
                     ->label('Contribution status')->badge()->color(fn (string $state): string => match ($state) {
                         'Fully paid', 'Direct contribution', 'Exceeded pledge' => 'success',
                         'Partially paid' => 'warning', 'Unpaid' => 'danger', default => 'gray',
                     })
-                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges()),
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW)),
                 Tables\Columns\TextColumn::make('generation_status')
                     ->label('Card')->badge()
                     ->color(fn (string $state): string => $this->statusColor($state)),
@@ -123,13 +144,17 @@ class RecipientsRelationManager extends RelationManager
             ])
             ->headerActions([
                 Tables\Actions\CreateAction::make()
-                    ->label('Add Member')
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::RECIPIENTS))
+                    ->label('Add Contributor')
                     ->mutateFormDataUsing(function (array $data): array {
                         $data['event_id'] = $this->getOwnerRecord()->event_id;
 
                         return $data;
                     }),
                 Tables\Actions\Action::make('download_sample')
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::RECIPIENTS))
                     ->label('Download Excel Sample')
                     ->icon('heroicon-o-arrow-down-tray')
                     ->action(fn () => Excel::download(
@@ -137,6 +162,8 @@ class RecipientsRelationManager extends RelationManager
                         'committee-contribution-members.xlsx'
                     )),
                 Tables\Actions\Action::make('import_excel')
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::RECIPIENTS))
                     ->label('Import Excel')
                     ->icon('heroicon-o-arrow-up-tray')
                     ->form([
@@ -184,7 +211,8 @@ class RecipientsRelationManager extends RelationManager
                             ->success()->persistent()->send();
                     }),
                 Tables\Actions\Action::make('generate_all')
-                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards())
                     ->label('Generate All Cards')->icon('heroicon-o-photo')->color('warning')
                     ->requiresConfirmation()
                     ->action(function (): void {
@@ -196,10 +224,11 @@ class RecipientsRelationManager extends RelationManager
                         Notification::make()->title("{$count} contribution card(s) queued")->success()->send();
                     }),
                 Tables\Actions\Action::make('download_all')
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
                     ->label('Download All Cards')
                     ->icon('heroicon-o-arrow-down-tray')
                     ->color('info')
-                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards() && $this->getOwnerRecord()->recipients()
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && $this->getOwnerRecord()->recipients()
                         ->whereNotNull('generated_card_path')
                         ->exists())
                     ->action(function (): ?BinaryFileResponse {
@@ -210,7 +239,8 @@ class RecipientsRelationManager extends RelationManager
                         );
                     }),
                 Tables\Actions\Action::make('send_all')
-                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards())
                     ->label('Send Generated Cards')->icon('heroicon-o-paper-airplane')->color('success')
                     ->requiresConfirmation()
                     ->action(function (): void {
@@ -228,7 +258,8 @@ class RecipientsRelationManager extends RelationManager
             ])
             ->actions([
                 Tables\Actions\Action::make('generate')
-                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards())
                     ->icon('heroicon-o-photo')->color('warning')
                     ->action(function (ContributionRecipient $record): void {
                         GenerateContributionCardJob::dispatch($record->id);
@@ -236,12 +267,13 @@ class RecipientsRelationManager extends RelationManager
                     }),
                 Tables\Actions\Action::make('preview')
                     ->icon('heroicon-o-eye')->url(fn (ContributionRecipient $record): ?string => $record->generated_card_url)
-                    ->openUrlInNewTab()->visible(fn (ContributionRecipient $record): bool => $this->getOwnerRecord()->supportsCards() && filled($record->generated_card_path)),
+                    ->openUrlInNewTab()->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && filled($record->generated_card_path)),
                 Tables\Actions\Action::make('download')
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
                     ->label('Download')
                     ->icon('heroicon-o-arrow-down-tray')
                     ->color('info')
-                    ->visible(fn (ContributionRecipient $record): bool => $this->getOwnerRecord()->supportsCards() && filled($record->generated_card_path))
+                    ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && filled($record->generated_card_path))
                     ->action(function (ContributionRecipient $record) {
                         if (! Storage::disk('public')->exists($record->generated_card_path)) {
                             Notification::make()
@@ -259,15 +291,16 @@ class RecipientsRelationManager extends RelationManager
                         );
                     }),
                 Tables\Actions\Action::make('send')
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
                     ->icon('heroicon-o-paper-airplane')->color('success')->requiresConfirmation()
-                    ->visible(fn (ContributionRecipient $record): bool => $this->getOwnerRecord()->supportsCards() && $record->generation_status === ContributionRecipient::STATUS_GENERATED)
+                    ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && $record->generation_status === ContributionRecipient::STATUS_GENERATED)
                     ->action(function (ContributionRecipient $record): void {
                         SendContributionCardJob::dispatch($record->id);
                         Notification::make()->title('WhatsApp delivery queued')->success()->send();
                     }),
                 Tables\Actions\Action::make('record_payment')
                     ->label('Record Payment')->icon('heroicon-o-banknotes')
-                    ->visible(fn (): bool => $this->getOwnerRecord()->acceptsPledges())
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::PAYMENTS) && $this->getOwnerRecord()->acceptsPledges())
                     ->fillForm(fn (): array => ['payment_date' => today()->toDateString(), 'request_key' => (string) Str::uuid()])
                     ->form([
                         Forms\Components\Placeholder::make('balance')->label('Outstanding balance')
@@ -290,13 +323,13 @@ class RecipientsRelationManager extends RelationManager
                     }),
                 Tables\Actions\Action::make('payment_history')
                     ->label('Payment History')->icon('heroicon-o-clock')
-                    ->visible(fn (ContributionRecipient $record): bool => (bool) $record->payments_exists)
+                    ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::FINANCE_VIEW) && (bool) $record->payments_exists)
                     ->url(fn (ContributionRecipient $record): string => ContributionPaymentResource::getUrl('index', [
                         'tableFilters' => ['contributor' => ['value' => $record->id]],
                     ])),
                 Tables\Actions\Action::make('record_pledge')
                     ->label('Record Pledge')->icon('heroicon-o-hand-raised')
-                    ->visible(fn (): bool => $this->getOwnerRecord()->acceptsPledges())
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::PLEDGES) && $this->getOwnerRecord()->acceptsPledges())
                     ->fillForm(fn (ContributionRecipient $record): array => [
                         'amount' => $record->latestPledge?->amount,
                         'revision' => $record->latestPledge?->id ?? 0,
@@ -312,7 +345,7 @@ class RecipientsRelationManager extends RelationManager
                     }),
                 Tables\Actions\Action::make('generate_pledge_link')
                     ->label('Generate Pledge Link')->icon('heroicon-o-link')
-                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges())
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::LINKS) && $this->getOwnerRecord()->supportsPledges())
                     ->requiresConfirmation()
                     ->modalDescription('Generating a new private link invalidates the previous one. Copy the new link from the notification.')
                     ->action(function (ContributionRecipient $record): void {
@@ -321,7 +354,7 @@ class RecipientsRelationManager extends RelationManager
                     }),
                 Tables\Actions\Action::make('revoke_pledge_link')
                     ->label('Revoke Pledge Link')->icon('heroicon-o-lock-closed')
-                    ->visible(fn (ContributionRecipient $record): bool => filled($record->pledge_token_hash))
+                    ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::LINKS) && filled($record->pledge_token_hash))
                     ->requiresConfirmation()
                     ->action(function (ContributionRecipient $record): void {
                         app(ContributionPledgeService::class)->revokeLink($record, auth()->user());
@@ -329,7 +362,7 @@ class RecipientsRelationManager extends RelationManager
                     }),
                 Tables\Actions\Action::make('pledge_history')
                     ->label('Pledge History')->icon('heroicon-o-clock')
-                    ->visible(fn (ContributionRecipient $record): bool => $record->latestPledge !== null)
+                    ->visible(fn (ContributionRecipient $record): bool => ($this->permitted(ContributionAccess::PLEDGES) || $this->permitted(ContributionAccess::FINANCE_VIEW)) && $record->latestPledge !== null)
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Close')
                     ->form([
@@ -338,32 +371,39 @@ class RecipientsRelationManager extends RelationManager
                                 ->map(fn ($entry): string => 'TZS '.number_format($entry->amount).' · '.$entry->created_at->format('d M Y H:i').' · '.$entry->source)
                                 ->implode(' | ')),
                     ]),
-                Tables\Actions\EditAction::make(),
-                Tables\Actions\DeleteAction::make()->visible(fn (ContributionRecipient $record): bool => $record->latestPledge === null && ! $record->payments_exists),
+                Tables\Actions\EditAction::make()->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::RECIPIENTS)),
+                Tables\Actions\DeleteAction::make()->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::RECIPIENTS) && $record->latestPledge === null && ! $record->payments_exists)
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::RECIPIENTS)),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
                     Tables\Actions\BulkAction::make('generate_selected')
-                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards())
                         ->label('Generate Selected')->icon('heroicon-o-photo')
                         ->action(function (Collection $records): void {
                             $records->each(fn (ContributionRecipient $record) => GenerateContributionCardJob::dispatch($record->id));
                         })->deselectRecordsAfterCompletion(),
                     Tables\Actions\BulkAction::make('send_selected')
-                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards())
                         ->label('Send Selected via WhatsApp')->icon('heroicon-o-paper-airplane')->color('success')->requiresConfirmation()
                         ->action(function (Collection $records): void {
                             $records->filter(fn (ContributionRecipient $record): bool => filled($record->generated_card_path))
                                 ->each(fn (ContributionRecipient $record) => SendContributionCardJob::dispatch($record->id));
                         })->deselectRecordsAfterCompletion(),
                     Tables\Actions\BulkAction::make('download_selected')
-                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards())
                         ->label('Download Selected Cards')
                         ->icon('heroicon-o-arrow-down-tray')
                         ->color('info')
                         ->action(fn (Collection $records): ?BinaryFileResponse => $this->downloadCardArchive($records))
                         ->deselectRecordsAfterCompletion(),
-                    Tables\Actions\DeleteBulkAction::make()->before(function (Collection $records, Tables\Actions\DeleteBulkAction $action): void {
+                    Tables\Actions\DeleteBulkAction::make()->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))
+                        ->before(function (Collection $records, Tables\Actions\DeleteBulkAction $action): void {
+                        $this->authorizeCapability(ContributionAccess::RECIPIENTS);
                         if ($records->contains(fn (ContributionRecipient $record): bool => $record->pledges()->exists() || $record->payments()->exists())) {
                             Notification::make()->title('Contributors with financial history cannot be deleted.')->danger()->send();
                             $action->halt();

@@ -76,10 +76,13 @@ class UserResource extends Resource
                         Forms\Components\Select::make('role')
                             ->label('User Role')
                             ->options(User::roles())
+                            ->rule(\Illuminate\Validation\Rule::in(array_keys(User::roles())))
                             ->required()
                             ->native(false)
                             ->default(User::ROLE_EVENT_ADMIN)
                             ->helperText('Choose what this user is allowed to access.'),
+
+                        Forms\Components\Toggle::make('is_active')->label('Active account')->default(true),
 
                         Forms\Components\TextInput::make('password')
                             ->label('Password')
@@ -148,7 +151,7 @@ class UserResource extends Resource
                 ]),
             ])
             ->emptyStateHeading('No users yet')
-            ->emptyStateDescription('Create users for Super Admin, Event Admin, and Check-in Officer.')
+            ->emptyStateDescription('Create users for event or contribution management.')
             ->emptyStateIcon('heroicon-o-users');
     }
 

@@ -137,7 +137,7 @@ Route::get('/i/{shortCode}/media/{photo}', [InviteeMediaController::class, 'gues
 
 Route::get('/admin/invitee-media/{photo}', [InviteeMediaController::class, 'organizer'])
     ->whereNumber('photo')
-    ->middleware(['auth', 'throttle:120,1', 'cache.headers:no_store'])
+    ->middleware(['auth', \App\Http\Middleware\RestrictContributionOnly::class, 'throttle:120,1', 'cache.headers:no_store'])
     ->name('admin.invitee-media');
 
 Route::post('/i/{shortCode}/photo', [InviteePageController::class, 'storePhoto'])
@@ -299,7 +299,7 @@ Route::get('/gate/verify/{token}', [GateVerifyController::class, 'show'])
 | Authenticated Admin/User Routes
 |--------------------------------------------------------------------------
 */
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', \App\Http\Middleware\RestrictContributionOnly::class])->group(function () {
     /*
     |--------------------------------------------------------------------------
     | Invitee Sample Excel Download

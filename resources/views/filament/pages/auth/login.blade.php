@@ -20,8 +20,11 @@
                     <h1>Welcome Back</h1>
 
                     <p>
-                        Manage invitations, RSVP responses, invitee lists,
-                        QR check-ins, card sending, and event reports in one secure platform.
+                        @if (filament()->getCurrentPanel()?->getId() === 'contributions')
+                            Manage contribution campaigns, pledges, payments and committee access in one secure workspace.
+                        @else
+                            Manage invitations, RSVP responses, invitee lists, QR check-ins, card sending, and event reports in one secure platform.
+                        @endif
                     </p>
                 </div>
             </div>
@@ -45,6 +48,9 @@
 
                     <p class="elive-footer-text">
                         Authorized users only.
+                        @if (filament()->getCurrentPanel()?->getId() === 'admin')
+                            <a href="{{ url('/contributions/login') }}">Contribution workspace sign in</a>
+                        @endif
                     </p>
                 </div>
             </div>

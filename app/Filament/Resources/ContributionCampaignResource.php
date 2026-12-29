@@ -8,6 +8,8 @@ use App\Models\CardTemplatePlaceholder;
 use App\Models\ContributionCampaign;
 use App\Models\Event;
 use App\Rules\AllowedCardTemplateDimensions;
+use App\Support\ContributionAccess;
+use App\Filament\Resources\ContributionCampaignResource\RelationManagers\CommitteeRelationManager;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
@@ -28,66 +30,44 @@ class ContributionCampaignResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        $query = parent::getEloquentQuery()->with('event')->withCount('recipients');
-        $user = auth()->user();
-
-        if (! $user || ! $user->is_active || ! $user->canSendMessages()) {
-            return $query->whereRaw('1 = 0');
-        }
-
-        if ($user->isSuperAdmin()) {
-            return $query;
-        }
-
-        return $query->where(function (Builder $campaigns) use ($user): void {
-            $campaigns->where('created_by', $user->id)
-                ->orWhereHas('event', function (Builder $events) use ($user): void {
-                    $events->where('user_id', $user->id)
-                        ->orWhereHas('assignedUsers', function (Builder $assigned) use ($user): void {
-                            $assigned->where('users.id', $user->id)
-                                ->where('event_user.role', 'event_admin')
-                                ->where('event_user.is_active', true);
-                        });
-                });
-        });
+        return ContributionAccess::scope(
+            parent::getEloquentQuery()->with('event')->withCount('recipients'),
+            auth()->user()
+        );
     }
 
     public static function canViewAny(): bool
     {
-        return (bool) (auth()->user()?->is_active && auth()->user()?->canSendMessages());
+        return ContributionAccess::eligible(auth()->user());
     }
 
     public static function canCreate(): bool
     {
-        return static::canViewAny();
+        return ContributionAccess::canCreate(auth()->user());
     }
 
     public static function canView($record): bool
     {
-        return static::canManage($record);
+        return $record instanceof ContributionCampaign && ContributionAccess::allows($record, auth()->user(), ContributionAccess::VIEW);
     }
 
     public static function canEdit($record): bool
     {
-        return static::canManage($record);
+        return $record instanceof ContributionCampaign && ContributionAccess::allows($record, auth()->user(), ContributionAccess::SETTINGS);
     }
 
     public static function canDelete($record): bool
     {
-        return static::canManage($record) && ! $record->pledges()->exists() && ! $record->payments()->exists();
-    }
-
-    private static function canManage(?ContributionCampaign $campaign): bool
-    {
-        $user = auth()->user();
-        return $user && $user->is_active && $campaign
-            && ($user->canSendMessages() ?? false)
-            && ($user->isSuperAdmin() || $campaign->created_by === $user->id || $campaign->event?->canBeManagedBy($user));
+        return $record instanceof ContributionCampaign && ContributionAccess::allows($record, auth()->user(), ContributionAccess::DELETE)
+            && ! $record->pledges()->exists() && ! $record->payments()->exists();
     }
 
     private static function eventOptions(): array
     {
         $user = auth()->user();
+        if (! $user?->canManageEvents()) {
+            return [];
+        }
 
         return Event::query()
             ->when(! $user?->isSuperAdmin(), function (Builder $query) use ($user): void {
@@ -123,6 +103,7 @@ class ContributionCampaignResource extends Resource
                     Forms\Components\Select::make('event_id')
                         ->label('Associated Event (Optional)')
                         ->helperText('Optional. Leave blank for an independent campaign such as a church fundraiser.')
+                        ->disabled(fn (?ContributionCampaign $record): bool => ! auth()->user()?->canManageEvents() || ($record && ! ContributionAccess::owner($record, auth()->user())))
                         ->options(fn (): array => static::eventOptions())
                         ->rule(fn () => Rule::in(array_keys(static::eventOptions())))
                         ->searchable()->preload(),
@@ -251,6 +232,7 @@ class ContributionCampaignResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->recordUrl(fn (ContributionCampaign $record): string => static::getUrl(static::canEdit($record) ? 'edit' : 'view', ['record' => $record]))
             ->defaultSort('created_at', 'desc')
             ->columns([
                 Tables\Columns\ImageColumn::make('template_image')->label('Template')->disk('public')->height(70),
@@ -287,6 +269,7 @@ class ContributionCampaignResource extends Resource
                     ->options(ContributionCampaign::statuses()),
             ])
             ->actions([
+                Tables\Actions\ViewAction::make(),
                 Tables\Actions\EditAction::make(),
                 Tables\Actions\DeleteAction::make(),
             ])
@@ -304,7 +287,7 @@ class ContributionCampaignResource extends Resource
 
     public static function getRelations(): array
     {
-        return [RecipientsRelationManager::class];
+        return [RecipientsRelationManager::class, CommitteeRelationManager::class];
     }
 
     public static function getPages(): array
@@ -312,6 +295,7 @@ class ContributionCampaignResource extends Resource
         return [
             'index' => Pages\ListContributionCampaigns::route('/'),
             'create' => Pages\CreateContributionCampaign::route('/create'),
+            'view' => Pages\ViewContributionCampaign::route('/{record}'),
             'edit' => Pages\EditContributionCampaign::route('/{record}/edit'),
             'designer' => Pages\ContributionCampaignDesigner::route('/{record}/designer'),
         ];

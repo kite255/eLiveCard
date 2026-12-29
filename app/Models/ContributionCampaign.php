@@ -191,6 +191,11 @@ class ContributionCampaign extends Model
         return $this->belongsTo(Event::class);
     }
 
+    public function committee(): HasMany
+    {
+        return $this->hasMany(ContributionCampaignMember::class);
+    }
+
     public function payments(): HasMany
     {
         return $this->hasMany(ContributionPayment::class);

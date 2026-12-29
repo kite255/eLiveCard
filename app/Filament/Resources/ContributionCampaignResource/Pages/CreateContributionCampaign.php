@@ -11,7 +11,11 @@ class CreateContributionCampaign extends CreateRecord
 
     protected function mutateFormDataBeforeCreate(array $data): array
     {
+        abort_unless(\App\Support\ContributionAccess::canCreate(auth()->user()), 403);
         $data['created_by'] = auth()->id();
+        if (! auth()->user()?->canManageEvents()) {
+            unset($data['event_id']);
+        }
 
         return $data;
     }

@@ -6,6 +6,7 @@ use App\Models\ContributionCampaign;
 use App\Models\ContributionPayment;
 use App\Models\ContributionRecipient;
 use App\Models\User;
+use App\Support\ContributionAccess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -16,16 +17,12 @@ class ContributionPaymentService
 {
     public static function canManage(ContributionCampaign $campaign, ?User $actor): bool
     {
-        return $actor && $actor->is_active && $actor->canSendMessages()
-            && ($actor->isSuperAdmin() || $campaign->created_by === $actor->id
-                || ($campaign->event && $actor->canManageEvent($campaign->event)));
+        return ContributionAccess::allows($campaign, $actor, ContributionAccess::PAYMENTS);
     }
 
     public static function canReverse(ContributionCampaign $campaign, ?User $actor): bool
     {
-        return self::canManage($campaign, $actor)
-            && ($actor->isSuperAdmin() || $campaign->created_by === $actor->id
-                || ($campaign->event && $actor->ownsEvent($campaign->event)));
+        return ContributionAccess::allows($campaign, $actor, ContributionAccess::REVERSE);
     }
 
     public function record(ContributionRecipient $recipient, User $actor, array $input): ContributionPayment

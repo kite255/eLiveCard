@@ -7,6 +7,7 @@ use App\Models\ContributionPledge;
 use App\Models\ContributionRecipient;
 use App\Models\User;
 use App\Support\ContributionPledgeSettings;
+use App\Support\ContributionAccess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -16,7 +17,7 @@ class ContributionPledgeService
     {
         return DB::transaction(function () use ($recipient, $actor): string {
             [$campaign, $locked] = $this->lockRecipient($recipient);
-            $this->authorizeManager($campaign, $actor);
+            abort_unless(ContributionAccess::allows($campaign, $actor, ContributionAccess::LINKS), 403);
             abort_unless($campaign->supportsPledges(), 404);
 
             $token = bin2hex(random_bytes(32));
@@ -30,7 +31,7 @@ class ContributionPledgeService
     {
         DB::transaction(function () use ($recipient, $actor): void {
             [$campaign, $locked] = $this->lockRecipient($recipient);
-            $this->authorizeManager($campaign, $actor);
+            abort_unless(ContributionAccess::allows($campaign, $actor, ContributionAccess::LINKS), 403);
             $locked->forceFill(['pledge_token_hash' => null])->save();
         });
     }
@@ -64,7 +65,7 @@ class ContributionPledgeService
     {
         return DB::transaction(function () use ($recipient, $actor, $amount, $revision): ContributionPledge {
             [$campaign, $locked] = $this->lockRecipient($recipient);
-            $this->authorizeManager($campaign, $actor);
+            abort_unless(ContributionAccess::allows($campaign, $actor, ContributionAccess::PLEDGES), 403);
             abort_unless($campaign->acceptsPledges(), 404);
 
             return $this->append($campaign, $locked, $amount, $revision, 'admin', $actor->id);
@@ -77,13 +78,6 @@ class ContributionPledgeService
         $locked = $campaign->recipients()->lockForUpdate()->findOrFail($recipient->id);
 
         return [$campaign, $locked];
-    }
-
-    private function authorizeManager(ContributionCampaign $campaign, User $actor): void
-    {
-        abort_unless($actor->is_active && $actor->canSendMessages()
-            && ($actor->isSuperAdmin() || $campaign->created_by === $actor->id
-                || ($campaign->event && $actor->canManageEvent($campaign->event))), 403);
     }
 
     private function append(ContributionCampaign $campaign, ContributionRecipient $recipient, mixed $amount, mixed $revision, string $source, ?int $actor): ContributionPledge

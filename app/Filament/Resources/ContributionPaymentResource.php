@@ -4,6 +4,8 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\ContributionPaymentResource\Pages;
 use App\Models\ContributionPayment;
+use App\Models\ContributionCampaign;
+use App\Support\ContributionAccess;
 use App\Services\ContributionPaymentService;
 use Filament\Forms;
 use Filament\Notifications\Notification;
@@ -23,7 +25,7 @@ class ContributionPaymentResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return ContributionCampaignResource::canViewAny();
+        return ContributionAccess::eligible(auth()->user()) && ContributionAccess::scope(ContributionCampaign::query(), auth()->user(), ContributionAccess::FINANCE_VIEW)->exists();
     }
 
     public static function canCreate(): bool
@@ -43,12 +45,12 @@ class ContributionPaymentResource extends Resource
 
     public static function canView($record): bool
     {
-        return $record instanceof ContributionPayment && ContributionPaymentService::canManage($record->campaign, auth()->user());
+        return $record instanceof ContributionPayment && ContributionAccess::allows($record->campaign, auth()->user(), ContributionAccess::FINANCE_VIEW);
     }
 
     private static function campaignIds(): Builder
     {
-        return ContributionCampaignResource::getEloquentQuery()->select('contribution_campaigns.id');
+        return ContributionAccess::scope(ContributionCampaign::query(), auth()->user(), ContributionAccess::FINANCE_VIEW)->select('contribution_campaigns.id');
     }
 
     public static function getEloquentQuery(): Builder
@@ -79,7 +81,7 @@ class ContributionPaymentResource extends Resource
             Tables\Columns\TextColumn::make('reversal_reason')->wrap()->toggleable(isToggledHiddenByDefault: true),
         ])->filters([
             Tables\Filters\SelectFilter::make('contribution_campaign_id')->label('Campaign')
-                ->options(fn (): array => ContributionCampaignResource::getEloquentQuery()->orderBy('name')->pluck('name', 'id')->all()),
+                ->options(fn (): array => ContributionAccess::scope(ContributionCampaign::query(), auth()->user(), ContributionAccess::FINANCE_VIEW)->orderBy('name')->pluck('name', 'id')->all()),
             Tables\Filters\SelectFilter::make('contributor')
                 ->relationship('recipient', 'name', fn (Builder $query): Builder => $query->whereIn('contribution_campaign_id', static::campaignIds()))
                 ->searchable(),
