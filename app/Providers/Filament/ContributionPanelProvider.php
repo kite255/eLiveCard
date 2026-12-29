@@ -34,7 +34,7 @@ class ContributionPanelProvider extends PanelProvider
             ->maxContentWidth(MaxWidth::Full)
             ->sidebarCollapsibleOnDesktop()
             ->homeUrl(fn (): string => ContributionCampaignResource::getUrl('index', panel: 'contributions'))
-            ->resources([ContributionCampaignResource::class, ContributionPaymentResource::class])
+            ->resources([ContributionCampaignResource::class, ContributionPaymentResource::class, \App\Filament\Resources\ContributionMessageSendResource::class])
             ->middleware([
                 EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class,
                 AuthenticateSession::class, ShareErrorsFromSession::class, VerifyCsrfToken::class,

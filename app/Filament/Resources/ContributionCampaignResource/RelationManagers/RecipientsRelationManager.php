@@ -298,6 +298,23 @@ class RecipientsRelationManager extends RelationManager
                         SendContributionCardJob::dispatch($record->id);
                         Notification::make()->title('WhatsApp delivery queued')->success()->send();
                     }),
+                Tables\Actions\Action::make('send_contribution_sms')
+                    ->label('Send SMS')->icon('heroicon-o-chat-bubble-left-right')
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->acceptsPledges())
+                    ->fillForm(fn (): array => ['language' => 'sw', 'request_key' => (string) Str::uuid()])
+                    ->form([
+                        Forms\Components\Select::make('kind')->label('Message type')
+                            ->options(\App\Models\ContributionMessageSend::kinds())->required(),
+                        Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])->required(),
+                        Forms\Components\Hidden::make('request_key'),
+                    ])
+                    ->modalDescription('Send to this contributor using their saved phone number. Only verified payments are included.')
+                    ->modalSubmitActionLabel('Queue SMS')
+                    ->action(function (ContributionRecipient $record, array $data): void {
+                        $this->authorizeCapability(ContributionAccess::COMMUNICATION);
+                        $send = app(\App\Services\ContributionSmsService::class)->enqueue($record, auth()->user(), $data);
+                        Notification::make()->title('SMS record: '.$send->fresh()->status)->success()->send();
+                    }),
                 Tables\Actions\Action::make('record_payment')
                     ->label('Record Payment')->icon('heroicon-o-banknotes')
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::PAYMENTS) && $this->getOwnerRecord()->acceptsPledges())
@@ -378,6 +395,36 @@ class RecipientsRelationManager extends RelationManager
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\BulkAction::make('sms_selected')
+                        ->label('Send Selected SMS')->icon('heroicon-o-chat-bubble-left-right')
+                        ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->acceptsPledges())
+                        ->fillForm(fn (): array => ['language' => 'sw', 'request_key' => (string) Str::uuid()])
+                        ->form([
+                            Forms\Components\Select::make('kind')->options(\App\Models\ContributionMessageSend::kinds())->required(),
+                            Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])->required(),
+                            Forms\Components\Hidden::make('request_key'),
+                        ])
+                        ->modalDescription('Queue eligible selected contributors only. Maximum 200 per operation.')
+                        ->action(function (Collection $records, array $data): void {
+                            $this->authorizeCapability(ContributionAccess::COMMUNICATION);
+                            if ($records->count() > 200) {
+                                throw ValidationException::withMessages(['kind' => 'Select at most 200 contributors.']);
+                            }
+                            $accepted = 0;
+                            $skipped = 0;
+                            foreach ($records as $record) {
+                                abort_unless($record->contribution_campaign_id === $this->getOwnerRecord()->id, 403);
+                                try {
+                                    app(\App\Services\ContributionSmsService::class)->enqueue($record, auth()->user(), $data);
+                                    $accepted++;
+                                } catch (ValidationException) {
+                                    $skipped++;
+                                }
+                            }
+                            Notification::make()->title("SMS requests accepted: {$accepted}; skipped: {$skipped}")
+                                ->body($skipped ? 'Check campaign status, test phone, existing requests and balances before trying skipped contributors.' : 'Check SMS History for delivery status.')
+                                ->color($skipped ? 'warning' : 'success')->send();
+                        })->deselectRecordsAfterCompletion(),
                     Tables\Actions\BulkAction::make('generate_selected')
                     ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards())

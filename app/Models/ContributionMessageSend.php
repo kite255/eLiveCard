@@ -1,0 +1,43 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class ContributionMessageSend extends Model
+{
+    protected $fillable = [
+        'contribution_recipient_id', 'contribution_campaign_id', 'requested_by',
+        'request_key', 'kind', 'language', 'phone', 'status', 'provider_message_id',
+        'error', 'submitted_at', 'checked_at',
+    ];
+
+    protected $casts = ['submitted_at' => 'datetime', 'checked_at' => 'datetime'];
+
+    public static function kinds(): array
+    {
+        return [
+            'pledge_request' => 'Pledge request',
+            'pledge_confirmation' => 'Pledge confirmation',
+            'payment_acknowledgement' => 'Payment acknowledgement',
+            'outstanding_reminder' => 'Outstanding balance reminder',
+            'thank_you' => 'Thank you',
+        ];
+    }
+
+    public function recipient(): BelongsTo
+    {
+        return $this->belongsTo(ContributionRecipient::class, 'contribution_recipient_id');
+    }
+
+    public function campaign(): BelongsTo
+    {
+        return $this->belongsTo(ContributionCampaign::class, 'contribution_campaign_id');
+    }
+
+    public function requester(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'requested_by');
+    }
+}

@@ -21,7 +21,29 @@ class ContributionPledgeService
             abort_unless($campaign->supportsPledges(), 404);
 
             $token = bin2hex(random_bytes(32));
-            $locked->forceFill(['pledge_token_hash' => hash('sha256', $token)])->save();
+            $locked->forceFill(['pledge_token_hash' => hash('sha256', $token), 'pledge_token_secret' => $token])->save();
+
+            return route('contribution.pledge.show', ['token' => $token]);
+        });
+    }
+
+    // Reuse an existing link rather than invalidating a previously sent SMS.
+    public function messagingLink(ContributionRecipient $recipient, User $actor): string
+    {
+        return DB::transaction(function () use ($recipient, $actor): string {
+            [$campaign, $locked] = $this->lockRecipient($recipient);
+            abort_unless(ContributionAccess::allows($campaign, $actor, ContributionAccess::COMMUNICATION), 403);
+            abort_unless($campaign->acceptsPledges(), 404);
+
+            if ($locked->pledge_token_hash) {
+                $token = $locked->pledge_token_secret;
+                if (! $token || ! hash_equals($locked->pledge_token_hash, hash('sha256', $token))) {
+                    throw ValidationException::withMessages(['kind' => 'Regenerate the existing private link before sending.']);
+                }
+            } else {
+                $token = bin2hex(random_bytes(32));
+                $locked->forceFill(['pledge_token_hash' => hash('sha256', $token), 'pledge_token_secret' => $token])->save();
+            }
 
             return route('contribution.pledge.show', ['token' => $token]);
         });
@@ -32,7 +54,7 @@ class ContributionPledgeService
         DB::transaction(function () use ($recipient, $actor): void {
             [$campaign, $locked] = $this->lockRecipient($recipient);
             abort_unless(ContributionAccess::allows($campaign, $actor, ContributionAccess::LINKS), 403);
-            $locked->forceFill(['pledge_token_hash' => null])->save();
+            $locked->forceFill(['pledge_token_hash' => null, 'pledge_token_secret' => null])->save();
         });
     }
 

@@ -15,16 +15,17 @@ class ContributionRecipient extends Model
     public const STATUS_SENT = 'sent';
     public const STATUS_FAILED = 'failed';
 
-    protected $hidden = ['pledge_token_hash'];
+    protected $hidden = ['pledge_token_hash', 'pledge_token_secret'];
 
     protected static function booted(): void
     {
         static::updating(function (self $recipient): void {
-            if ($recipient->isDirty('contribution_campaign_id') && ($recipient->pledges()->exists() || $recipient->payments()->exists())) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['contribution_campaign_id' => 'Contributors with financial history cannot be reassigned.']);
+            if ($recipient->isDirty('contribution_campaign_id') && ($recipient->pledges()->exists() || $recipient->payments()->exists() || $recipient->messageSends()->exists())) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['contribution_campaign_id' => 'Contributors with financial or messaging history cannot be reassigned.']);
             }
             if ($recipient->isDirty(['phone', 'contribution_campaign_id'])) {
                 $recipient->pledge_token_hash = null;
+                $recipient->pledge_token_secret = null;
             }
         });
     }
@@ -52,6 +53,7 @@ class ContributionRecipient extends Model
     protected $casts = [
         'contribution_campaign_id' => 'integer',
         'event_id' => 'integer',
+        'pledge_token_secret' => 'encrypted',
         'generated_at' => 'datetime',
         'sent_at' => 'datetime',
         'delivered_at' => 'datetime',
@@ -59,6 +61,11 @@ class ContributionRecipient extends Model
         'last_reply_at' => 'datetime',
         'failed_at' => 'datetime',
     ];
+
+    public function messageSends(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ContributionMessageSend::class);
+    }
 
     public function payments(): \Illuminate\Database\Eloquent\Relations\HasMany
     {

@@ -14,6 +14,7 @@ class ContributionAccess
     public const PLEDGES = 'pledges';
     public const LINKS = 'links';
     public const CARDS = 'cards';
+    public const COMMUNICATION = 'communication';
     public const FINANCE_VIEW = 'finance_view';
     public const PAYMENTS = 'payments';
     public const COMMITTEE = 'committee';
@@ -29,10 +30,10 @@ class ContributionAccess
     private static function capabilities(): array
     {
         return [
-            'manager' => [self::VIEW, self::SETTINGS, self::RECIPIENTS, self::PLEDGES, self::LINKS, self::CARDS, self::FINANCE_VIEW, self::PAYMENTS],
+            'manager' => [self::VIEW, self::SETTINGS, self::RECIPIENTS, self::PLEDGES, self::LINKS, self::CARDS, self::COMMUNICATION, self::FINANCE_VIEW, self::PAYMENTS],
             'treasurer' => [self::VIEW, self::FINANCE_VIEW, self::PAYMENTS],
             'secretary' => [self::VIEW, self::RECIPIENTS, self::PLEDGES, self::LINKS],
-            'communication' => [self::VIEW, self::CARDS, self::LINKS],
+            'communication' => [self::VIEW, self::CARDS, self::LINKS, self::COMMUNICATION],
             'viewer' => [self::VIEW, self::FINANCE_VIEW],
         ];
     }
