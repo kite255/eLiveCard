@@ -18,7 +18,7 @@ class EditContributionCampaign extends EditRecord
             unset($data['event_id']);
         }
 
-        return $data;
+        return \App\Support\ContributionWhatsAppAssignmentForm::prepare($data, $this->record);
     }
 
     protected function getHeaderActions(): array

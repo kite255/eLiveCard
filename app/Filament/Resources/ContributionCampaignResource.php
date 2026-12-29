@@ -9,6 +9,10 @@ use App\Models\ContributionCampaign;
 use App\Models\Event;
 use App\Rules\AllowedCardTemplateDimensions;
 use App\Support\ContributionAccess;
+use App\Support\ContributionWhatsAppAssignmentForm as AssignmentForm;
+use App\Services\ContributionWhatsAppTemplateRegistry as TemplateRegistry;
+use App\Models\ContributionMessageSend;
+use Illuminate\Support\HtmlString;
 use App\Filament\Resources\ContributionCampaignResource\RelationManagers\CommitteeRelationManager;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -212,28 +216,42 @@ class ContributionCampaignResource extends Resource
                         ->imagePreviewHeight('180'),
                 ])->collapsible(),
 
-            Forms\Components\Section::make('WhatsApp Template Assignments')
-                ->description('Inherit the system default or choose a separately registered template for this campaign.')
-                ->schema(array_map(
-                    fn (string $slot, string $label) => Forms\Components\Select::make('whatsapp_template_overrides.'.$slot)
-                        ->label($label)->placeholder('Use system default')
-                        ->options(fn (): array => \App\Services\ContributionWhatsAppTemplateRegistry::options($slot))
-                        ->helperText(fn (): string => 'Default: '.\App\Services\ContributionWhatsAppTemplateRegistry::defaultLabel($slot))
-                        ->visible(fn (Forms\Get $get): bool => $slot === 'card'
-                            ? $get('mode') !== ContributionCampaign::MODE_PLEDGES : $get('mode') !== ContributionCampaign::MODE_CARDS)
-                        ->searchable()->native(false),
-                    array_keys(\App\Services\ContributionWhatsAppTemplateRegistry::slots()),
-                    array_values(\App\Services\ContributionWhatsAppTemplateRegistry::slots()),
-                ))->columns(2)->collapsible(),
-
-            Forms\Components\Section::make('Legacy Contribution Card Delivery')
-                ->visible(fn (Forms\Get $get): bool => $get('mode') !== ContributionCampaign::MODE_PLEDGES)
-                ->description('Fallback card settings are used only when no registered card template is assigned.')
+            Forms\Components\Section::make('WhatsApp Templates')
                 ->schema([
-                    Forms\Components\Placeholder::make('automatic_contribution_template')
-                        ->label('Configured fallback template')
-                        ->content(fn () => config('whatsapp_templates.contribution.name').' ('.config('whatsapp_templates.contribution.language').')')
-                        ->visible(fn () => \App\Services\WhatsAppPurposeRouter::enabled()),
+                    Forms\Components\Radio::make('whatsapp_assignment_mode')
+                        ->label('Template selection')
+                        ->options([
+                            AssignmentForm::DEFAULT => 'Use system default templates',
+                            AssignmentForm::CUSTOM => 'Customize templates for this campaign',
+                        ])
+                        ->default(AssignmentForm::DEFAULT)
+                        ->afterStateHydrated(fn (Forms\Components\Radio $component, ?ContributionCampaign $record) => $component->state(AssignmentForm::selection($record)))
+                        ->required()->live()
+                        ->rule(Rule::in([AssignmentForm::DEFAULT, AssignmentForm::CUSTOM]))
+                        ->helperText('Saving with system defaults removes campaign-specific assignments.'),
+                    Forms\Components\Placeholder::make('whatsapp_default_summary')
+                        ->label('Current default templates')
+                        ->content(fn (Forms\Get $get): HtmlString => new HtmlString(view('filament.contributions.whatsapp-defaults', [
+                            'mode' => $get('mode'),
+                        ])->render()))
+                        ->visible(fn (Forms\Get $get): bool => $get('whatsapp_assignment_mode') !== AssignmentForm::CUSTOM),
+                    static::templateAssignmentSelect('card', 'Contribution card')
+                        ->live()
+                        ->visible(fn (Forms\Get $get): bool => $get('whatsapp_assignment_mode') === AssignmentForm::CUSTOM
+                            && $get('mode') !== ContributionCampaign::MODE_PLEDGES),
+                    Forms\Components\Tabs::make('Message language')->tabs([
+                        Forms\Components\Tabs\Tab::make('Kiswahili')
+                            ->schema(static::messageTemplateFields('sw'))->columns(2),
+                        Forms\Components\Tabs\Tab::make('English')
+                            ->schema(static::messageTemplateFields('en'))->columns(2),
+                    ])->visible(fn (Forms\Get $get): bool => $get('whatsapp_assignment_mode') === AssignmentForm::CUSTOM
+                        && $get('mode') !== ContributionCampaign::MODE_CARDS),
+                ])->collapsible(),
+
+            Forms\Components\Section::make('Card delivery fallback')
+                ->visible(fn (Forms\Get $get): bool => AssignmentForm::showLegacyFallback((string) $get('mode'), $get('whatsapp_assignment_mode'), $get('whatsapp_template_overrides.card')))
+                ->description('Used only when no registered contribution card template is assigned.')
+                ->schema([
                     Forms\Components\Select::make('whatsapp_template_name')
                         ->visible(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
                         ->dehydrated(fn () => ! \App\Services\WhatsAppPurposeRouter::enabled())
@@ -255,6 +273,24 @@ class ContributionCampaignResource extends Resource
                         ->helperText('Must match the approved Meta template language.'),
                 ])->columns(2)->collapsible(),
         ]);
+    }
+
+    private static function templateAssignmentSelect(string $slot, string $label): Forms\Components\Select
+    {
+        return Forms\Components\Select::make('whatsapp_template_overrides.'.$slot)
+            ->label($label)->placeholder('Use system default')
+            ->options(fn (): array => TemplateRegistry::options($slot))
+            ->helperText(fn (): string => 'Default: '.TemplateRegistry::defaultLabel($slot))
+            ->searchable()->native(false);
+    }
+
+    private static function messageTemplateFields(string $language): array
+    {
+        return array_map(
+            fn (string $kind, string $label): Forms\Components\Select => static::templateAssignmentSelect($kind.'_'.$language, $label),
+            array_keys(ContributionMessageSend::kinds()),
+            array_values(ContributionMessageSend::kinds()),
+        );
     }
 
     public static function table(Table $table): Table

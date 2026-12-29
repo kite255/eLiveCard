@@ -100,4 +100,44 @@ class ContributionWhatsAppTemplateRegistryTest extends TestCase
             'mode' => ContributionCampaign::MODE_PLEDGES,
             'whatsapp_template_overrides' => ['thank_you_sw' => $row->id]]);
     }
+
+    public function test_template_assignment_form_preserves_omitted_overrides_and_clears_explicit_selections(): void
+    {
+        $admin = $this->setupRegistry();
+        $this->approved('editable_request');
+        $row = app(Registry::class)->register($admin, 'pledge_request_sw', 'editable_request', 'sw');
+        $campaign = ContributionCampaign::create(['created_by' => $admin->id, 'name' => 'Church',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE,
+            'whatsapp_template_overrides' => ['pledge_request_sw' => $row->id]]);
+        $form = \App\Support\ContributionWhatsAppAssignmentForm::class;
+        $this->assertSame('custom', $form::selection($campaign));
+        $campaign->update($form::prepare(['whatsapp_assignment_mode' => 'custom', 'whatsapp_template_overrides' => []], $campaign));
+        $this->assertEquals(['pledge_request_sw' => $row->id], $campaign->fresh()->whatsapp_template_overrides);
+        $campaign->update($form::prepare(['whatsapp_assignment_mode' => 'custom', 'whatsapp_template_overrides' => ['pledge_request_sw' => null]], $campaign));
+        $this->assertNull($campaign->fresh()->whatsapp_template_overrides);
+        $campaign->update($form::prepare(['whatsapp_assignment_mode' => 'custom', 'whatsapp_template_overrides' => ['pledge_request_sw' => $row->id]], $campaign));
+        $campaign->update($form::prepare(['whatsapp_assignment_mode' => 'default'], $campaign));
+        $this->assertNull($campaign->fresh()->whatsapp_template_overrides);
+        $this->assertSame('default', $form::selection($campaign->fresh()));
+    }
+
+    public function test_edit_campaign_form_can_restore_system_defaults(): void
+    {
+        $admin = $this->setupRegistry();
+        $this->approved('edit_request');
+        $row = app(Registry::class)->register($admin, 'pledge_request_sw', 'edit_request', 'sw');
+        $campaign = ContributionCampaign::create(['created_by' => $admin->id, 'name' => 'Church',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE,
+            'whatsapp_template_overrides' => ['pledge_request_sw' => $row->id]]);
+        $this->actingAs($admin);
+        \Filament\Facades\Filament::setCurrentPanel(\Filament\Facades\Filament::getPanel('contributions'));
+        \Livewire\Livewire::test(\App\Filament\Resources\ContributionCampaignResource\Pages\EditContributionCampaign::class,
+            ['record' => $campaign->getRouteKey()])
+            ->assertFormSet(['whatsapp_assignment_mode' => 'custom'])
+            ->assertSee('WhatsApp Templates')
+            ->fillForm(['whatsapp_assignment_mode' => 'default'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertNull($campaign->fresh()->whatsapp_template_overrides);
+    }
 }

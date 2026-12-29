@@ -46,12 +46,18 @@ class ContributionWhatsAppTemplateRegistry
         return $id === null ? null : self::requireCompatible($id, $slot);
     }
 
+    public static function hasDefault(string $slot): bool
+    {
+        return DB::table('contribution_whatsapp_defaults')->where('slot', $slot)->exists();
+    }
+
     public static function defaultLabel(string $slot): string
     {
         $id = DB::table('contribution_whatsapp_defaults')->where('slot', $slot)->value('template_id');
         if ($id !== null) {
-            $row = ContributionWhatsAppTemplate::find($id);
-            return $row ? $row->name.' ('.$row->language_code.')' : 'Unavailable';
+            $row = ContributionWhatsAppTemplate::query()->whereKey($id)->where('slot', $slot)
+                ->where('business_account_id', self::account())->first();
+            return $row ? $row->name.' ('.$row->language_code.')' : 'Unavailable for this account';
         }
         if ($slot === 'card') {
             return WhatsAppPurposeRouter::enabled()

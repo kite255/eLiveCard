@@ -17,7 +17,7 @@ class CreateContributionCampaign extends CreateRecord
             unset($data['event_id']);
         }
 
-        return $data;
+        return \App\Support\ContributionWhatsAppAssignmentForm::prepare($data);
     }
 
     protected function getRedirectUrl(): string
