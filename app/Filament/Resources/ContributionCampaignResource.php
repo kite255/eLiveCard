@@ -14,15 +14,16 @@ use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Validation\Rule;
 
 class ContributionCampaignResource extends Resource
 {
     protected static ?string $model = ContributionCampaign::class;
     protected static ?string $navigationIcon = 'heroicon-o-banknotes';
-    protected static ?string $navigationGroup = 'Communication';
-    protected static ?string $navigationLabel = 'Contribution Cards';
+    protected static ?string $navigationGroup = 'Contribution Management';
+    protected static ?string $navigationLabel = 'Campaigns';
     protected static ?string $modelLabel = 'Contribution Campaign';
-    protected static ?string $pluralModelLabel = 'Contribution Cards';
+    protected static ?string $pluralModelLabel = 'Contribution Campaigns';
     protected static ?int $navigationSort = 5;
 
     public static function getEloquentQuery(): Builder
@@ -30,7 +31,7 @@ class ContributionCampaignResource extends Resource
         $query = parent::getEloquentQuery()->with('event')->withCount('recipients');
         $user = auth()->user();
 
-        if (! $user) {
+        if (! $user || ! $user->is_active || ! $user->canSendMessages()) {
             return $query->whereRaw('1 = 0');
         }
 
@@ -53,12 +54,12 @@ class ContributionCampaignResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return auth()->user()?->canSendMessages() ?? false;
+        return (bool) (auth()->user()?->is_active && auth()->user()?->canSendMessages());
     }
 
     public static function canCreate(): bool
     {
-        return auth()->user()?->canSendMessages() ?? false;
+        return static::canViewAny();
     }
 
     public static function canView($record): bool
@@ -79,7 +80,7 @@ class ContributionCampaignResource extends Resource
     private static function canManage(?ContributionCampaign $campaign): bool
     {
         $user = auth()->user();
-        return $user && $campaign
+        return $user && $user->is_active && $campaign
             && ($user->canSendMessages() ?? false)
             && ($user->isSuperAdmin() || $campaign->created_by === $user->id || $campaign->event?->canBeManagedBy($user));
     }
@@ -116,8 +117,9 @@ class ContributionCampaignResource extends Resource
                         ->default('wedding')->required()->native(false),
                     Forms\Components\Select::make('event_id')
                         ->label('Associated Event (Optional)')
-                        ->helperText('Leave blank for a standalone contribution campaign.')
+                        ->helperText('Optional. Leave blank for an independent campaign such as a church fundraiser.')
                         ->options(fn (): array => static::eventOptions())
+                        ->rule(fn () => Rule::in(array_keys(static::eventOptions())))
                         ->searchable()->preload(),
                     Forms\Components\TextInput::make('name')
                         ->label('Campaign Name')
@@ -202,13 +204,28 @@ class ContributionCampaignResource extends Resource
             ->columns([
                 Tables\Columns\ImageColumn::make('template_image')->label('Template')->disk('public')->height(70),
                 Tables\Columns\TextColumn::make('name')->searchable()->sortable()->weight('bold'),
-                Tables\Columns\TextColumn::make('event.title')->label('Event')->placeholder('Standalone')->searchable()->sortable(),
+                Tables\Columns\TextColumn::make('campaign_type')
+                    ->label('Type')->badge()
+                    ->formatStateUsing(fn (string $state): string => ContributionCampaign::types()[$state] ?? str($state)->headline()->toString()),
+                Tables\Columns\TextColumn::make('event.title')->label('Associated Event')->placeholder('Standalone')->searchable()->sortable(),
                 Tables\Columns\TextColumn::make('recipients_count')->label('Members')->badge(),
                 Tables\Columns\TextColumn::make('status')->badge()->color(fn (string $state): string => match ($state) {
                     'active' => 'success', 'paused' => 'warning', 'completed' => 'info', 'draft' => 'gray', default => 'gray',
                 }),
             ])
             ->filters([
+                Tables\Filters\TernaryFilter::make('standalone')
+                    ->label('Campaign scope')
+                    ->placeholder('All campaigns')
+                    ->trueLabel('Standalone only')
+                    ->falseLabel('Event-linked only')
+                    ->queries(
+                        true: fn (Builder $query): Builder => $query->whereNull('event_id'),
+                        false: fn (Builder $query): Builder => $query->whereNotNull('event_id'),
+                        blank: fn (Builder $query): Builder => $query,
+                    ),
+                Tables\Filters\SelectFilter::make('campaign_type')
+                    ->label('Campaign type')->options(ContributionCampaign::types()),
                 Tables\Filters\SelectFilter::make('event_id')
                     ->label('Event')
                     ->options(fn (): array => static::eventOptions())

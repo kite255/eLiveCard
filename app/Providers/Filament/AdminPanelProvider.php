@@ -122,6 +122,10 @@ class AdminPanelProvider extends PanelProvider
                     ->collapsible(false),
 
                 NavigationGroup::make()
+                    ->label('Contribution Management')
+                    ->collapsible(false),
+
+                NavigationGroup::make()
                     ->label('Attendance')
                     ->collapsible(false),
 

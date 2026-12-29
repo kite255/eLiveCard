@@ -7,6 +7,8 @@ use App\Jobs\SendContributionCardJob;
 use App\Exports\ContributionRecipientsSampleExport;
 use App\Imports\ContributionRecipientsImport;
 use App\Models\ContributionRecipient;
+use App\Models\ContributionCampaign;
+use App\Filament\Resources\ContributionCampaignResource;
 use App\Services\ContributionCardDownloadService;
 use App\Support\WhatsAppPhone;
 use Filament\Forms;
@@ -33,10 +35,8 @@ class RecipientsRelationManager extends RelationManager
 
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
-        $user = auth()->user();
-        return $user
-            && ($user->canSendMessages() ?? false)
-            && ($ownerRecord->created_by === $user->id || $ownerRecord->event?->canBeManagedBy($user));
+        return $ownerRecord instanceof ContributionCampaign
+            && ContributionCampaignResource::canView($ownerRecord);
     }
 
     public function form(Form $form): Form
