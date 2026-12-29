@@ -21,6 +21,7 @@ class ContributionWhatsAppService
         private WhatsAppApiCloudService $whatsapp,
         private ContributionPledgeService $pledges,
         private ContributionSmsService $eligibility,
+        private ContributionWhatsAppImageService $images,
     ) {}
 
     public function enqueue(ContributionRecipient $recipient, User $actor, array $data): ContributionMessageSend
@@ -37,7 +38,7 @@ class ContributionWhatsAppService
             abort_unless(ContributionAccess::allows($campaign, $actor->fresh(), ContributionAccess::COMMUNICATION), 403);
             $this->eligibility->checkEligibility($campaign, $record, $data['kind']);
             $phone = $this->checkedPhone($record->phone);
-            [$template, $language, $sender] = $this->definition($data['kind'], $data['language']);
+            [$template, $language, $sender, $layout, $buttonBase] = $this->definition($data['kind'], $data['language']);
 
             $existing = $record->messageSends()->where('request_key', $data['request_key'])->first();
             if ($existing) {
@@ -55,6 +56,7 @@ class ContributionWhatsAppService
                 'contribution_campaign_id' => $campaign->id, 'requested_by' => $actor->id,
                 'phone' => $phone, 'status' => 'queued', 'channel' => 'whatsapp',
                 'template_name' => $template, 'template_language' => $language, 'provider_sender_id' => $sender,
+                'template_layout' => $layout, 'button_base_url' => $buttonBase,
             ]));
             SendContributionWhatsAppJob::dispatch($send->id)->afterCommit();
             return $send;
@@ -70,7 +72,7 @@ class ContributionWhatsAppService
         $send = ContributionMessageSend::findOrFail($id);
 
         try {
-            $parameters = DB::transaction(function () use ($send): array {
+            [$parameters, $imageUrl, $buttonSuffix] = DB::transaction(function () use ($send): array {
                 $campaign = ContributionCampaign::query()->lockForUpdate()->findOrFail($send->contribution_campaign_id);
                 $recipient = $campaign->recipients()->lockForUpdate()->findOrFail($send->contribution_recipient_id);
                 $actor = User::find($send->requested_by);
@@ -79,22 +81,36 @@ class ContributionWhatsAppService
                 if ($this->checkedPhone($recipient->phone) !== $send->phone) {
                     $this->reject('Contributor phone changed after queueing.');
                 }
-                [$template, $language, $sender] = $this->definition($send->kind, $send->language);
-                if ($template !== $send->template_name || $language !== $send->template_language || $sender !== $send->provider_sender_id) {
+                [$template, $language, $sender, $layout, $buttonBase] = $this->definition($send->kind, $send->language);
+                if ($template !== $send->template_name || $language !== $send->template_language || $sender !== $send->provider_sender_id
+                    || $layout !== ($send->template_layout ?? 'body') || $buttonBase !== $send->button_base_url) {
                     $this->reject('The WhatsApp template or sender changed after queueing.');
                 }
 
-                $value = match ($send->kind) {
-                    'pledge_request' => config('contribution_messaging.whatsapp_mode') === 'log'
-                        ? '[test link]' : $this->pledges->messagingLink($recipient, $actor),
+                $clean = fn (string $text): string => trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+                $body = [$clean($recipient->name), $clean($campaign->name)];
+                if ($layout === 'image_button') {
+                    if (config('contribution_messaging.whatsapp_mode') === 'log') {
+                        return [$body, null, null]; // no private token or actual media is sent
+                    }
+                    $image = $this->images->imageUrl($campaign, $recipient);
+                    $link = $this->pledges->messagingLink($recipient, $actor);
+                    if (! str_starts_with($link, $buttonBase)) {
+                        $this->reject('The pledge link does not match the approved button URL base.');
+                    }
+                    $suffix = substr($link, strlen($buttonBase));
+                    if (! preg_match('/^'.ContributionPledgeService::TOKEN_PATTERN.'$/D', $suffix)) {
+                        $this->reject('Invalid pledge button token.');
+                    }
+                    return [$body, $image, $suffix];
+                }
+
+                $body[] = match ($send->kind) {
                     'pledge_confirmation' => number_format((int) $recipient->latestPledge?->amount),
                     'payment_acknowledgement', 'thank_you' => number_format($recipient->verified_payment_total),
                     'outstanding_reminder' => number_format($recipient->outstanding_amount),
                 };
-                // Meta body values are plain text, not arbitrary message templates.
-                return array_map(fn (string $text): string => trim(preg_replace('/\s+/u', ' ', $text) ?? ''), [
-                    $recipient->name, $campaign->name, $value,
-                ]);
+                return [$body, null, null];
             });
         } catch (Throwable $e) {
             $send->update(['status' => 'skipped', 'error' => $e instanceof ValidationException
@@ -109,7 +125,7 @@ class ContributionWhatsAppService
 
         try {
             $id = $this->whatsapp->submitContributionManagementTemplate(
-                '+'.$send->phone, $send->template_name, $send->template_language, $parameters,
+                '+'.$send->phone, $send->template_name, $send->template_language, $parameters, $imageUrl, $buttonSuffix,
             );
             $send->update(['status' => 'submitted', 'provider_message_id' => $id, 'submitted_at' => now()]);
         } catch (Throwable) {
@@ -136,7 +152,7 @@ class ContributionWhatsAppService
         return ltrim($phone, '+');
     }
 
-    /** @return array{string, string, string|null} */
+    /** @return array{string, string, string|null, string, string|null} */
     private function definition(string $kind, string $language): array
     {
         $template = (string) config("contribution_messaging.whatsapp_templates.{$kind}.{$language}");
@@ -144,9 +160,23 @@ class ContributionWhatsAppService
         if (! preg_match('/^[a-z0-9_]{1,255}$/D', $template) || ! preg_match('/^[a-z]{2}(?:_[A-Z]{2})?$/D', $code)) {
             $this->reject('Configure the exact approved WhatsApp template and language first.');
         }
+        $layout = $kind === 'pledge_request' ? 'image_button' : 'body';
+        $buttonBase = $layout === 'image_button' ? (string) config('contribution_messaging.whatsapp_pledge_button_base') : null;
+        if ($buttonBase !== null && ! preg_match('#^https://[A-Za-z0-9.-]+/p/$#D', $buttonBase)) {
+            $this->reject('Configure the approved HTTPS pledge button base, ending in /p/.');
+        }
         $mode = config('contribution_messaging.whatsapp_mode');
         if ($mode === 'log') {
-            return [$template, $code, null];
+            return [$template, $code, null, $layout, $buttonBase];
+        }
+        if ($buttonBase !== null) {
+            $probe = 'AbCdEf0123456789';
+            if (route('contribution.pledge.show', ['token' => $probe]) !== $buttonBase.$probe) {
+                $this->reject('The approved pledge button base must match this environment. Use a separate staging template.');
+            }
+            if ($template === 'contribution_request_sw' && $buttonBase !== 'https://digital.elive.co.tz/p/') {
+                $this->reject('The approved production template cannot use a staging button base.');
+            }
         }
         $sender = trim((string) config('services.whatsapp.phone_number_id'));
         if ($mode !== 'live' || ! config('services.whatsapp.enabled') || config('services.whatsapp.driver') !== 'meta_cloud_api'
@@ -154,7 +184,7 @@ class ContributionWhatsAppService
             || ! filter_var(config('services.whatsapp.verify_webhook_signature', true), FILTER_VALIDATE_BOOL) || blank(config('services.whatsapp.app_secret'))) {
             $this->reject('WhatsApp Cloud API and signed delivery callbacks must be configured.');
         }
-        return [$template, $code, $sender];
+        return [$template, $code, $sender, $layout, $buttonBase];
     }
 
     /** Called only from the existing signed webhook handler. Returns true for known contribution IDs. */

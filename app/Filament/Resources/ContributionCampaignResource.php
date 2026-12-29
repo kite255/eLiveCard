@@ -198,6 +198,20 @@ class ContributionCampaignResource extends Resource
                     ])->columns(2),
             ]),
 
+            Forms\Components\Section::make('Pledge WhatsApp Image')
+                ->visible(fn (Forms\Get $get, ?ContributionCampaign $record): bool => $record !== null && $record->exists
+                    && $get('mode') !== ContributionCampaign::MODE_CARDS)
+                ->schema([
+                    Forms\Components\FileUpload::make('pledge_whatsapp_image')
+                        ->label('Campaign image (optional)')
+                        ->image()->disk('public')->visibility('public')
+                        ->directory(fn (?ContributionCampaign $record): string => 'contribution-campaigns/'.$record?->id.'/pledge-whatsapp')
+                        ->acceptedFileTypes(['image/jpeg', 'image/png'])->maxSize(5120)
+                        ->rules([new AllowedCardTemplateDimensions()])
+                        ->helperText('JPG or PNG, maximum 5 MB. Used if there is no personalized generated card. Otherwise the eLive Card logo is used.')
+                        ->imagePreviewHeight('180'),
+                ])->collapsible(),
+
             Forms\Components\Section::make('WhatsApp Delivery')
                 ->visible(fn (Forms\Get $get): bool => $get('mode') !== ContributionCampaign::MODE_PLEDGES)
                 ->description('The backend selects the contribution template automatically when automatic routing is enabled.')

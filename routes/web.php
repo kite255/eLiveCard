@@ -67,12 +67,12 @@ Route::prefix('go/{event:gate_officer_token}')
     });
 
 Route::get('/p/{token}', [ContributionPledgeController::class, 'show'])
-    ->where('token', '[a-f0-9]{64}')
+    ->where('token', \App\Services\ContributionPledgeService::TOKEN_PATTERN)
     ->middleware(['throttle:60,1', 'cache.headers:no_store'])
     ->name('contribution.pledge.show');
 
 Route::post('/p/{token}', [ContributionPledgeController::class, 'store'])
-    ->where('token', '[a-f0-9]{64}')
+    ->where('token', \App\Services\ContributionPledgeService::TOKEN_PATTERN)
     ->middleware(['throttle:15,1', 'cache.headers:no_store'])
     ->name('contribution.pledge.store');
 

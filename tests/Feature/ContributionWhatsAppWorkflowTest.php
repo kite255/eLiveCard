@@ -12,6 +12,8 @@ use App\Services\ContributionWhatsAppService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -45,7 +47,11 @@ class ContributionWhatsAppWorkflowTest extends TestCase
 
     private function liveConfig(): void
     {
+        URL::forceRootUrl('https://staging-digital.elive.co.tz');
+        URL::forceScheme('https');
         config([
+            'app.url' => 'https://staging-digital.elive.co.tz',
+            'contribution_messaging.whatsapp_pledge_button_base' => 'https://staging-digital.elive.co.tz/p/',
             'contribution_messaging.whatsapp_mode' => 'live',
             'services.whatsapp.enabled' => true, 'services.whatsapp.driver' => 'meta_cloud_api',
             'services.whatsapp.access_token' => 'fake-test-token',
@@ -88,14 +94,50 @@ class ContributionWhatsAppWorkflowTest extends TestCase
         Http::assertSentCount(1);
         Http::assertSent(fn ($request) => $request['template']['name'] === 'test_contribution_request'
             && $request['to'] === '255754123456'
-            && $request['template']['components'][0]['parameters'][0]['text'] === 'Joseph'
-            && $request['template']['components'][0]['parameters'][1]['text'] === 'Church Fund'
-            && str_contains($request['template']['components'][0]['parameters'][2]['text'], '/p/'));
+            && $request['template']['components'][0]['type'] === 'header'
+            && str_contains($request['template']['components'][0]['parameters'][0]['image']['link'], '/images/elive-card-logo.png')
+            && $request['template']['components'][1]['type'] === 'body'
+            && count($request['template']['components'][1]['parameters']) === 2
+            && $request['template']['components'][1]['parameters'][0]['text'] === 'Joseph'
+            && $request['template']['components'][1]['parameters'][1]['text'] === 'Church Fund'
+            && $request['template']['components'][2]['type'] === 'button'
+            && $request['template']['components'][2]['sub_type'] === 'url'
+            && $request['template']['components'][2]['index'] === '0'
+            && preg_match('/^[A-Za-z0-9_-]{16}$/D', $request['template']['components'][2]['parameters'][0]['text'])
+            && hash('sha256', $request['template']['components'][2]['parameters'][0]['text']) === $recipient->fresh()->pledge_token_hash);
         $this->assertSame('submitted', $send->fresh()->status);
         $this->assertSame('wamid.contribution-test', $send->fresh()->provider_message_id);
         $this->assertSame('legacy-card', $recipient->fresh()->provider_message_id);
         $this->assertSame('delivered', $recipient->fresh()->whatsapp_status);
         $this->assertSame($legacyCount, MessageLog::count());
+    }
+
+    public function test_staging_cannot_queue_production_button_template(): void
+    {
+        [$owner, , $recipient] = $this->fixture();
+        $this->liveConfig();
+        config(['contribution_messaging.whatsapp_templates.pledge_request.sw' => 'contribution_request_sw']);
+        $this->expectException(ValidationException::class);
+        app(ContributionWhatsAppService::class)->enqueue($recipient, $owner, $this->data());
+    }
+
+    public function test_campaign_upload_overrides_default_logo_for_pledge_only_campaign(): void
+    {
+        [$owner, $campaign, $recipient] = $this->fixture();
+        $this->liveConfig();
+        Storage::fake('public', ['url' => 'https://staging-digital.elive.co.tz/storage']);
+        $path = 'contribution-campaigns/'.$campaign->id.'/pledge-whatsapp/header.png';
+        Storage::disk('public')->put($path, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXcwAAAAASUVORK5CYII='));
+        $campaign->update(['pledge_whatsapp_image' => $path]);
+        $this->assertSame('https://staging-digital.elive.co.tz/storage/'.$path,
+            app(\App\Services\ContributionWhatsAppImageService::class)->imageUrl($campaign->fresh(), $recipient));
+    }
+
+    public function test_campaign_cannot_reuse_another_campaign_upload_path(): void
+    {
+        [$owner, $campaign] = $this->fixture();
+        $this->expectException(ValidationException::class);
+        $campaign->update(['pledge_whatsapp_image' => 'contribution-campaigns/'.($campaign->id + 1).'/pledge-whatsapp/header.png']);
     }
 
     public function test_wrong_sender_or_phone_receipt_is_ignored_and_status_never_regresses(): void

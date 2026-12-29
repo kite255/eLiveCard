@@ -17,8 +17,10 @@ return [
         'en' => env('CONTRIBUTION_WA_LANGUAGE_EN', 'en'),
     ],
     // Configure only after matching the exact approved Meta body parameter order.
+    // The approved pledge request uses an image, two body variables and a dynamic URL button.
+    'whatsapp_pledge_button_base' => env('CONTRIBUTION_WA_PLEDGE_BUTTON_BASE', 'https://digital.elive.co.tz/p/'),
     'whatsapp_templates' => [
-        'pledge_request' => ['sw' => env('CONTRIBUTION_WA_PLEDGE_REQUEST_SW'), 'en' => env('CONTRIBUTION_WA_PLEDGE_REQUEST_EN')],
+        'pledge_request' => ['sw' => env('CONTRIBUTION_WA_PLEDGE_REQUEST_SW', 'contribution_request_sw'), 'en' => env('CONTRIBUTION_WA_PLEDGE_REQUEST_EN')],
         'pledge_confirmation' => ['sw' => env('CONTRIBUTION_WA_PLEDGE_CONFIRMATION_SW'), 'en' => env('CONTRIBUTION_WA_PLEDGE_CONFIRMATION_EN')],
         'payment_acknowledgement' => ['sw' => env('CONTRIBUTION_WA_PAYMENT_ACK_SW'), 'en' => env('CONTRIBUTION_WA_PAYMENT_ACK_EN')],
         'outstanding_reminder' => ['sw' => env('CONTRIBUTION_WA_OUTSTANDING_REMINDER_SW'), 'en' => env('CONTRIBUTION_WA_OUTSTANDING_REMINDER_EN')],

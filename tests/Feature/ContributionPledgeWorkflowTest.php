@@ -33,6 +33,7 @@ class ContributionPledgeWorkflowTest extends TestCase
         $service = app(ContributionPledgeService::class);
         $link = $service->issueLink($recipient, $owner);
         $token = basename(parse_url($link, PHP_URL_PATH));
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9_-]{16}$/D', $token);
         $this->assertSame(hash('sha256', $token), $recipient->fresh()->pledge_token_hash);
         $this->assertArrayNotHasKey('pledge_token_hash', $recipient->fresh()->toArray());
         $this->get($link)->assertOk()->assertSee('elive-card-logo.png')->assertSee('Wasilisha Ahadi')->assertDontSee('data-amount=');
@@ -46,6 +47,18 @@ class ContributionPledgeWorkflowTest extends TestCase
         $this->assertSame(30000, $recipient->latestPledge()->first()->amount);
         $this->from($link)->post($link, ['amount' => 40000, 'revision' => $first->id])->assertSessionHasErrors('amount');
         $this->assertSame(2, $recipient->pledges()->count());
+    }
+
+    public function test_old_64_character_links_remain_valid_and_can_be_reused(): void
+    {
+        [$owner, , $recipient] = $this->fixture();
+        $token = bin2hex(random_bytes(32));
+        $recipient->forceFill(['pledge_token_hash' => hash('sha256', $token), 'pledge_token_secret' => $token])->save();
+        $link = route('contribution.pledge.show', ['token' => $token]);
+        $this->get($link)->assertOk();
+        $this->assertSame($link, app(ContributionPledgeService::class)->messagingLink($recipient, $owner));
+        $this->post($link, ['amount' => 10000, 'revision' => 0])->assertRedirect();
+        $this->get('/p/123456')->assertNotFound();
     }
 
     public function test_minimum_presets_and_link_revocation(): void

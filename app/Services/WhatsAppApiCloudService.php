@@ -402,18 +402,29 @@ class WhatsAppApiCloudService
 
     // Submit a contribution-management template without writing legacy card or
     // invitation logs. The contribution outbox owns the submission and receipt state.
-    public function submitContributionManagementTemplate(string $phone, string $templateName, string $languageCode, array $parameters): string
+    public function submitContributionManagementTemplate(string $phone, string $templateName, string $languageCode, array $parameters, ?string $imageUrl = null, ?string $buttonSuffix = null): string
     {
         $this->validateConfiguration();
         $recipient = $this->normalizePhone($phone);
         \App\Support\WhatsAppStagingRecipient::ensureAllowed($recipient);
+        if (($imageUrl === null) !== ($buttonSuffix === null)) {
+            throw new RuntimeException('Pledge request requires both the image and URL button.');
+        }
+        $components = [];
+        if ($imageUrl !== null) {
+            $components[] = $this->imageHeaderComponent($imageUrl);
+        }
+        $components[] = ['type' => 'body', 'parameters' => array_map(
+            fn (string $value): array => $this->textParameter($value), $parameters
+        )];
+        if ($buttonSuffix !== null) {
+            $components[] = ['type' => 'button', 'sub_type' => 'url', 'index' => '0',
+                'parameters' => [$this->textParameter($buttonSuffix)]];
+        }
         $payload = [
             'messaging_product' => 'whatsapp', 'recipient_type' => 'individual', 'to' => $recipient,
             'type' => 'template',
-            'template' => ['name' => $templateName, 'language' => ['code' => $languageCode],
-                'components' => [['type' => 'body', 'parameters' => array_map(
-                    fn (string $value): array => $this->textParameter($value), $parameters
-                )]]],
+            'template' => ['name' => $templateName, 'language' => ['code' => $languageCode], 'components' => $components],
         ];
 
         // One POST only. Do not log the rendered template or raw provider response:

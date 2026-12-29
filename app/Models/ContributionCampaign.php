@@ -46,6 +46,7 @@ class ContributionCampaign extends Model
         'quick_pledge_amounts',
         'name',
         'template_image',
+        'pledge_whatsapp_image',
         'include_member_name',
         'name_x_percent',
         'name_y_percent',
@@ -80,6 +81,14 @@ class ContributionCampaign extends Model
     {
         static::saving(function (self $campaign): void {
             ContributionPledgeSettings::validateAndNormalize($campaign);
+            if ($campaign->isDirty('pledge_whatsapp_image') && filled($campaign->pledge_whatsapp_image)) {
+                if (! $campaign->exists || ! preg_match(
+                    '#^contribution-campaigns/'.preg_quote((string) $campaign->id, '#').'/pledge-whatsapp/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png)$#iD',
+                    (string) $campaign->pledge_whatsapp_image
+                )) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['pledge_whatsapp_image' => 'Upload an image belonging to this campaign.']);
+                }
+            }
             \Illuminate\Support\Facades\Validator::make(['mode' => $campaign->mode, 'payment_verification_mode' => $campaign->payment_verification_mode], [
                 'mode' => ['required', \Illuminate\Validation\Rule::in(array_keys(self::modes()))],
                 'payment_verification_mode' => ['required', \Illuminate\Validation\Rule::in([self::PAYMENT_DIRECT, self::PAYMENT_APPROVAL])],

@@ -13,6 +13,14 @@ use Illuminate\Validation\ValidationException;
 
 class ContributionPledgeService
 {
+    public const TOKEN_PATTERN = '(?:[A-Za-z0-9_-]{16}|[a-f0-9]{64})';
+
+    // 12 random bytes = 96 bits, encoded into 16 URL-safe characters.
+    private static function newToken(): string
+    {
+        return rtrim(strtr(base64_encode(random_bytes(12)), '+/', '-_'), '=');
+    }
+
     public function issueLink(ContributionRecipient $recipient, User $actor): string
     {
         return DB::transaction(function () use ($recipient, $actor): string {
@@ -20,7 +28,7 @@ class ContributionPledgeService
             abort_unless(ContributionAccess::allows($campaign, $actor, ContributionAccess::LINKS), 403);
             abort_unless($campaign->supportsPledges(), 404);
 
-            $token = bin2hex(random_bytes(32));
+            $token = self::newToken();
             $locked->forceFill(['pledge_token_hash' => hash('sha256', $token), 'pledge_token_secret' => $token])->save();
 
             return route('contribution.pledge.show', ['token' => $token]);
@@ -41,7 +49,7 @@ class ContributionPledgeService
                     throw ValidationException::withMessages(['kind' => 'Regenerate the existing private link before sending.']);
                 }
             } else {
-                $token = bin2hex(random_bytes(32));
+                $token = self::newToken();
                 $locked->forceFill(['pledge_token_hash' => hash('sha256', $token), 'pledge_token_secret' => $token])->save();
             }
 
@@ -60,6 +68,7 @@ class ContributionPledgeService
 
     public function findPublicRecipient(string $token): ContributionRecipient
     {
+        abort_unless(preg_match('/^'.self::TOKEN_PATTERN.'$/D', $token), 404);
         $recipient = ContributionRecipient::query()
             ->with(['campaign', 'latestPledge'])
             ->where('pledge_token_hash', hash('sha256', $token))
