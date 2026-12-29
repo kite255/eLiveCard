@@ -114,7 +114,8 @@ class ContributionCampaignResource extends Resource
                     Forms\Components\Select::make('campaign_type')
                         ->label('Campaign Type')
                         ->options(ContributionCampaign::types())
-                        ->default('wedding')->required()->native(false),
+                        ->default('wedding')->required()->native(false)
+                        ->rule(Rule::in(array_keys(ContributionCampaign::types()))),
                     Forms\Components\Select::make('event_id')
                         ->label('Associated Event (Optional)')
                         ->helperText('Optional. Leave blank for an independent campaign such as a church fundraiser.')
@@ -126,12 +127,41 @@ class ContributionCampaignResource extends Resource
                         ->placeholder('Example: Wedding Committee Contributions')
                         ->required()->maxLength(255),
                     Forms\Components\DatePicker::make('deadline')->label('Contribution Deadline')->native(false),
+                    Forms\Components\TextInput::make('target_amount')
+                        ->label('Target Amount (Optional)')->prefix('TZS')
+                        ->integer()->minValue(1)->maxValue(ContributionCampaign::MAX_PLEDGE_AMOUNT),
                     Forms\Components\Textarea::make('description')->label('Purpose / Description')->rows(2)->maxLength(2000)->columnSpanFull(),
                     Forms\Components\Select::make('status')
                         ->options(ContributionCampaign::statuses())
                         ->default(ContributionCampaign::STATUS_DRAFT)
                         ->required()->native(false),
                 ])->columns(2),
+
+            Forms\Components\Section::make('Pledge Settings')
+                ->description('Optional limits and suggestions for the universal pledge form.')
+                ->schema([
+                    Forms\Components\Toggle::make('minimum_pledge_enabled')
+                        ->label('Enable minimum pledge amount')
+                        ->default(false)->live(),
+                    Forms\Components\TextInput::make('minimum_pledge_amount')
+                        ->label('Minimum pledge amount')->prefix('TZS')
+                        ->integer()->minValue(1)->maxValue(ContributionCampaign::MAX_PLEDGE_AMOUNT)
+                        ->visible(fn (Forms\Get $get): bool => (bool) $get('minimum_pledge_enabled'))
+                        ->required(fn (Forms\Get $get): bool => (bool) $get('minimum_pledge_enabled')),
+                    Forms\Components\Toggle::make('quick_pledge_amounts_enabled')
+                        ->label('Enable quick-selection amounts')
+                        ->default(false)->live(),
+                    Forms\Components\Repeater::make('quick_pledge_amounts')
+                        ->label('Suggested amounts')
+                        ->simple(
+                            Forms\Components\TextInput::make('amount')->prefix('TZS')
+                                ->integer()->minValue(1)->maxValue(ContributionCampaign::MAX_PLEDGE_AMOUNT)->required()
+                        )
+                        ->defaultItems(0)->minItems(1)->maxItems(6)
+                        ->visible(fn (Forms\Get $get): bool => (bool) $get('quick_pledge_amounts_enabled'))
+                        ->helperText('Up to six unique amounts. If a minimum is enabled, every suggestion must meet it.')
+                        ->columnSpanFull(),
+                ])->columns(2)->collapsible(),
 
             Forms\Components\Grid::make(2)->schema([
                 Forms\Components\Section::make('Contribution Card Template')

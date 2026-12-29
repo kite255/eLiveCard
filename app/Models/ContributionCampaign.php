@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ContributionPledgeSettings;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -14,12 +15,24 @@ class ContributionCampaign extends Model
     public const STATUS_PAUSED = 'paused';
     public const STATUS_COMPLETED = 'completed';
 
+    public const MAX_PLEDGE_AMOUNT = 999999999999;
+
+    protected $attributes = [
+        'minimum_pledge_enabled' => false,
+        'quick_pledge_amounts_enabled' => false,
+    ];
+
     protected $fillable = [
         'event_id',
         'created_by',
         'campaign_type',
         'description',
         'deadline',
+        'target_amount',
+        'minimum_pledge_enabled',
+        'minimum_pledge_amount',
+        'quick_pledge_amounts_enabled',
+        'quick_pledge_amounts',
         'name',
         'template_image',
         'include_member_name',
@@ -41,11 +54,33 @@ class ContributionCampaign extends Model
         'include_member_name' => 'boolean',
         'created_by' => 'integer',
         'deadline' => 'date',
+        'target_amount' => 'integer',
+        'minimum_pledge_enabled' => 'boolean',
+        'minimum_pledge_amount' => 'integer',
+        'quick_pledge_amounts_enabled' => 'boolean',
+        'quick_pledge_amounts' => 'array',
         'name_x_percent' => 'float',
         'name_y_percent' => 'float',
         'name_width_percent' => 'float',
         'name_font_size' => 'integer',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $campaign): void {
+            ContributionPledgeSettings::validateAndNormalize($campaign);
+        });
+    }
+
+    public function effectiveMinimumPledgeAmount(): int
+    {
+        return $this->minimum_pledge_enabled ? max(1, (int) $this->minimum_pledge_amount) : 1;
+    }
+
+    public function suggestedPledgeAmounts(): array
+    {
+        return $this->quick_pledge_amounts_enabled ? ($this->quick_pledge_amounts ?? []) : [];
+    }
 
     public static function statuses(): array
     {
@@ -78,7 +113,27 @@ class ContributionCampaign extends Model
 
     public static function types(): array
     {
-        return ['wedding' => 'Wedding', 'church' => 'Church', 'family' => 'Family', 'community' => 'Community', 'other' => 'Other'];
+        return [
+            'wedding' => 'Wedding',
+            'send_off' => 'Send-off',
+            'kitchen_party' => 'Kitchen Party',
+            'engagement' => 'Engagement',
+            'graduation' => 'Graduation',
+            'anniversary' => 'Anniversary',
+            'birthday' => 'Birthday',
+            'baby_shower' => 'Baby Shower',
+            'religious_celebration' => 'Religious Celebration',
+            'church' => 'Church Fundraising',
+            'mosque' => 'Mosque Fundraising',
+            'family' => 'Family Fundraising',
+            'community' => 'Community Fundraising',
+            'charity' => 'Charity Fundraising',
+            'medical' => 'Medical Support',
+            'education' => 'Education Support',
+            'welfare' => 'Welfare Contributions',
+            'funeral' => 'Funeral / Memorial',
+            'other' => 'Other / Custom',
+        ];
     }
 
     public function event(): BelongsTo
