@@ -82,6 +82,11 @@ Route::get('/contribution-reports/{campaign}/balances.csv', \App\Http\Controller
     ->middleware(['auth', 'throttle:15,1', 'cache.headers:no_store'])
     ->name('contribution.reports.csv');
 
+Route::get('/contribution-reports/{campaign}/backup.xlsx', \App\Http\Controllers\ContributionCampaignBackupController::class)
+    ->whereNumber('campaign')
+    ->middleware(['auth', 'throttle:5,1', 'cache.headers:no_store'])
+    ->name('contribution.reports.backup');
+
 Route::view('/about', 'pages.about')
     ->name('about');
 

@@ -274,6 +274,9 @@ class ContributionCampaignResource extends Resource
                     ->url(fn (ContributionCampaign $record): string => ContributionContributorReportResource::getUrl('index', [
                         'tableFilters' => ['contribution_campaign_id' => ['value' => $record->id]],
                     ])),
+                Tables\Actions\Action::make('campaign_backup')->label('Download Campaign Backup')->icon('heroicon-o-arrow-down-tray')
+                    ->visible(fn (ContributionCampaign $record): bool => \App\Services\ContributionCampaignBackupService::canExport($record, auth()->user()))
+                    ->url(fn (ContributionCampaign $record): string => route('contribution.reports.backup', ['campaign' => $record->id])),
                 Tables\Actions\ViewAction::make(),
                 Tables\Actions\EditAction::make(),
                 Tables\Actions\DeleteAction::make(),
