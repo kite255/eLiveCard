@@ -34,9 +34,10 @@ class ContributionSmsService
     private function prepareSend(ContributionRecipient $recipient, User $actor, array $data, ?ContributionReminderSchedule $schedule, bool $dispatch): ContributionMessageSend
     {
         $data = Validator::make($data, [
-            'kind' => ['required', Rule::in(array_keys(ContributionMessageSend::kinds()))],
+            'kind' => ['required', Rule::in(array_keys(self::smsKinds()))],
             'language' => ['required', Rule::in(['sw', 'en'])],
             'request_key' => ['required', 'uuid'],
+            'sms_body_template' => ['nullable', 'string', 'max:600'],
         ])->validate();
 
         return DB::transaction(function () use ($recipient, $actor, $data, $schedule, $dispatch): ContributionMessageSend {
@@ -52,11 +53,13 @@ class ContributionSmsService
             $record = $campaign->recipients()->lockForUpdate()->findOrFail($recipient->id);
             abort_unless(ContributionAccess::allows($campaign, $actor->fresh(), ContributionAccess::COMMUNICATION), 403);
             $this->checkEligibility($campaign, $record, $data['kind']);
+            $data['sms_body_template'] = $this->validatedTemplate($campaign, $record, $data['kind'], $data['language'], $data['sms_body_template'] ?? null);
             $phone = $this->checkedPhone($record->phone);
 
             $existing = $record->messageSends()->where('request_key', $data['request_key'])->first();
             if ($existing) {
-                if ($existing->channel !== 'sms' || $existing->kind !== $data['kind'] || $existing->language !== $data['language']) {
+                if ($existing->channel !== 'sms' || $existing->kind !== $data['kind'] || $existing->language !== $data['language']
+                    || ($existing->sms_body_template ?? self::defaultTemplate($existing->kind, $existing->language)) !== $data['sms_body_template']) {
                     $this->reject('This request has already been used. Reopen the send action.');
                 }
                 return $existing;
@@ -111,11 +114,12 @@ class ContributionSmsService
                     $this->reject('Contributor phone changed after queueing.');
                 }
                 // Log mode never generates or logs a real private link.
-                $link = $send->kind === 'pledge_request'
+                $template = $this->validatedTemplate($campaign, $recipient, $send->kind, $send->language, $send->sms_body_template);
+                $link = str_contains($template, '#PLEDGE_LINK#')
                     ? (config('services.sms.driver', 'log') === 'log'
                         ? '[test link]' : $this->pledges->messagingLink($recipient, $actor))
                     : '';
-                return $this->body($send, $campaign, $recipient, $link);
+                return $this->renderTemplate($template, $campaign, $recipient, $link);
             });
         } catch (Throwable $e) {
             $send->update(['status' => 'skipped', 'error' => $e instanceof ValidationException
@@ -214,9 +218,9 @@ class ContributionSmsService
         return $normalized;
     }
 
-    public function eligibleKinds(ContributionCampaign $campaign, ContributionRecipient $recipient): array
+    public function eligibleKinds(ContributionCampaign $campaign, ContributionRecipient $recipient, bool $includeCustom = false): array
     {
-        return array_filter(ContributionMessageSend::kinds(), function (string $kind) use ($campaign, $recipient): bool {
+        return array_filter($includeCustom ? self::smsKinds() : ContributionMessageSend::kinds(), function (string $kind) use ($campaign, $recipient): bool {
             try {
                 $this->checkEligibility($campaign, $recipient, $kind);
                 return true;
@@ -228,6 +232,12 @@ class ContributionSmsService
 
     public function checkEligibility(ContributionCampaign $campaign, ContributionRecipient $recipient, string $kind): void
     {
+        if ($kind === 'custom') {
+            if ($campaign->status !== ContributionCampaign::STATUS_ACTIVE) {
+                $this->reject('Custom SMS requires an active campaign.');
+            }
+            return;
+        }
         if (! $campaign->acceptsPledges()) {
             $this->reject('SMS requires an active pledge-enabled campaign.');
         }
@@ -250,28 +260,78 @@ class ContributionSmsService
         }
     }
 
-    private function body(ContributionMessageSend $send, ContributionCampaign $campaign, ContributionRecipient $recipient, string $link): string
+    public static function smsKinds(): array
     {
-        $name = $recipient->name;
-        $title = $campaign->name;
-        $pledged = number_format((int) ($recipient->latestPledge?->amount ?? 0));
-        $paid = number_format($recipient->verified_payment_total);
-        $balance = number_format($recipient->outstanding_amount);
-        return $send->language === 'sw'
-            ? match ($send->kind) {
-                'pledge_request' => "Habari $name, tunaomba ushiriki wako katika $title. Wasilisha ahadi yako hapa: $link Asante.",
-                'pledge_confirmation' => "Habari $name, ahadi yako ya TZS $pledged kwa $title imepokelewa. Asante.",
-                'payment_acknowledgement' => "Habari $name, tumethibitisha jumla ya michango yako ya TZS $paid kwa $title. Asante.",
-                'outstanding_reminder' => "Habari $name, tunakukumbusha kwa heshima salio la ahadi yako kwa $title ni TZS $balance. Asante.",
-                'thank_you' => "Habari $name, tunakushukuru kwa mchango wako wa TZS $paid kwa $title.",
+        return ContributionMessageSend::kinds() + ['custom' => 'Custom SMS'];
+    }
+
+    public static function campaignKinds(ContributionCampaign $campaign): array
+    {
+        return $campaign->acceptsPledges() ? self::smsKinds() : ['custom' => 'Custom SMS'];
+    }
+
+    public static function defaultTemplate(?string $kind, ?string $language): string
+    {
+        return $language === 'en'
+            ? match ($kind) {
+                'pledge_request' => 'Hello #NAME#, we invite you to support #CAMPAIGN_NAME#. Submit your pledge here: #PLEDGE_LINK# Thank you.',
+                'pledge_confirmation' => 'Hello #NAME#, your pledge of TZS #PLEDGED_AMOUNT# for #CAMPAIGN_NAME# has been received. Thank you.',
+                'payment_acknowledgement' => 'Hello #NAME#, we have verified your total contributions of TZS #PAID_AMOUNT# for #CAMPAIGN_NAME#. Thank you.',
+                'outstanding_reminder' => 'Hello #NAME#, a gentle reminder that your remaining pledge for #CAMPAIGN_NAME# is TZS #OUTSTANDING_AMOUNT#. Thank you.',
+                'thank_you' => 'Hello #NAME#, thank you for your contribution of TZS #PAID_AMOUNT# towards #CAMPAIGN_NAME#.',
+                default => '',
             }
-            : match ($send->kind) {
-                'pledge_request' => "Hello $name, we invite you to support $title. Submit your pledge here: $link Thank you.",
-                'pledge_confirmation' => "Hello $name, your pledge of TZS $pledged for $title has been received. Thank you.",
-                'payment_acknowledgement' => "Hello $name, we have verified your total contributions of TZS $paid for $title. Thank you.",
-                'outstanding_reminder' => "Hello $name, a gentle reminder that your remaining pledge for $title is TZS $balance. Thank you.",
-                'thank_you' => "Hello $name, thank you for your contribution of TZS $paid towards $title.",
+            : match ($kind) {
+                'pledge_request' => 'Habari #NAME#, tunaomba ushiriki wako katika #CAMPAIGN_NAME#. Wasilisha ahadi yako hapa: #PLEDGE_LINK# Asante.',
+                'pledge_confirmation' => 'Habari #NAME#, ahadi yako ya TZS #PLEDGED_AMOUNT# kwa #CAMPAIGN_NAME# imepokelewa. Asante.',
+                'payment_acknowledgement' => 'Habari #NAME#, tumethibitisha jumla ya michango yako ya TZS #PAID_AMOUNT# kwa #CAMPAIGN_NAME#. Asante.',
+                'outstanding_reminder' => 'Habari #NAME#, tunakukumbusha kwa heshima salio la ahadi yako kwa #CAMPAIGN_NAME# ni TZS #OUTSTANDING_AMOUNT#. Asante.',
+                'thank_you' => 'Habari #NAME#, tunakushukuru kwa mchango wako wa TZS #PAID_AMOUNT# kwa #CAMPAIGN_NAME#.',
+                default => '',
             };
+    }
+
+    public function validatedTemplate(ContributionCampaign $campaign, ContributionRecipient $recipient, string $kind, string $language, ?string $input): string
+    {
+        $template = trim($input ?? '') ?: self::defaultTemplate($kind, $language);
+        if ($template === '' || mb_strlen($template) > 600) {
+            throw ValidationException::withMessages(['sms_body_template' => 'Enter an SMS of 1 to 600 characters.']);
+        }
+        $allowed = ['#NAME#', '#CAMPAIGN_NAME#'];
+        if ($campaign->supportsPledges()) {
+            $allowed = array_merge($allowed, ['#PLEDGED_AMOUNT#', '#PAID_AMOUNT#', '#OUTSTANDING_AMOUNT#']);
+            if (in_array($kind, ['pledge_request', 'custom'], true)) {
+                $allowed[] = '#PLEDGE_LINK#';
+            }
+        }
+        preg_match_all('/#[A-Za-z][A-Za-z0-9_]*#/', $template, $matches);
+        if (array_diff($matches[0], $allowed)) {
+            throw ValidationException::withMessages(['sms_body_template' => 'Use only the supported placeholders for this message type.']);
+        }
+        if (preg_match('#https?://[^\s]+/p/[A-Za-z0-9_-]+#i', $template)) {
+            throw ValidationException::withMessages(['sms_body_template' => 'Use #PLEDGE_LINK# rather than pasting a private pledge URL.']);
+        }
+        if ($kind === 'pledge_request' && ! str_contains($template, '#PLEDGE_LINK#')) {
+            throw ValidationException::withMessages(['sms_body_template' => 'Pledge requests must include #PLEDGE_LINK#.']);
+        }
+        if (str_contains($template, '#PLEDGE_LINK#') && (! $campaign->acceptsPledges()
+            || ($recipient->pledge_link_revoked_at && ! $recipient->pledge_token_hash))) {
+            throw ValidationException::withMessages(['sms_body_template' => 'The pledge link is unavailable or revoked. Generate it explicitly before sending.']);
+        }
+
+        return $template;
+    }
+
+    public function renderTemplate(string $template, ContributionCampaign $campaign, ContributionRecipient $recipient, string $link = '[private pledge link]'): string
+    {
+        return strtr($template, [
+            '#NAME#' => $recipient->name,
+            '#CAMPAIGN_NAME#' => $campaign->name,
+            '#PLEDGED_AMOUNT#' => number_format((int) ($recipient->latestPledge?->amount ?? 0)),
+            '#PAID_AMOUNT#' => number_format($recipient->verified_payment_total),
+            '#OUTSTANDING_AMOUNT#' => number_format($recipient->outstanding_amount),
+            '#PLEDGE_LINK#' => $link,
+        ]);
     }
 
     private function reject(string $message): never
