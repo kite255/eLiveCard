@@ -7,6 +7,7 @@ use App\Models\ContributionCampaign;
 use App\Models\ContributionPayment;
 use App\Models\User;
 use App\Services\ContributionPublicRegistrationService;
+use App\Services\ContributionPublicRateLimiter;
 use App\Services\SmsService;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -172,6 +173,67 @@ class ContributionPublicRegistrationTest extends TestCase
         config(['services.sms.driver' => 'http']);
         $this->post(route('contribution.public.start', ['token' => $token]), $this->payload(['phone' => '0754123457']))->assertSessionHasErrors('phone');
         $this->assertSame(0, $campaign->recipients()->count());
+    }
+
+    public function test_otp_cache_failure_stops_sms_and_returns_localized_form_error(): void
+    {
+        $campaign = $this->campaign();
+        $token = $campaign->public_registration_token;
+        config(['contribution_messaging.public_otp_enabled' => true,
+            'contribution_messaging.public_sms_driver' => 'http',
+            'contribution_messaging.public_otp_test_phone' => '255754123456']);
+        $this->mock(SmsService::class, fn ($mock) => $mock->shouldNotReceive('sendContributionRegistrationOtp'));
+        $this->mock(ContributionPublicRateLimiter::class, function ($mock): void {
+            $mock->shouldReceive('consume')->once()->with(Mockery::on(fn ($limits) => str_starts_with($limits[0][0], 'public-contribution-http:')))->andReturn(true);
+            $mock->shouldReceive('consume')->once()->with(Mockery::on(fn ($limits) => str_starts_with($limits[0][0], 'public-contribution-otp-phone:')))->andThrow(new \RuntimeException('Sensitive storage path details'));
+        });
+
+        $this->post(route('contribution.public.start', ['token' => $token]), $this->payload(['lang' => 'sw']))
+            ->assertRedirect(route('contribution.public.show', ['token' => $token, 'lang' => 'sw']))
+            ->assertSessionHasErrors(['phone' => 'Samahani, huduma ya uthibitisho haipatikani kwa sasa. Tafadhali jaribu tena baada ya muda mfupi.'])
+            ->assertSessionMissing('contribution_registration_challenge')
+            ->assertSessionHasInput('name', 'New Contributor');
+        $this->assertSame(0, $campaign->recipients()->count());
+    }
+
+    public function test_public_route_cache_failure_returns_safe_service_unavailable_page(): void
+    {
+        $campaign = $this->campaign();
+        $this->mock(ContributionPublicRateLimiter::class, fn ($mock) => $mock->shouldReceive('consume')
+            ->once()->andThrow(new \RuntimeException('Sensitive storage path details')));
+        $this->mock(SmsService::class, fn ($mock) => $mock->shouldNotReceive('sendContributionRegistrationOtp'));
+
+        $this->post(route('contribution.public.start', ['token' => $campaign->public_registration_token]), $this->payload(['lang' => 'en']))
+            ->assertStatus(503)->assertHeader('Retry-After', '60')
+            ->assertSee('Verification is temporarily unavailable')->assertDontSee('Sensitive storage path details')
+            ->assertSessionMissing('contribution_registration_challenge');
+        $this->assertSame(0, $campaign->recipients()->count());
+    }
+
+    public function test_shared_database_limits_prevent_a_fourth_otp_even_with_local_default_cache(): void
+    {
+        $campaign = $this->campaign();
+        config(['cache.default' => 'array', 'contribution_messaging.public_rate_limiter_store' => 'database',
+            'contribution_messaging.public_otp_enabled' => true, 'contribution_messaging.public_sms_driver' => 'http',
+            'contribution_messaging.public_otp_test_phone' => '255754123456']);
+        $this->mock(SmsService::class, fn ($mock) => $mock->shouldReceive('sendContributionRegistrationOtp')->with('255754123456', Mockery::type('string'))->times(3));
+        $url = route('contribution.public.start', ['token' => $campaign->public_registration_token]);
+        for ($i = 0; $i < 3; $i++) {
+            $this->post($url, $this->payload(['lang' => 'en']))->assertRedirect()->assertSessionHasNoErrors();
+        }
+        $this->post($url, $this->payload(['lang' => 'en']))->assertRedirect()
+            ->assertSessionHasErrors(['phone' => 'Too many verification requests. Please try again later.'])
+            ->assertSessionMissing('contribution_registration_challenge');
+        $this->assertSame(0, $campaign->recipients()->count());
+        $this->assertTrue(\Illuminate\Support\Facades\Cache::store('database')->has('public-contribution-otp-phone:'.hash('sha256', '255754123456')));
+    }
+
+    public function test_public_route_rejects_non_shared_rate_limiter_store(): void
+    {
+        $campaign = $this->campaign();
+        config(['contribution_messaging.public_rate_limiter_store' => 'file']);
+        $this->get(route('contribution.public.show', ['token' => $campaign->public_registration_token]))
+            ->assertStatus(503)->assertDontSee('Unsupported public contribution rate limiter store');
     }
 
     public function test_duplicate_registration_does_not_expose_or_replace_private_link(): void

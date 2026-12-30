@@ -11,7 +11,6 @@ use App\Support\ContributionAccess;
 use App\Support\ContributionPledgeSettings;
 use App\Support\WhatsAppPhone;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -65,10 +64,10 @@ class ContributionPublicRegistrationService
             && ($live || WhatsAppPhone::normalize(config('contribution_messaging.public_otp_test_phone')) === $phone);
     }
 
-    public function deliverCode(ContributionCampaign $campaign, string $phone, string $ip, string $code): void
+    public function deliverCode(ContributionCampaign $campaign, string $phone, string $ip, string $code, string $language = 'en'): void
     {
         if (! $this->smsAllowed($phone)) {
-            throw ValidationException::withMessages(['phone' => 'Phone verification is unavailable for this number. Please contact the organizer.']);
+            throw ValidationException::withMessages(['phone' => $language === 'sw' ? 'Huduma ya uthibitisho haipatikani kwa namba hii. Tafadhali wasiliana na msimamizi.' : 'Phone verification is unavailable for this number. Please contact the organizer.']);
         }
 
         $limits = [
@@ -76,18 +75,23 @@ class ContributionPublicRegistrationService
             ['public-contribution-otp-ip:'.hash('sha256', $ip), 10, 600],
             ['public-contribution-otp-campaign:'.$campaign->id, 120, 3600],
         ];
-        foreach ($limits as [$key, $attempts]) {
-            if (RateLimiter::tooManyAttempts($key, $attempts)) {
-                throw ValidationException::withMessages(['phone' => 'Too many verification requests. Please try again later.']);
-            }
+        try {
+            $allowed = app(ContributionPublicRateLimiter::class)->consume($limits);
+        } catch (\Throwable $error) {
+            ContributionPublicRateLimiter::logUnavailable('otp', $error);
+            throw ValidationException::withMessages(['phone' => $language === 'sw'
+                ? 'Samahani, huduma ya uthibitisho haipatikani kwa sasa. Tafadhali jaribu tena baada ya muda mfupi.'
+                : 'Verification is temporarily unavailable. Please try again shortly.']);
         }
-        foreach ($limits as [$key, , $seconds]) {
-            RateLimiter::hit($key, $seconds);
+        if (! $allowed) {
+            throw ValidationException::withMessages(['phone' => $language === 'sw'
+                ? 'Maombi ya uthibitisho ni mengi. Tafadhali jaribu tena baadaye.'
+                : 'Too many verification requests. Please try again later.']);
         }
         try {
             app(SmsService::class)->sendContributionRegistrationOtp($phone, $code);
         } catch (\Throwable) {
-            throw ValidationException::withMessages(['phone' => 'Verification SMS could not be sent. Please try again later.']);
+            throw ValidationException::withMessages(['phone' => $language === 'sw' ? 'SMS ya uthibitisho haikuweza kutumwa. Tafadhali jaribu tena baadaye.' : 'Verification SMS could not be sent. Please try again later.']);
         }
     }
 
