@@ -38,9 +38,9 @@
                         <span class="text-sm text-gray-500 dark:text-gray-400">{{ \App\Models\ContributionCampaign::registrationModes()[$campaign->registration_mode] ?? 'Private' }}</span>
                     </div>
                     @if ($publicRegistrationUrl)
-                    <p class="text-sm text-gray-500 dark:text-gray-400">Share this link with new contributors. They register themselves after SMS verification.</p>
+                    <p class="text-sm text-gray-500 dark:text-gray-400">{{ $campaign->require_public_otp ? 'Share this link with new contributors. SMS verification is required before submission.' : 'Share this link with new contributors. They can submit immediately; SMS verification is optional for private access.' }}</p>
                     @unless(config('contribution_messaging.public_otp_enabled') && (config('contribution_messaging.public_sms_driver') ?: config('services.sms.driver')) === 'http')
-                        <p class="mt-2 text-sm text-warning-700">SMS verification is not configured for live delivery. Registration will remain unavailable until it is configured.</p>
+                        <p class="mt-2 text-sm text-warning-700">{{ $campaign->require_public_otp ? 'SMS verification is not configured. Registration is unavailable until it is configured.' : 'Optional phone verification is not configured. Contributors can still submit without SMS.' }}</p>
                     @else
                         @unless(app()->environment('production') && config('contribution_messaging.public_otp_allow_live') && parse_url((string) config('app.url'), PHP_URL_HOST) === 'digital.elive.co.tz')
                             <p class="mt-2 text-sm text-warning-700">Test mode: only the configured test phone can receive verification codes.</p>

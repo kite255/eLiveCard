@@ -81,6 +81,7 @@ Route::prefix('contribute/{token}')->where(['token' => '[a-f0-9]{48}'])
     ->group(function (): void {
         Route::get('/', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'show'])->name('show');
         Route::post('/start', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'start'])->block(60, 10)->name('start');
+        Route::post('/verify-phone', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'verifyPhone'])->block(60, 10)->name('verify-phone');
         Route::post('/verify', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'verify'])->block(60, 10)->name('verify');
         Route::post('/restart', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'restart'])->block(60, 10)->name('restart');
     });

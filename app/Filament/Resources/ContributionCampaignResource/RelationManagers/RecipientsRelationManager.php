@@ -113,6 +113,10 @@ class RecipientsRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('registration_source')->label('Registration')
                     ->getStateUsing(fn (ContributionRecipient $record): string => $record->public_registered_at ? 'Self-registered' : 'Manual / imported')
                     ->badge()->toggleable(isToggledHiddenByDefault: true),
+                Tables\Columns\TextColumn::make('phone_verification')->label('Phone verification')
+                    ->getStateUsing(fn (ContributionRecipient $record): string => $record->phone_verified_at ? 'Verified' : ($record->public_registered_at ? 'Unverified' : 'Not checked'))
+                    ->badge()->color(fn (string $state): string => match ($state) { 'Verified' => 'success', 'Unverified' => 'warning', default => 'gray' })
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges())->toggleable(),
                 Tables\Columns\TextColumn::make('latestPledge.amount')
                     ->label('Pledged (TZS)')->numeric()->placeholder('No pledge')
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && ($this->permitted(ContributionAccess::PLEDGES) || $this->permitted(ContributionAccess::FINANCE_VIEW))),
