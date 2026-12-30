@@ -86,42 +86,45 @@ class ViewContributionCampaign extends Page
     protected function getHeaderActions(): array
     {
         return [
-            Actions\Action::make('campaigns')->label('All Campaigns')->color('gray')
+            Actions\Action::make('campaigns')->label('All Campaigns')->icon('heroicon-o-arrow-left')->color('gray')
                 ->url(ContributionCampaignResource::getUrl('index')),
-            Actions\Action::make('financial_excel')->label('Export Excel')->icon('heroicon-o-arrow-down-tray')->color('gray')
-                ->visible(fn (): bool => $this->campaign->supportsPledges() && $this->allows(ContributionAccess::FINANCE_VIEW))
-                ->url(fn (): string => route('contribution.reports.xlsx', ['campaign' => $this->campaign->id])),
-            Actions\Action::make('backup')->label('Download Backup')->icon('heroicon-o-arrow-down-tray')->color('gray')
-                ->visible(fn (): bool => ContributionCampaignBackupService::canExport($this->campaign, auth()->user()))
-                ->url(fn (): string => route('contribution.reports.backup', ['campaign' => $this->campaign->id])),
-            Actions\Action::make('rotate_public_link')->label('Regenerate Public Link')->color('gray')->requiresConfirmation()
-                ->modalDescription('The previous campaign registration link and QR code will stop accepting registrations. Individual private pledge links remain unchanged.')
-                ->visible(fn (): bool => $this->campaign->acceptsPublicRegistrations() && $this->allows(ContributionAccess::SETTINGS))
-                ->action(function (): void {
-                    \Illuminate\Support\Facades\DB::transaction(function (): void {
-                        $campaign = ContributionCampaign::query()->lockForUpdate()->findOrFail($this->campaign->id);
-                        abort_unless(ContributionAccess::allows($campaign, auth()->user(), ContributionAccess::SETTINGS)
-                            && $campaign->acceptsPublicRegistrations(), 403);
-                        $campaign->forceFill(['public_registration_token' => bin2hex(random_bytes(24))])->save();
-                        $this->campaign->refresh();
-                    });
-                    \Filament\Notifications\Notification::make()->title('Public registration link regenerated')->success()->send();
+            Actions\ActionGroup::make([
+                Actions\Action::make('financial_excel')->label('Export Excel')->icon('heroicon-o-arrow-down-tray')->color('gray')
+                    ->visible(fn (): bool => $this->campaign->supportsPledges() && $this->allows(ContributionAccess::FINANCE_VIEW))
+                    ->url(fn (): string => route('contribution.reports.xlsx', ['campaign' => $this->campaign->id])),
+                Actions\Action::make('backup')->label('Download Backup')->icon('heroicon-o-arrow-down-tray')->color('gray')
+                    ->visible(fn (): bool => ContributionCampaignBackupService::canExport($this->campaign, auth()->user()))
+                    ->url(fn (): string => route('contribution.reports.backup', ['campaign' => $this->campaign->id])),
+            ])->label('Export')->icon('heroicon-o-arrow-down-tray')->color('gray')->button(),
+            Actions\ActionGroup::make([
+                Actions\Action::make('rotate_public_link')->label('Regenerate Public Link')->color('gray')->requiresConfirmation()
+                    ->modalDescription('The previous campaign registration link and QR code will stop accepting registrations. Individual private pledge links remain unchanged.')
+                    ->visible(fn (): bool => $this->campaign->acceptsPublicRegistrations() && $this->allows(ContributionAccess::SETTINGS))
+                    ->action(function (): void {
+                        \Illuminate\Support\Facades\DB::transaction(function (): void {
+                            $campaign = ContributionCampaign::query()->lockForUpdate()->findOrFail($this->campaign->id);
+                            abort_unless(ContributionAccess::allows($campaign, auth()->user(), ContributionAccess::SETTINGS)
+                                && $campaign->acceptsPublicRegistrations(), 403);
+                            $campaign->forceFill(['public_registration_token' => bin2hex(random_bytes(24))])->save();
+                            $this->campaign->refresh();
+                        });
+                        \Filament\Notifications\Notification::make()->title('Public registration link regenerated')->success()->send();
                 }),
-            Actions\Action::make('pause_campaign')->label('Pause Campaign')->color('warning')->requiresConfirmation()
-                ->modalDescription('Stops new pledges and public registration. Existing payment reconciliation remains available.')
-                ->visible(fn (): bool => $this->campaign->supportsPledges() && $this->campaign->status === ContributionCampaign::STATUS_ACTIVE && $this->allows(ContributionAccess::SETTINGS))
-                ->action(fn () => $this->changeCampaignState('pause')),
-            Actions\Action::make('complete_campaign')->label('Complete Campaign')->color('gray')->requiresConfirmation()
-                ->modalDescription('Closes pledges and public registration. Existing payments and records remain available for reconciliation.')
-                ->visible(fn (): bool => $this->campaign->supportsPledges() && in_array($this->campaign->status, [ContributionCampaign::STATUS_ACTIVE, ContributionCampaign::STATUS_PAUSED], true) && $this->allows(ContributionAccess::SETTINGS))
-                ->action(fn () => $this->changeCampaignState('complete')),
-            Actions\Action::make('deactivate_public_link')->label('Deactivate Public Link')->color('warning')->requiresConfirmation()
-                ->modalDescription('Revokes the current public registration link and QR code. Individual private pledge links and campaign payments are unchanged. Enable Hybrid in settings to generate a new public link.')
-                ->visible(fn (): bool => $this->campaign->supportsPledges() && $this->campaign->registration_mode !== ContributionCampaign::REGISTRATION_PRIVATE && $this->allows(ContributionAccess::SETTINGS))
-                ->action(fn () => $this->changeCampaignState('disable_link')),
-            Actions\Action::make('manage_contributors')->label('Manage Contributors')
-                ->visible(fn (): bool => $this->section === 'overview')
-                ->url(fn (): string => $this->url('contributors')),
+                Actions\Action::make('pause_campaign')->label('Pause Campaign')->color('warning')->requiresConfirmation()
+                    ->modalDescription('Stops new pledges and public registration. Existing payment reconciliation remains available.')
+                    ->visible(fn (): bool => $this->campaign->supportsPledges() && $this->campaign->status === ContributionCampaign::STATUS_ACTIVE && $this->allows(ContributionAccess::SETTINGS))
+                    ->action(fn () => $this->changeCampaignState('pause')),
+                Actions\Action::make('complete_campaign')->label('Complete Campaign')->color('gray')->requiresConfirmation()
+                    ->modalDescription('Closes pledges and public registration. Existing payments and records remain available for reconciliation.')
+                    ->visible(fn (): bool => $this->campaign->supportsPledges() && in_array($this->campaign->status, [ContributionCampaign::STATUS_ACTIVE, ContributionCampaign::STATUS_PAUSED], true) && $this->allows(ContributionAccess::SETTINGS))
+                    ->action(fn () => $this->changeCampaignState('complete')),
+                Actions\Action::make('deactivate_public_link')->label('Deactivate Public Link')->color('danger')->requiresConfirmation()
+                    ->modalDescription('Revokes the current public registration link and QR code. Individual private pledge links and campaign payments are unchanged. Enable Hybrid in settings to generate a new public link.')
+                    ->visible(fn (): bool => $this->campaign->supportsPledges() && $this->campaign->registration_mode !== ContributionCampaign::REGISTRATION_PRIVATE && $this->allows(ContributionAccess::SETTINGS))
+                    ->action(fn () => $this->changeCampaignState('disable_link')),
+            ])->label('Manage Campaign')->icon('heroicon-o-cog-6-tooth')->color('primary')->button()
+                    ->visible(fn (): bool => $this->section === 'overview' && $this->campaign->supportsPledges()
+                        && $this->allows(ContributionAccess::SETTINGS)),
         ];
     }
 

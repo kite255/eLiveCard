@@ -229,64 +229,66 @@ class RecipientsRelationManager extends RelationManager
 
                         $this->generateIndividualCard($record, registered: true);
                     }),
-                Tables\Actions\Action::make('download_sample')
-                    ->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))
-                    ->before(fn () => $this->authorizeCapability(ContributionAccess::RECIPIENTS))
-                    ->label('Download Excel Sample')
-                    ->icon('heroicon-o-arrow-down-tray')
-                    ->action(fn () => Excel::download(
-                        new ContributionRecipientsSampleExport(),
-                        'committee-contribution-members.xlsx'
-                    )),
-                Tables\Actions\Action::make('import_excel')
-                    ->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))
-                    ->before(fn () => $this->authorizeCapability(ContributionAccess::RECIPIENTS))
-                    ->label('Import Excel')
-                    ->icon('heroicon-o-arrow-up-tray')
-                    ->form([
-                        Forms\Components\FileUpload::make('file')
-                            ->label('Excel or CSV File')->required()->storeFiles(false)
-                            ->acceptedFileTypes([
-                                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                                'application/vnd.ms-excel',
-                                'text/csv', 'application/csv', 'text/plain',
-                            ])->maxSize(10240)
-                            ->helperText('Required headings: name and phone. Format the phone column as text and include the country code for international WhatsApp numbers.'),
-                    ])
-                    ->action(function (array $data): void {
-                        $file = $data['file'] ?? null;
-
-                        if (! $file instanceof TemporaryUploadedFile) {
-                            Notification::make()->title('Please upload the file again.')->danger()->send();
-                            return;
-                        }
-
-                        $import = new ContributionRecipientsImport($this->getOwnerRecord()->id);
-
-                        try {
-                            Excel::import($import, $file->getRealPath());
-                        } catch (ValidationException) {
-                            $errorLines = array_slice($import->errors, 0, 10);
-                            array_unshift($errorLines, "Imported: {$import->importedCount} committee member(s).");
-
-                            if (count($import->errors) > 10) {
-                                $errorLines[] = 'Additional errors were omitted from this notification.';
+                Tables\Actions\ActionGroup::make([
+                    Tables\Actions\Action::make('download_sample')
+                        ->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))
+                        ->before(fn () => $this->authorizeCapability(ContributionAccess::RECIPIENTS))
+                        ->label('Download Excel Sample')
+                        ->icon('heroicon-o-arrow-down-tray')
+                        ->action(fn () => Excel::download(
+                            new ContributionRecipientsSampleExport(),
+                            'committee-contribution-members.xlsx'
+                        )),
+                    Tables\Actions\Action::make('import_excel')
+                        ->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))
+                        ->before(fn () => $this->authorizeCapability(ContributionAccess::RECIPIENTS))
+                        ->label('Import Excel')
+                        ->icon('heroicon-o-arrow-up-tray')
+                        ->form([
+                            Forms\Components\FileUpload::make('file')
+                                ->label('Excel or CSV File')->required()->storeFiles(false)
+                                ->acceptedFileTypes([
+                                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                                    'application/vnd.ms-excel',
+                                    'text/csv', 'application/csv', 'text/plain',
+                                ])->maxSize(10240)
+                                ->helperText('Required headings: name and phone. Format the phone column as text and include the country code for international WhatsApp numbers.'),
+                        ])
+                        ->action(function (array $data): void {
+                            $file = $data['file'] ?? null;
+    
+                            if (! $file instanceof TemporaryUploadedFile) {
+                                Notification::make()->title('Please upload the file again.')->danger()->send();
+                                return;
                             }
-
-                            Notification::make()
-                                ->title('Excel import completed with errors')
-                                ->body(implode("\n", $errorLines))
-                                ->warning()
-                                ->persistent()
-                                ->send();
-
-                            return;
-                        }
-
-                        Notification::make()->title('Committee Excel import completed')
-                            ->body("Imported: {$import->importedCount} committee member(s).")
-                            ->success()->persistent()->send();
-                    }),
+    
+                            $import = new ContributionRecipientsImport($this->getOwnerRecord()->id);
+    
+                            try {
+                                Excel::import($import, $file->getRealPath());
+                            } catch (ValidationException) {
+                                $errorLines = array_slice($import->errors, 0, 10);
+                                array_unshift($errorLines, "Imported: {$import->importedCount} committee member(s).");
+    
+                                if (count($import->errors) > 10) {
+                                    $errorLines[] = 'Additional errors were omitted from this notification.';
+                                }
+    
+                                Notification::make()
+                                    ->title('Excel import completed with errors')
+                                    ->body(implode("\n", $errorLines))
+                                    ->warning()
+                                    ->persistent()
+                                    ->send();
+    
+                                return;
+                            }
+    
+                            Notification::make()->title('Committee Excel import completed')
+                                ->body("Imported: {$import->importedCount} committee member(s).")
+                                ->success()->persistent()->send();
+                        }),
+                ])->label('Import')->icon('heroicon-o-arrow-up-tray')->color('gray')->button(),
                 Tables\Actions\Action::make('generate_all')
                     ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards())
