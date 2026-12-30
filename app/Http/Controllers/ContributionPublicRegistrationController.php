@@ -39,7 +39,11 @@ class ContributionPublicRegistrationController extends Controller
     public function start(Request $request, string $token, ContributionPublicRegistrationService $service): RedirectResponse
     {
         $campaign = $service->campaign($token);
-        $data = $service->validateRegistration($campaign, $request->all());
+        try {
+            $data = $service->validateRegistration($campaign, $request->all(), $request->input('lang') === 'en' ? 'en' : 'sw');
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            return $this->backToCampaign($request, $token)->withErrors($error->errors())->withInput($request->except('_token'));
+        }
         $request->session()->forget(self::SESSION_KEY);
         $request->session()->forget([self::RECEIPT_KEY, 'contribution_registration_success']);
         if (! $campaign->require_public_otp) {

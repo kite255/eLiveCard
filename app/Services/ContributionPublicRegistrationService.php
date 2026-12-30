@@ -28,19 +28,25 @@ class ContributionPublicRegistrationService
         return $campaign;
     }
 
-    public function validateRegistration(ContributionCampaign $campaign, array $input): array
+    public function validateRegistration(ContributionCampaign $campaign, array $input, string $language = 'sw'): array
     {
+        $phoneMessage = $language === 'en'
+            ? 'Enter a valid Tanzanian mobile number, e.g. 0712345678 or 0612345678.'
+            : 'Weka namba sahihi ya simu ya Tanzania, mfano 0712345678 au 0612345678.';
         $data = Validator::make($input, [
             'name' => ['required', 'string', 'max:255'],
             'phone' => ['required', 'string', 'max:32'],
             'kind' => ['required', Rule::in(['pledge'])],
             'amount' => ['required', 'integer', 'min:1', 'max:'.ContributionCampaign::MAX_PLEDGE_AMOUNT],
-        ])->validate();
+        ], ['phone.required' => $phoneMessage, 'phone.string' => $phoneMessage, 'phone.max' => $phoneMessage])->validate();
         $data['name'] = preg_replace('/\s+/u', ' ', trim($data['name']));
         $data['phone'] = WhatsAppPhone::normalize($data['phone']);
 
-        if (blank($data['name']) || ! preg_match('/^255[67][0-9]{8}$/D', (string) $data['phone'])) {
-            throw ValidationException::withMessages(['phone' => 'Enter your name and a valid Tanzanian mobile number.']);
+        if (blank($data['name'])) {
+            throw ValidationException::withMessages(['name' => $language === 'en' ? 'Enter your full name.' : 'Weka jina lako kamili.']);
+        }
+        if (! preg_match('/^255[67][0-9]{8}$/D', (string) $data['phone'])) {
+            throw ValidationException::withMessages(['phone' => $phoneMessage]);
         }
         $data['amount'] = ContributionPledgeSettings::validateAmount($campaign, $data['amount']);
 
@@ -110,7 +116,7 @@ class ContributionPublicRegistrationService
     public function registerUnverified(string $token, array $input, string $ip, string $language): array
     {
         $campaign = $this->campaign($token);
-        $data = $this->validateRegistration($campaign, $input);
+        $data = $this->validateRegistration($campaign, $input, $language);
         $limits = [
             ['public-contribution-submit-phone:'.$campaign->id.':'.hash('sha256', $data['phone']), 3, 900],
             ['public-contribution-submit-ip:'.hash('sha256', $ip), 15, 600],

@@ -75,7 +75,9 @@
                 <label for="name">{{ $language==='en'?'Full name':'Jina kamili' }}</label>
                 <input id="name" name="name" maxlength="255" autocomplete="name" required value="{{ is_string(old('name')) ? old('name') : '' }}">
                 <label for="phone">{{ $language==='en'?'Mobile number':'Namba ya simu' }}</label>
-                <input id="phone" type="tel" name="phone" maxlength="32" autocomplete="tel" required value="{{ is_string(old('phone')) ? old('phone') : '' }}" placeholder="07XXXXXXXX">
+                <input id="phone" type="tel" name="phone" maxlength="32" inputmode="tel" autocomplete="tel-national" required value="{{ is_string(old('phone')) ? old('phone') : '' }}" placeholder="0712345678" aria-describedby="phone-help" @if($errors->has('phone')) aria-invalid="true" @endif>
+                <p id="phone-help" class="muted" style="margin:5px 0 0" aria-live="polite"
+                    data-invalid="{{ $language==='en'?'Enter a valid Tanzanian mobile number, e.g. 0712345678 or 0612345678.':'Weka namba sahihi ya simu ya Tanzania, mfano 0712345678 au 0612345678.' }}">{{ $language==='en'?'Example: 0712345678 or 0612345678.':'Mfano: 0712345678 au 0612345678.' }}</p>
                 <label for="amount">{{ $language==='en'?'Pledge amount (TZS)':'Kiasi cha ahadi (TZS)' }}</label>
                 <div class="presets">
                     @foreach($campaign->suggestedPledgeAmounts() as $preset)
@@ -100,6 +102,33 @@
         });
         window.addEventListener('pageshow',()=>{button.disabled=false;button.textContent=label;form.removeAttribute('aria-busy');});
     });
+    // Validate local or pasted international numbers; the server independently normalizes and validates.
+    const phone = document.getElementById('phone');
+    const phoneHelp = document.getElementById('phone-help');
+    if (phone && phoneHelp) {
+        const hint = phoneHelp.textContent.trim();
+        const check = (showError = false) => {
+            const raw = phone.value.trim();
+            const digits = raw.replace(/[^0-9]/g, '');
+            const international = raw.startsWith('+') || digits.startsWith('00');
+            const normalized = !raw.startsWith('+') && digits.startsWith('00') ? digits.slice(2) : digits;
+            const valid = raw === '' || (/^\+?[0-9\s().-]+$/.test(raw) && (
+                international ? /^255[67][0-9]{8}$/.test(normalized)
+                    : /^(?:0?[67][0-9]{8}|255[67][0-9]{8})$/.test(normalized)
+            ));
+            phone.setCustomValidity(valid ? '' : phoneHelp.dataset.invalid);
+            if (showError || valid) {
+                phoneHelp.textContent = valid ? hint : phoneHelp.dataset.invalid;
+                phoneHelp.classList.toggle('error', !valid);
+                if (valid) phone.removeAttribute('aria-invalid');
+                else phone.setAttribute('aria-invalid', 'true');
+            }
+        };
+        phone.addEventListener('input', () => check(phone.getAttribute('aria-invalid') === 'true'));
+        phone.addEventListener('blur', () => check(true));
+        phone.addEventListener('invalid', () => check(true));
+        check(phone.getAttribute('aria-invalid') === 'true');
+    }
     document.querySelectorAll('[data-amount]').forEach(el=>el.addEventListener('click',()=>{document.getElementById('amount').value=el.dataset.amount;}));
 </script>
 </body>
