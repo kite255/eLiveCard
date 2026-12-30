@@ -564,7 +564,7 @@ class WhatsAppApiCloudService
                 // Invitation POSTs are not idempotent. A lost response can hide
                 // a successful Meta submission; do not automatically replay it.
                 ->retry(
-                    times: $messageType === 'invitation' ? 1 : (int) config('services.whatsapp.retry_times', 2),
+                    times: in_array($messageType, ['invitation', 'contribution'], true) ? 1 : (int) config('services.whatsapp.retry_times', 2),
                     sleepMilliseconds: (int) config('services.whatsapp.retry_delay', 500),
                     throw: false,
                 )
@@ -600,6 +600,10 @@ class WhatsAppApiCloudService
                     ''
                 )
             );
+
+            if ($contributionRecipient && $providerMessageId === '') {
+                throw new RuntimeException('WhatsApp contribution card submission was not confirmed.');
+            }
 
             $this->markMessageSubmitted(
                 messageLogId: $pendingLogId,
