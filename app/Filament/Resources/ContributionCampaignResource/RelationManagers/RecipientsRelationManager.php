@@ -90,7 +90,7 @@ class RecipientsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->with('latestPledge')->withSum('verifiedPayments', 'amount')->withExists('payments'))
+            ->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->with('latestPledge')->withSum('verifiedPayments', 'amount')->withExists(['payments', 'messageSends']))
             ->defaultSort('created_at', 'desc')
             ->emptyStateHeading('No contributors yet')
             ->emptyStateDescription('Import an Excel file containing name and phone columns, or add a member manually.')
@@ -262,17 +262,18 @@ class RecipientsRelationManager extends RelationManager
                 Tables\Actions\Action::make('generate')
                     ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards())
+                    ->label(fn (ContributionRecipient $record): string => $record->generation_status === ContributionRecipient::STATUS_GENERATED ? 'Regenerate' : ($record->generation_status === ContributionRecipient::STATUS_FAILED ? 'Retry Generation' : 'Generate'))
                     ->icon('heroicon-o-photo')->color('warning')
                     ->action(fn (ContributionRecipient $record) => $this->generateIndividualCard($record)),
                 Tables\Actions\Action::make('preview')
                     ->icon('heroicon-o-eye')->url(fn (ContributionRecipient $record): ?string => $record->generated_card_url)
-                    ->openUrlInNewTab()->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && filled($record->generated_card_path)),
+                    ->openUrlInNewTab()->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && $record->generation_status === ContributionRecipient::STATUS_GENERATED && filled($record->generated_card_path)),
                 Tables\Actions\Action::make('download')
                     ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
                     ->label('Download')
                     ->icon('heroicon-o-arrow-down-tray')
                     ->color('info')
-                    ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && filled($record->generated_card_path))
+                    ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && $record->generation_status === ContributionRecipient::STATUS_GENERATED && filled($record->generated_card_path))
                     ->action(function (ContributionRecipient $record) {
                         if (! Storage::disk('public')->exists($record->generated_card_path)) {
                             Notification::make()
@@ -366,12 +367,6 @@ class RecipientsRelationManager extends RelationManager
                         Notification::make()->title($payment->status === ContributionPayment::STATUS_PENDING
                             ? 'Payment recorded — pending verification' : 'Payment record saved')->success()->send();
                     }),
-                Tables\Actions\Action::make('payment_history')
-                    ->label('Payment History')->icon('heroicon-o-clock')
-                    ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::FINANCE_VIEW) && (bool) $record->payments_exists)
-                    ->url(fn (ContributionRecipient $record): string => ContributionPaymentResource::getUrl('index', [
-                        'tableFilters' => ['contributor' => ['value' => $record->id]],
-                    ])),
                 Tables\Actions\Action::make('record_pledge')
                     ->label('Record Pledge')->icon('heroicon-o-hand-raised')
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::PLEDGES) && $this->getOwnerRecord()->acceptsPledges())
@@ -388,38 +383,73 @@ class RecipientsRelationManager extends RelationManager
                         app(ContributionPledgeService::class)->recordAdmin($record, auth()->user(), $data['amount'], $data['revision']);
                         Notification::make()->title('Pledge recorded')->success()->send();
                     }),
-                Tables\Actions\Action::make('generate_pledge_link')
-                    ->label('Generate Pledge Link')->icon('heroicon-o-link')
+                Tables\Actions\ActionGroup::make([
+                    Tables\Actions\ActionGroup::make([
+                    Tables\Actions\Action::make('copy_pledge_link')
+                        ->label('Copy Pledge Link')->icon('heroicon-o-link')
+                        ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::LINKS) && $this->getOwnerRecord()->supportsPledges() && filled($record->pledge_token_hash))
+                        ->modalHeading('Private pledge link')->modalSubmitAction(false)->modalCancelActionLabel('Close')
+                        ->modalContent(function (ContributionRecipient $record) {
+                            $link = app(ContributionPledgeService::class)->copyLink($record, auth()->user());
+                            return view('filament.contributions.copy-pledge-link', ['link' => $link]);
+                        }),
+                    Tables\Actions\Action::make('generate_pledge_link')
+                    ->label(fn (ContributionRecipient $record): string => filled($record->pledge_token_hash) ? 'Regenerate Link' : 'Generate Pledge Link')->icon('heroicon-o-link')
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::LINKS) && $this->getOwnerRecord()->supportsPledges())
                     ->requiresConfirmation()
-                    ->modalDescription('Generating a new private link invalidates the previous one. Copy the new link from the notification.')
+                    ->modalDescription(fn (ContributionRecipient $record): string => filled($record->pledge_token_hash) ? 'Regenerating disables the previous link. Continue?' : 'Create a private pledge link for this contributor.')
                     ->action(function (ContributionRecipient $record): void {
-                        $link = app(ContributionPledgeService::class)->issueLink($record, auth()->user());
-                        Notification::make()->title('Private pledge link')->body($link)->persistent()->success()->send();
+                        app(ContributionPledgeService::class)->issueLink($record, auth()->user());
+                        Notification::make()->title('Private pledge link created')->body('Use More → Copy Pledge Link to copy it.')->success()->send();
                     }),
                 Tables\Actions\Action::make('revoke_pledge_link')
                     ->label('Revoke Pledge Link')->icon('heroicon-o-lock-closed')
                     ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::LINKS) && filled($record->pledge_token_hash))
-                    ->requiresConfirmation()
+                    ->requiresConfirmation()->modalDescription('The existing link will stop working and queued pledge requests will be cancelled. Messages already submitted cannot be recalled.')
                     ->action(function (ContributionRecipient $record): void {
                         app(ContributionPledgeService::class)->revokeLink($record, auth()->user());
                         Notification::make()->title('Pledge link revoked')->success()->send();
                     }),
+                    ])->dropdown(false),
+                    Tables\Actions\ActionGroup::make([
                 Tables\Actions\Action::make('pledge_history')
                     ->label('Pledge History')->icon('heroicon-o-clock')
                     ->visible(fn (ContributionRecipient $record): bool => ($this->permitted(ContributionAccess::PLEDGES) || $this->permitted(ContributionAccess::FINANCE_VIEW)) && $record->latestPledge !== null)
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Close')
-                    ->form([
-                        Forms\Components\Placeholder::make('history')->label('Pledge revisions')
-                            ->content(fn (ContributionRecipient $record): string => $record->pledges()->latest('id')->limit(50)->get()
-                                ->map(fn ($entry): string => 'TZS '.number_format($entry->amount).' · '.$entry->created_at->format('d M Y H:i').' · '.$entry->source)
-                                ->implode(' | ')),
-                    ]),
-                Tables\Actions\EditAction::make()->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))
-                    ->before(fn () => $this->authorizeCapability(ContributionAccess::RECIPIENTS)),
-                Tables\Actions\DeleteAction::make()->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::RECIPIENTS) && $record->latestPledge === null && ! $record->payments_exists)
-                    ->before(fn () => $this->authorizeCapability(ContributionAccess::RECIPIENTS)),
+                    ->modalContent(function (ContributionRecipient $record) {
+                        $campaign = $record->campaign()->firstOrFail();
+                        abort_unless(ContributionAccess::allows($campaign, auth()->user(), ContributionAccess::PLEDGES)
+                            || ContributionAccess::allows($campaign, auth()->user(), ContributionAccess::FINANCE_VIEW), 403);
+                        return view('filament.contributions.pledge-history', ['entries' => $record->pledges()->latest('id')->limit(50)->get()]);
+                    }),
+                Tables\Actions\Action::make('payment_history')
+                    ->label('Payment History')->icon('heroicon-o-clock')
+                    ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::FINANCE_VIEW) && (bool) $record->payments_exists)
+                    ->url(fn (ContributionRecipient $record): string => ContributionPaymentResource::getUrl('index', [
+                        'tableFilters' => ['contributor' => ['value' => $record->id]],
+                    ])),
+                    Tables\Actions\Action::make('message_history')
+                        ->label('Message History')->icon('heroicon-o-chat-bubble-left-right')
+                        ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION))
+                        ->url(fn (ContributionRecipient $record): string => \App\Filament\Resources\ContributionMessageSendResource::getUrl('index', [
+                            'tableFilters' => ['contributor' => ['value' => $record->id]],
+                        ])),
+                    ])->dropdown(false),
+                    Tables\Actions\ActionGroup::make([
+                    Tables\Actions\EditAction::make()->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))
+                        ->before(fn () => $this->authorizeCapability(ContributionAccess::RECIPIENTS)),
+                    Tables\Actions\DeleteAction::make()->color('danger')
+                        ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::RECIPIENTS) && $this->canDeleteContributor($record))
+                        ->before(function (ContributionRecipient $record, Tables\Actions\DeleteAction $action): void {
+                            $this->authorizeCapability(ContributionAccess::RECIPIENTS);
+                            if (! $this->canDeleteContributor($record->fresh())) {
+                                Notification::make()->title('Contributors with financial or messaging history cannot be deleted.')->danger()->send();
+                                $action->halt();
+                            }
+                        }),
+                    ])->dropdown(false),
+                ])->label('More')->icon('heroicon-o-chevron-down')->button()->color('gray'),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
@@ -508,13 +538,25 @@ class RecipientsRelationManager extends RelationManager
                     Tables\Actions\DeleteBulkAction::make()->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))
                         ->before(function (Collection $records, Tables\Actions\DeleteBulkAction $action): void {
                         $this->authorizeCapability(ContributionAccess::RECIPIENTS);
-                        if ($records->contains(fn (ContributionRecipient $record): bool => $record->pledges()->exists() || $record->payments()->exists())) {
-                            Notification::make()->title('Contributors with financial history cannot be deleted.')->danger()->send();
+                        if ($records->contains(fn (ContributionRecipient $record): bool => ! $this->canDeleteContributor($record->fresh()))) {
+                            Notification::make()->title('Contributors with financial or messaging history cannot be deleted.')->danger()->send();
                             $action->halt();
                         }
                     }),
                 ]),
             ]);
+    }
+
+    private function canDeleteContributor(?ContributionRecipient $record): bool
+    {
+        if (! $record) {
+            return false;
+        }
+        return $record->latestPledge === null
+            && ! ($record->payments_exists ?? $record->payments()->exists())
+            && ! ($record->message_sends_exists ?? $record->messageSends()->exists())
+            && ! ContributionCardSendService::previouslySubmitted($record)
+            && $record->whatsapp_status !== 'failed';
     }
 
     private function queueCards(iterable $records): void
