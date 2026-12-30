@@ -76,6 +76,18 @@ Route::post('/p/{token}', [ContributionPledgeController::class, 'store'])
     ->middleware(['throttle:15,1', 'cache.headers:no_store'])
     ->name('contribution.pledge.store');
 
+Route::prefix('contribute/{token}')->where(['token' => '[a-f0-9]{48}'])
+    ->name('contribution.public.')->middleware(['throttle:60,1', 'cache.headers:no_store'])
+    ->group(function (): void {
+        Route::get('/', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'show'])->name('show');
+        Route::post('/start', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'start'])->block(60, 10)->name('start');
+        Route::post('/verify', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'verify'])->block(60, 10)->name('verify');
+        Route::post('/restart', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'restart'])->block(60, 10)->name('restart');
+    });
+
+Route::get('/contribution-reports/{campaign}/public-link.svg', \App\Http\Controllers\ContributionPublicQrController::class)
+    ->whereNumber('campaign')->middleware(['auth', 'throttle:15,1', 'cache.headers:no_store'])->name('contribution.public.qr');
+
 // Authenticated, campaign-scoped finance export; no invitation-panel permission required.
 Route::get('/contribution-reports/{campaign}/balances.csv', \App\Http\Controllers\ContributionReportExportController::class)
     ->whereNumber('campaign')

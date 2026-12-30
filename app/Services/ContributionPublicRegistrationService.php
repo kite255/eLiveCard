@@ -1,0 +1,163 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\ContributionCampaign;
+use App\Models\ContributionPayment;
+use App\Models\ContributionPublicPaymentClaim;
+use App\Models\ContributionRecipient;
+use App\Models\User;
+use App\Support\ContributionAccess;
+use App\Support\ContributionPledgeSettings;
+use App\Support\WhatsAppPhone;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+class ContributionPublicRegistrationService
+{
+    public function campaign(string $token, bool $lock = false): ContributionCampaign
+    {
+        abort_unless(preg_match('/^[a-f0-9]{48}$/D', $token), 404);
+        $query = ContributionCampaign::query()->where('public_registration_token', $token);
+        $campaign = ($lock ? $query->lockForUpdate() : $query)->firstOrFail();
+        abort_unless($campaign->acceptsPublicRegistrations(), 404);
+
+        return $campaign;
+    }
+
+    public function validateRegistration(ContributionCampaign $campaign, array $input): array
+    {
+        $data = Validator::make($input, [
+            'name' => ['required', 'string', 'max:255'],
+            'phone' => ['required', 'string', 'max:32'],
+            'kind' => ['required', Rule::in(['pledge', 'payment'])],
+            'amount' => ['required', 'integer', 'min:1', 'max:'.ContributionCampaign::MAX_PLEDGE_AMOUNT],
+            'method' => ['exclude_unless:kind,payment', 'required', Rule::in(array_keys(ContributionPayment::methods()))],
+            'payment_date' => ['exclude_unless:kind,payment', 'required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'reference' => ['exclude_unless:kind,payment', 'required_unless:method,cash', 'nullable', 'string', 'max:100'],
+        ])->validate();
+        $data['name'] = preg_replace('/\s+/u', ' ', trim($data['name']));
+        $data['phone'] = WhatsAppPhone::normalize($data['phone']);
+
+        if (blank($data['name']) || ! preg_match('/^255[67][0-9]{8}$/D', (string) $data['phone'])) {
+            throw ValidationException::withMessages(['phone' => 'Enter your name and a valid Tanzanian mobile number.']);
+        }
+        if ($data['kind'] === 'pledge') {
+            $data['amount'] = ContributionPledgeSettings::validateAmount($campaign, $data['amount']);
+        }
+        if (($data['method'] ?? '') === 'cash') {
+            $data['reference'] = null;
+        }
+
+        return $data;
+    }
+
+    public function deliverCode(ContributionCampaign $campaign, string $phone, string $ip, string $code): void
+    {
+        $live = app()->environment('production') && config('contribution_messaging.public_otp_allow_live')
+            && parse_url((string) config('app.url'), PHP_URL_HOST) === 'digital.elive.co.tz';
+
+        if (! config('contribution_messaging.public_otp_enabled') || config('services.sms.driver') !== 'http'
+            || (! $live && WhatsAppPhone::normalize(config('contribution_messaging.public_otp_test_phone')) !== $phone)) {
+            throw ValidationException::withMessages(['phone' => 'Phone verification is unavailable for this number. Please contact the organizer.']);
+        }
+
+        $limits = [
+            ['public-contribution-otp-phone:'.hash('sha256', $phone), 3, 900],
+            ['public-contribution-otp-ip:'.hash('sha256', $ip), 10, 600],
+            ['public-contribution-otp-campaign:'.$campaign->id, 120, 3600],
+        ];
+        foreach ($limits as [$key, $attempts]) {
+            if (RateLimiter::tooManyAttempts($key, $attempts)) {
+                throw ValidationException::withMessages(['phone' => 'Too many verification requests. Please try again later.']);
+            }
+        }
+        foreach ($limits as [$key, , $seconds]) {
+            RateLimiter::hit($key, $seconds);
+        }
+        try {
+            app(SmsService::class)->sendContributionRegistrationOtp($phone, $code);
+        } catch (\Throwable) {
+            throw ValidationException::withMessages(['phone' => 'Verification SMS could not be sent. Please try again later.']);
+        }
+    }
+
+    // Only the verified, server-side session payload may reach this transaction.
+    public function registerVerified(string $token, array $input): array
+    {
+        return DB::transaction(function () use ($token, $input): array {
+            $campaign = $this->campaign($token, lock: true);
+            $data = $this->validateRegistration($campaign, $input);
+
+            $duplicate = $campaign->recipients()->where('phone', $data['phone'])->get(['name'])
+                ->contains(fn (ContributionRecipient $recipient): bool =>
+                    Str::lower(preg_replace('/\s+/u', ' ', trim($recipient->name))) === Str::lower($data['name']));
+
+            if ($duplicate) {
+                // Never return or regenerate an existing contributor's private link.
+                throw ValidationException::withMessages(['registration' => 'A registration could not be created with these details. Please contact the organizer for your private link.']);
+            }
+
+            $privateToken = rtrim(strtr(base64_encode(random_bytes(12)), '+/', '-_'), '=');
+            $recipient = $campaign->recipients()->make([
+                'event_id' => $campaign->event_id, 'name' => $data['name'], 'phone' => $data['phone'],
+                'generation_status' => ContributionRecipient::STATUS_PENDING,
+                'send_status' => ContributionRecipient::STATUS_PENDING,
+                'whatsapp_status' => ContributionRecipient::STATUS_NOT_SENT,
+            ]);
+            $recipient->forceFill([
+                'public_registered_at' => now(), 'phone_verified_at' => now(),
+                'pledge_token_hash' => hash('sha256', $privateToken), 'pledge_token_secret' => $privateToken,
+            ])->save();
+
+            if ($data['kind'] === 'pledge') {
+                app(ContributionPledgeService::class)->recordPublic($privateToken, $data['amount'], 0);
+            } else {
+                $campaign->publicPaymentClaims()->create([
+                    'contribution_recipient_id' => $recipient->id, 'request_key' => (string) Str::uuid(),
+                    'amount' => $data['amount'], 'method' => $data['method'],
+                    'payment_date' => $data['payment_date'], 'reference' => $data['reference'] ?? null,
+                ]);
+            }
+
+            return ['url' => route('contribution.pledge.show', ['token' => $privateToken]), 'kind' => $data['kind']];
+        });
+    }
+
+    public function review(ContributionPublicPaymentClaim $claim, User $actor, bool $accept, ?string $reason = null): void
+    {
+        DB::transaction(function () use ($claim, $actor, $accept, $reason): void {
+            $campaign = ContributionCampaign::query()->lockForUpdate()->findOrFail($claim->contribution_campaign_id);
+            abort_unless(ContributionAccess::allows($campaign, $actor, ContributionAccess::PAYMENTS), 403);
+            $locked = $campaign->publicPaymentClaims()->lockForUpdate()->findOrFail($claim->id);
+            abort_unless($locked->status === 'pending', 409);
+
+            $payment = null;
+            if ($accept) {
+                abort_unless($campaign->acceptsPayments(), 403);
+                $recipient = $campaign->recipients()->findOrFail($locked->contribution_recipient_id);
+                // The reviewing officer, not the public user or campaign owner, records the payment.
+                // Existing direct/separate verification rules and duplicate reference checks still apply.
+                $payment = app(ContributionPaymentService::class)->record($recipient, $actor, [
+                    'amount' => $locked->amount, 'method' => $locked->method,
+                    'payment_date' => $locked->payment_date->toDateString(),
+                    'reference' => $locked->reference, 'request_key' => $locked->request_key,
+                ]);
+            } else {
+                $reason = Validator::make(['reason' => $reason], ['reason' => ['required', 'string', 'max:500']])->validate()['reason'];
+            }
+
+            $locked->forceFill([
+                'status' => $accept ? 'accepted' : 'rejected', 'reviewed_by' => $actor->id,
+                'reviewed_at' => now(), 'review_reason' => $reason, 'contribution_payment_id' => $payment?->id,
+            ])->save();
+            AuditLogService::record(action: 'contribution.public_payment_claim_reviewed', subject: $locked,
+                eventId: $campaign->event_id, description: 'Public payment claim reviewed.',
+                newValues: ['status' => $locked->status, 'payment_id' => $payment?->id], userId: $actor->id);
+        });
+    }
+}
