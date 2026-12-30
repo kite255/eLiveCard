@@ -149,6 +149,11 @@ class ContributionCampaignResource extends Resource
                         ->options(ContributionCampaign::registrationModes())->default(ContributionCampaign::REGISTRATION_PRIVATE)
                         ->required()->live()->native(false)
                         ->helperText('Public and hybrid allow verified self-registration through a shared link. Administrators can still register people manually.'),
+                    Forms\Components\Toggle::make('show_public_target')
+                        ->label('Show contribution target on public page')
+                        ->default(false)
+                        ->visible(fn (Forms\Get $get): bool => in_array($get('registration_mode'), [ContributionCampaign::REGISTRATION_PUBLIC, ContributionCampaign::REGISTRATION_HYBRID], true))
+                        ->helperText('Off by default. Only enables the target amount on the shared registration page; internal reports are unchanged.'),
                     Forms\Components\Textarea::make('public_payment_instructions')->label('Public payment instructions (optional)')
                         ->rows(3)->maxLength(2000)->columnSpanFull()
                         ->visible(fn (Forms\Get $get): bool => in_array($get('registration_mode'), [ContributionCampaign::REGISTRATION_PUBLIC, ContributionCampaign::REGISTRATION_HYBRID], true))

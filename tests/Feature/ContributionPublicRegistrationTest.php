@@ -66,6 +66,44 @@ class ContributionPublicRegistrationTest extends TestCase
         $this->assertNotSame($token, $public->fresh()->public_registration_token);
     }
 
+    public function test_campaign_target_is_hidden_by_default_and_only_displayed_after_opt_in(): void
+    {
+        $campaign = $this->campaign(['target_amount' => 5432100]);
+        $other = $this->campaign(['target_amount' => 9876500, 'show_public_target' => true]);
+        $this->assertFalse($campaign->fresh()->show_public_target);
+        $show = route('contribution.public.show', ['token' => $campaign->public_registration_token]);
+        $english = route('contribution.public.show', ['token' => $campaign->public_registration_token, 'lang' => 'en']);
+
+        $this->get($show)->assertOk()->assertSee('images/elive-cardw-logo.png')
+            ->assertDontSee('images/elive-card-logo.png')->assertDontSee('Lengo la mchango')->assertDontSee('5,432,100');
+        $this->get($english)->assertOk()->assertDontSee('Campaign target')->assertDontSee('5,432,100');
+        $this->get(route('contribution.public.show', ['token' => $other->public_registration_token]))
+            ->assertOk()->assertSee('9,876,500')->assertDontSee('5,432,100');
+
+        $campaign->update(['show_public_target' => true]);
+        $this->get($show)->assertOk()->assertSee('Lengo la mchango')->assertSee('5,432,100');
+        $this->get($english)->assertOk()->assertSee('Campaign target')->assertSee('5,432,100');
+        $campaign->update(['show_public_target' => false]);
+        $this->get($show)->assertOk()->assertDontSee('5,432,100');
+        $this->assertSame(5432100, $campaign->fresh()->target_amount);
+
+        $owner = User::findOrFail($campaign->created_by);
+        $this->actingAs($owner);
+        Filament::setCurrentPanel(Filament::getPanel('contributions'));
+        Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])
+            ->assertSee('Campaign target')->assertSee('TZS 5,432,100');
+    }
+
+    public function test_private_mode_clears_previous_public_target_opt_in(): void
+    {
+        $campaign = $this->campaign(['target_amount' => 500000, 'show_public_target' => true]);
+        $campaign->update(['registration_mode' => ContributionCampaign::REGISTRATION_PRIVATE]);
+        $this->assertFalse($campaign->fresh()->show_public_target);
+        $campaign->update(['registration_mode' => ContributionCampaign::REGISTRATION_HYBRID]);
+        $this->get(route('contribution.public.show', ['token' => $campaign->public_registration_token]))
+            ->assertOk()->assertDontSee('500,000');
+    }
+
     public function test_otp_required_and_only_verified_session_data_creates_pledge(): void
     {
         $campaign = $this->campaign();

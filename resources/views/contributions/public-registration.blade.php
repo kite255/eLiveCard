@@ -10,7 +10,7 @@
         *{box-sizing:border-box}:root{--blue:#213b73;--orange:#fd9618;--text:#111827;--muted:#64748b;--line:#cbd5e1}
         body{background:#f8fafc;color:var(--text);font:16px/1.5 system-ui,sans-serif;margin:0;padding:24px 12px}
         main{max-width:540px;margin:auto;background:#fff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;box-shadow:0 8px 32px #213b7310}
-        header{background:var(--blue);color:white;padding:24px;text-align:center}header img{width:150px;height:48px;object-fit:contain;background:#fff;padding:5px;border-radius:8px}
+        header{background:var(--blue);color:white;padding:24px;text-align:center}header img{display:block;width:180px;max-width:75%;height:auto;margin:0 auto 18px;object-fit:contain}
         h1{font-size:24px;line-height:1.25;margin:15px 0 6px}header p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
         .body{padding:22px}.language{text-align:right;font-size:14px}.muted{font-size:14px;color:var(--muted)}
         label{font-weight:600;display:block;margin:13px 0 5px}input:not([type=radio]),select{font:inherit;padding:12px;border:1px solid var(--line);border-radius:9px;width:100%;background:#fff}
@@ -24,10 +24,10 @@
 <body>
 <main>
     <header>
-        <img src="{{ asset('images/elive-card-logo.png') }}" alt="eLive Card">
+        <img src="{{ asset('images/elive-cardw-logo.png') }}" alt="eLive Card">
         <h1>{{ $campaign->name }}</h1>
         @if($campaign->description)<p>{{ $campaign->description }}</p>@endif
-        @if($campaign->target_amount)<p>{{ $language === 'en' ? 'Campaign target' : 'Lengo la mchango' }}: <strong>TZS {{ number_format($campaign->target_amount) }}</strong></p>@endif
+        @if($campaign->show_public_target && $campaign->target_amount)<p>{{ $language === 'en' ? 'Campaign target' : 'Lengo la mchango' }}: <strong>TZS {{ number_format($campaign->target_amount) }}</strong></p>@endif
         @if($campaign->deadline)<p>{{ $language === 'en' ? 'Planned deadline' : 'Tarehe ya mwisho iliyopangwa' }}: {{ $campaign->deadline->format('d M Y') }}</p>@endif
     </header>
     <div class="body">
