@@ -52,43 +52,27 @@ class ContributionPublicRegistrationTest extends TestCase
         return array_replace(['name' => 'New Contributor', 'phone' => '0754123456', 'kind' => 'pledge', 'amount' => 50000], $overrides);
     }
 
-    public function test_contribute_now_shows_only_campaign_payment_instructions_and_does_not_create_records(): void
+    public function test_public_page_is_pledge_only_even_with_legacy_payment_parameters(): void
     {
-        $campaign = $this->campaign(['require_public_otp' => false, 'public_payment_instructions' => 'Official campaign payment instructions A']);
-        $other = $this->campaign(['public_payment_instructions' => 'Other campaign payment instructions B']);
+        $campaign = $this->campaign(['require_public_otp' => false, 'public_payment_instructions' => 'Legacy payment instructions']);
         $token = $campaign->public_registration_token;
-        $show = route('contribution.public.show', ['token' => $token]);
-        $this->get($show)->assertOk()->assertSee('Weka ahadi ya mchango')->assertSee('Toa mchango sasa')
-            ->assertSee('Tayari nimetoa mchango')->assertDontSee('Official campaign payment instructions A');
+        foreach (['pledge', 'pay', 'payment'] as $intent) {
+            $this->get(route('contribution.public.show', ['token' => $token, 'intent' => $intent]))
+                ->assertOk()->assertSee('Weka ahadi ya mchango')->assertSee('Wasilisha ahadi')
+                ->assertSee('name="kind" value="pledge"', false)
+                ->assertDontSee('Toa mchango sasa')->assertDontSee('Tayari nimetoa mchango')
+                ->assertDontSee('Legacy payment instructions')->assertDontSee('name="method"', false);
+        }
+        $this->get(route('contribution.public.show', ['token' => $token, 'lang' => 'en']))
+            ->assertOk()->assertSee('Submit pledge')->assertDontSee('Contribute now');
         $this->mock(SmsService::class, fn ($mock) => $mock->shouldNotReceive('sendContributionRegistrationOtp'));
-        $this->get(route('contribution.public.show', ['token' => $token, 'intent' => 'pay']))
-            ->assertOk()->assertSee('Official campaign payment instructions A')->assertDontSee('Other campaign payment instructions B')
-            ->assertSee('Wasilisha taarifa za malipo')->assertDontSee('name="name"', false)->assertDontSee('name="kind"', false);
-        $this->get(route('contribution.public.show', ['token' => $token, 'intent' => 'pay', 'lang' => 'en']))
-            ->assertOk()->assertSee('Contribute now')->assertSee('No money is collected on this page.');
+        foreach (['pay', 'payment'] as $kind) {
+            $this->post(route('contribution.public.start', ['token' => $token]), $this->payload(['kind' => $kind]))
+                ->assertSessionHasErrors('kind');
+        }
         $this->assertSame(0, $campaign->recipients()->count());
         $this->assertSame(0, $campaign->publicPaymentClaims()->count());
         $this->assertSame(0, $campaign->payments()->count());
-        $this->post(route('contribution.public.start', ['token' => $token]), $this->payload(['kind' => 'pay']))
-            ->assertSessionHasErrors('kind');
-        $this->assertSame(0, $campaign->recipients()->count());
-
-        $this->get(route('contribution.public.show', ['token' => $token, 'intent' => 'payment']))
-            ->assertOk()->assertSee('name="kind" value="payment"', false)->assertSee('Official campaign payment instructions A');
-        $this->post(route('contribution.public.start', ['token' => $token]), $this->payload([
-            'kind' => 'payment', 'method' => 'mpesa', 'payment_date' => today()->toDateString(), 'reference' => 'PAYNOW123',
-        ]))->assertRedirect();
-        $this->assertSame('pending', $campaign->publicPaymentClaims()->sole()->status);
-        $this->assertSame(0, $campaign->payments()->count());
-        $this->assertSame(0, $campaign->recipients()->sole()->pledges()->count());
-    }
-
-    public function test_contribute_now_without_instructions_does_not_invent_payment_details(): void
-    {
-        $campaign = $this->campaign();
-        $this->get(route('contribution.public.show', ['token' => $campaign->public_registration_token, 'intent' => 'pay']))
-            ->assertOk()->assertSee('Maelekezo ya malipo hayajawekwa')
-            ->assertSee('wasiliana na msimamizi');
     }
 
     public function test_private_and_inactive_campaigns_do_not_offer_public_registration(): void
@@ -158,7 +142,7 @@ class ContributionPublicRegistrationTest extends TestCase
             $mock->shouldNotReceive('sendContributionRegistrationAcknowledgement');
         });
         $show = route('contribution.public.show', ['token' => $token]);
-        $this->get($show)->assertOk()->assertSee('Wasilisha mchango')->assertDontSee('Pata msimbo wa uthibitisho');
+        $this->get($show)->assertOk()->assertSee('Wasilisha ahadi')->assertDontSee('Pata msimbo wa uthibitisho');
         $this->post(route('contribution.public.start', ['token' => $token]), $this->payload(['verified' => true]))
             ->assertRedirect()->assertSessionMissing('contribution_registration_challenge');
         $recipient = $campaign->recipients()->sole();
@@ -199,16 +183,29 @@ class ContributionPublicRegistrationTest extends TestCase
             ->assertRedirect()->assertSessionHasErrors('registration');
     }
 
-    public function test_optional_payment_submission_is_unverified_until_reviewed(): void
+    public function test_otp_required_mode_also_rejects_public_payment_submission(): void
     {
-        $campaign = $this->campaign(['require_public_otp' => false]);
+        $campaign = $this->campaign();
         $this->mock(SmsService::class, fn ($mock) => $mock->shouldNotReceive('sendContributionRegistrationOtp'));
         $this->post(route('contribution.public.start', ['token' => $campaign->public_registration_token]), $this->payload([
-            'kind' => 'payment', 'method' => 'mpesa', 'payment_date' => today()->toDateString(), 'reference' => 'OPTIONAL123',
-        ]))->assertRedirect();
-        $this->assertNull($campaign->recipients()->sole()->phone_verified_at);
-        $this->assertSame('pending', $campaign->publicPaymentClaims()->sole()->status);
-        $this->assertSame(0, $campaign->payments()->count());
+            'kind' => 'payment', 'method' => 'mpesa', 'payment_date' => today()->toDateString(), 'reference' => 'PAY123',
+        ]))->assertSessionHasErrors('kind')->assertSessionMissing('contribution_registration_challenge');
+        $this->assertSame(0, $campaign->recipients()->count());
+        $this->assertSame(0, $campaign->publicPaymentClaims()->count());
+    }
+
+    public function test_legacy_unfinished_payment_challenge_cannot_create_a_claim(): void
+    {
+        $campaign = $this->campaign();
+        $token = $campaign->public_registration_token;
+        $this->withSession(['contribution_registration_challenge' => [
+            'token' => $token, 'data' => $this->payload(['kind' => 'payment']),
+            'hash' => \Illuminate\Support\Facades\Hash::make('123456'),
+            'expires' => now()->addMinutes(5)->timestamp, 'attempts' => 0,
+        ]])->post(route('contribution.public.verify', ['token' => $token]), ['code' => '123456'])
+            ->assertRedirect()->assertSessionHasErrors('kind')->assertSessionMissing('contribution_registration_challenge');
+        $this->assertSame(0, $campaign->recipients()->count());
+        $this->assertSame(0, $campaign->publicPaymentClaims()->count());
     }
 
     public function test_optional_submission_limits_fail_closed(): void
@@ -264,13 +261,13 @@ class ContributionPublicRegistrationTest extends TestCase
     {
         $campaign = $this->campaign(['payment_verification_mode' => ContributionCampaign::PAYMENT_APPROVAL]);
         $token = $campaign->public_registration_token;
-        $code = '';
-        $this->enableOtp($code);
-        $this->post(route('contribution.public.start', ['token' => $token]), $this->payload([
-            'kind' => 'payment', 'method' => 'mpesa', 'payment_date' => today()->toDateString(), 'reference' => 'TEST123',
-        ]))->assertRedirect();
-        $this->post(route('contribution.public.verify', ['token' => $token]), ['code' => $code])->assertSessionHas('contribution_registration_success');
-        $claim = $campaign->publicPaymentClaims()->sole();
+        // A reported payment submitted before the public page became pledge-only.
+        $recipient = $campaign->recipients()->create(['name' => 'Legacy Contributor', 'phone' => '255754123456']);
+        $claim = $campaign->publicPaymentClaims()->create([
+            'contribution_recipient_id' => $recipient->id, 'request_key' => (string) \Illuminate\Support\Str::uuid(),
+            'amount' => 50000, 'method' => 'mpesa', 'payment_date' => today()->toDateString(), 'reference' => 'TEST123',
+        ]);
+        $claim->refresh();
         $this->assertSame('pending', $claim->status);
         $this->assertSame(0, $campaign->payments()->count());
         $owner = User::findOrFail($campaign->created_by);
