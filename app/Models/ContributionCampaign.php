@@ -141,6 +141,13 @@ class ContributionCampaign extends Model
         return $this->supportsPledges() && $this->status === self::STATUS_ACTIVE;
     }
 
+    public function acceptsPayments(): bool
+    {
+        return $this->supportsPledges() && in_array($this->status, [
+            self::STATUS_ACTIVE, self::STATUS_PAUSED, self::STATUS_COMPLETED,
+        ], true);
+    }
+
     public function effectiveMinimumPledgeAmount(): int
     {
         return $this->minimum_pledge_enabled ? max(1, (int) $this->minimum_pledge_amount) : 1;

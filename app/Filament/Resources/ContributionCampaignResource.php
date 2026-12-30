@@ -35,7 +35,12 @@ class ContributionCampaignResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return ContributionAccess::scope(
-            parent::getEloquentQuery()->with('event')->withCount('recipients'),
+            parent::getEloquentQuery()->with('event')->withCount('recipients')
+                ->withSum(['payments as workspace_verified_collected' => fn (Builder $query) => $query
+                    ->where('status', \App\Models\ContributionPayment::STATUS_VERIFIED)
+                    ->whereIn('contribution_campaign_id', ContributionAccess::scope(
+                        ContributionCampaign::query(), auth()->user(), ContributionAccess::FINANCE_VIEW
+                    )->select('contribution_campaigns.id'))], 'amount'),
             auth()->user()
         );
     }
@@ -91,13 +96,26 @@ class ContributionCampaignResource extends Resource
 
     public static function form(Form $form): Form
     {
+        [$details, $pledges, $payments, $cards, $image, $templates, $fallback, $activation] = static::campaignSections();
+
         return $form->schema([
+            Forms\Components\Tabs::make('Campaign settings')->tabs([
+                Forms\Components\Tabs\Tab::make('General')->schema([$details, $activation]),
+                Forms\Components\Tabs\Tab::make('Pledges & payments')->schema([$pledges, $payments]),
+                Forms\Components\Tabs\Tab::make('Cards & messages')->schema([$cards, $image, $templates, $fallback]),
+            ])->columnSpanFull(),
+        ]);
+    }
+
+    public static function campaignSections(): array
+    {
+        return [
             Forms\Components\Section::make('Campaign Information')
                 ->description('Basic details about your contribution campaign.')
                 ->schema([
                     Forms\Components\Select::make('mode')
                         ->label('Campaign Mode')->options(ContributionCampaign::modes())
-                        ->default(ContributionCampaign::MODE_CARDS)->required()->live()
+                        ->placeholder('Choose how to manage contributions')->required()->live()
                         ->rule(Rule::in(array_keys(ContributionCampaign::modes()))),
                     Forms\Components\Select::make('campaign_type')
                         ->label('Campaign Type')
@@ -115,15 +133,12 @@ class ContributionCampaignResource extends Resource
                         ->label('Campaign Name')
                         ->placeholder('Example: Wedding Committee Contributions')
                         ->required()->maxLength(255),
-                    Forms\Components\DatePicker::make('deadline')->label('Contribution Deadline')->native(false),
+                    Forms\Components\DatePicker::make('deadline')->label('Contribution Deadline')->native(false)
+                        ->helperText('Planning deadline only. Pause or complete the campaign to close new pledges.'),
                     Forms\Components\TextInput::make('target_amount')
                         ->label('Target Amount (Optional)')->prefix('TZS')
                         ->integer()->minValue(1)->maxValue(ContributionCampaign::MAX_PLEDGE_AMOUNT),
                     Forms\Components\Textarea::make('description')->label('Purpose / Description')->rows(2)->maxLength(2000)->columnSpanFull(),
-                    Forms\Components\Select::make('status')
-                        ->options(ContributionCampaign::statuses())
-                        ->default(ContributionCampaign::STATUS_DRAFT)
-                        ->required()->native(false),
                 ])->columns(2),
 
             Forms\Components\Section::make('Pledge Settings')
@@ -272,7 +287,18 @@ class ContributionCampaignResource extends Resource
                         ->default(fn () => \App\Services\WhatsAppPurposeRouter::enabled() ? config('whatsapp_templates.contribution.language') : 'sw')->required()->native(false)
                         ->helperText('Must match the approved Meta template language.'),
                 ])->columns(2)->collapsible(),
-        ]);
+            Forms\Components\Section::make('Campaign status')
+                ->schema([
+                    Forms\Components\Placeholder::make('campaign_review')->label('Campaign')
+                        ->content(fn (Forms\Get $get): string => ($get('name') ?: 'Unnamed campaign').' — '.(ContributionCampaign::modes()[$get('mode')] ?? 'No mode selected')),
+                    Forms\Components\Select::make('status')
+                        ->options(ContributionCampaign::statuses())
+                        ->default(ContributionCampaign::STATUS_DRAFT)
+                        ->rule(Rule::in(array_keys(ContributionCampaign::statuses())))
+                        ->required()->native(false)
+                        ->helperText('Active accepts new pledges. Paused and completed campaigns still allow payment reconciliation.'),
+                ]),
+        ];
     }
 
     private static function templateAssignmentSelect(string $slot, string $label): Forms\Components\Select
@@ -296,17 +322,31 @@ class ContributionCampaignResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->recordUrl(fn (ContributionCampaign $record): string => static::getUrl(static::canEdit($record) ? 'edit' : 'view', ['record' => $record]))
+            ->recordUrl(fn (ContributionCampaign $record): string => static::getUrl('view', ['record' => $record]))
             ->defaultSort('created_at', 'desc')
             ->columns([
-                Tables\Columns\ImageColumn::make('template_image')->label('Template')->disk('public')->height(70),
+                Tables\Columns\ImageColumn::make('template_image')->label('Template')->disk('public')->height(48)->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('name')->searchable()->sortable()->weight('bold'),
                 Tables\Columns\TextColumn::make('campaign_type')
                     ->label('Type')->badge()
                     ->formatStateUsing(fn (string $state): string => ContributionCampaign::types()[$state] ?? str($state)->headline()->toString()),
                 Tables\Columns\TextColumn::make('event.title')->label('Associated Event')->placeholder('Standalone')->searchable()->sortable(),
                 Tables\Columns\TextColumn::make('mode')->badge()->formatStateUsing(fn (string $state): string => ContributionCampaign::modes()[$state] ?? $state),
-                Tables\Columns\TextColumn::make('recipients_count')->label('Members')->badge(),
+                Tables\Columns\TextColumn::make('recipients_count')->label('Contributors')->badge(),
+                Tables\Columns\TextColumn::make('deadline')->date('d M Y')->placeholder('No deadline')->toggleable(),
+                Tables\Columns\TextColumn::make('workspace_progress')->label('Collected / target')
+                    ->getStateUsing(function (ContributionCampaign $record): ?string {
+                        if (! $record->supportsPledges() || ! ContributionAccess::allows($record, auth()->user(), ContributionAccess::FINANCE_VIEW)) {
+                            return null;
+                        }
+
+                        $paid = (int) $record->workspace_verified_collected;
+                        $target = (int) $record->target_amount;
+
+                        return 'TZS '.number_format($paid).($target > 0
+                            ? ' / '.number_format($target).' ('.number_format(100 * $paid / $target, 1).'%)'
+                            : ' / No target');
+                    })->placeholder('—'),
                 Tables\Columns\TextColumn::make('status')->badge()->color(fn (string $state): string => match ($state) {
                     'active' => 'success', 'paused' => 'warning', 'completed' => 'info', 'draft' => 'gray', default => 'gray',
                 }),
@@ -333,17 +373,17 @@ class ContributionCampaignResource extends Resource
                     ->options(ContributionCampaign::statuses()),
             ])
             ->actions([
+                Tables\Actions\ViewAction::make()->label('Open Campaign')->button(),
+                Tables\Actions\ActionGroup::make([
                 Tables\Actions\Action::make('financial_report')->label('Report')->icon('heroicon-o-chart-bar')
                     ->visible(fn (ContributionCampaign $record): bool => ContributionReportResource::canView($record))
-                    ->url(fn (ContributionCampaign $record): string => ContributionContributorReportResource::getUrl('index', [
-                        'tableFilters' => ['contribution_campaign_id' => ['value' => $record->id]],
-                    ])),
+                    ->url(fn (ContributionCampaign $record): string => ContributionReportResource::getUrl('index', ['campaign' => $record->id])),
                 Tables\Actions\Action::make('campaign_backup')->label('Download Campaign Backup')->icon('heroicon-o-arrow-down-tray')
                     ->visible(fn (ContributionCampaign $record): bool => \App\Services\ContributionCampaignBackupService::canExport($record, auth()->user()))
                     ->url(fn (ContributionCampaign $record): string => route('contribution.reports.backup', ['campaign' => $record->id])),
-                Tables\Actions\ViewAction::make(),
-                Tables\Actions\EditAction::make(),
+                Tables\Actions\EditAction::make()->label('Settings'),
                 Tables\Actions\DeleteAction::make(),
+                ])->label('More'),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([

@@ -49,6 +49,9 @@
         <x-filament::section>
             <x-slot name="heading">{{ $selectedCampaign->name }}</x-slot>
             <x-slot name="description">Financial statistics for this campaign only.</x-slot>
+            <div class="mb-3">
+                <x-filament::button tag="a" color="gray" :href="\App\Filament\Resources\ContributionCampaignResource::getUrl('view', ['record' => $selectedCampaign])">Back to Campaign</x-filament::button>
+            </div>
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 @foreach ($financial as [$label, $value, $accent])
                     <div class="min-w-0 rounded-xl border border-gray-200 p-4 dark:border-gray-700">

@@ -126,24 +126,30 @@ class RecipientsRelationManager extends RelationManager
                     })
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW)),
                 Tables\Columns\TextColumn::make('generation_status')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
                     ->label('Card')->badge()
                     ->formatStateUsing(fn (?string $state): string => ucfirst(str_replace('_', ' ', $state ?: 'pending')))
                     ->color(fn (?string $state): string => $this->statusColor((string) $state)),
                 Tables\Columns\TextColumn::make('whatsapp_status')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
                     ->label('Delivery')
                     ->formatStateUsing(fn (?string $state): string => ucfirst(str_replace('_', ' ', $state ?: 'not sent')))
                     ->badge()
                     ->color(fn (?string $state): string => $this->statusColor((string) $state)),
                 Tables\Columns\TextColumn::make('sent_at')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
                     ->label('Sent At')->dateTime('d M Y, H:i')->placeholder('—')
                     ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('delivered_at')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
                     ->label('Delivered At')->dateTime('d M Y, H:i')->placeholder('—')
                     ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('read_at')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
                     ->label('Read At')->dateTime('d M Y, H:i')->placeholder('—')
                     ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('last_reply_message')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
                     ->label('Receiver Comment')
                     ->limit(55)
                     ->wrap()
@@ -151,9 +157,11 @@ class RecipientsRelationManager extends RelationManager
                     ->tooltip(fn (ContributionRecipient $record): ?string => $record->last_reply_message)
                     ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('last_reply_at')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
                     ->label('Reply At')->dateTime('d M Y, H:i')->placeholder('—')
                     ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('last_error')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
                     ->label('Last Error')->limit(45)
                     ->tooltip(fn (ContributionRecipient $record): ?string => $record->last_error)
                     ->toggleable(isToggledHiddenByDefault: true),
@@ -299,7 +307,7 @@ class RecipientsRelationManager extends RelationManager
             ->actions([
                 Tables\Actions\Action::make('record_payment')
                     ->label('Payment')->modalHeading('Record Payment')->tooltip('Record Payment')->icon('heroicon-o-banknotes')->button()->color('primary')
-                    ->visible(fn (): bool => $this->permitted(ContributionAccess::PAYMENTS) && $this->getOwnerRecord()->acceptsPledges())
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::PAYMENTS) && $this->getOwnerRecord()->acceptsPayments())
                     ->fillForm(fn (): array => ['payment_date' => today()->toDateString(), 'request_key' => (string) Str::uuid()])
                     ->form([
                         Forms\Components\Placeholder::make('balance')->label('Outstanding balance')

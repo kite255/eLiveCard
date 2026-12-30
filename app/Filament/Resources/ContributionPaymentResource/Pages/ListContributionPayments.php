@@ -7,5 +7,12 @@ use Filament\Resources\Pages\ListRecords;
 
 class ListContributionPayments extends ListRecords
 {
+    use \App\Filament\Concerns\ScopesContributionCampaign;
+
     protected static string $resource = ContributionPaymentResource::class;
+
+    protected function campaignCapability(): string
+    {
+        return \App\Support\ContributionAccess::FINANCE_VIEW;
+    }
 }

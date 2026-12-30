@@ -81,12 +81,12 @@ class ContributionReportResource extends Resource
                 Tables\Actions\Action::make('contributors')->label('Contributors')->icon('heroicon-o-users')
                     ->visible(fn (ContributionCampaign $record): bool => static::canView($record))
                     ->url(fn (ContributionCampaign $record): string => ContributionContributorReportResource::getUrl('index', [
-                        'tableFilters' => ['contribution_campaign_id' => ['value' => $record->id]],
+                        'campaign' => $record->id,
                     ])),
                 Tables\Actions\Action::make('payments')->label('Payments')->icon('heroicon-o-banknotes')
                     ->visible(fn (ContributionCampaign $record): bool => static::canView($record))
                     ->url(fn (ContributionCampaign $record): string => ContributionPaymentResource::getUrl('index', [
-                        'tableFilters' => ['contribution_campaign_id' => ['value' => $record->id]],
+                        'campaign' => $record->id,
                     ])),
                 Tables\Actions\Action::make('campaign_backup')->label('Download Campaign Backup')->icon('heroicon-o-arrow-down-tray')
                     ->visible(fn (ContributionCampaign $record): bool => \App\Services\ContributionCampaignBackupService::canExport($record, auth()->user()))
