@@ -23,6 +23,9 @@ class ContributionRecipient extends Model
             if ($recipient->isDirty('contribution_campaign_id') && ($recipient->pledges()->exists() || $recipient->payments()->exists() || $recipient->messageSends()->exists())) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['contribution_campaign_id' => 'Contributors with financial or messaging history cannot be reassigned.']);
             }
+            if ($recipient->isDirty('name') && filled($recipient->generated_card_path) && $recipient->campaign?->include_member_name) {
+                $recipient->generation_status = self::STATUS_PENDING;
+            }
             if ($recipient->isDirty(['phone', 'contribution_campaign_id'])) {
                 $recipient->pledge_token_hash = null;
                 $recipient->pledge_token_secret = null;
@@ -54,6 +57,7 @@ class ContributionRecipient extends Model
         'contribution_campaign_id' => 'integer',
         'event_id' => 'integer',
         'pledge_token_secret' => 'encrypted',
+        'pledge_link_revoked_at' => 'datetime',
         'generated_at' => 'datetime',
         'sent_at' => 'datetime',
         'delivered_at' => 'datetime',
