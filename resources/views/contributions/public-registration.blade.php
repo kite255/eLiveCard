@@ -16,7 +16,7 @@
         label{font-weight:600;display:block;margin:13px 0 5px}input:not([type=radio]),select{font:inherit;padding:12px;border:1px solid var(--line);border-radius:9px;width:100%;background:#fff}
         fieldset{border:1px solid var(--line);border-radius:10px;padding:12px;margin:14px 0}fieldset label{font-weight:400;margin:6px 0}
         button,.button{display:block;width:100%;padding:13px;background:var(--blue);color:white;text-align:center;font:600 16px system-ui;border:0;border-radius:9px;margin-top:15px;text-decoration:none;cursor:pointer}
-        .secondary{background:#fff;color:var(--blue);border:1px solid var(--line)}.presets{display:flex;flex-wrap:wrap;gap:8px}.presets button{width:auto;background:#fff;border:1px solid var(--line);color:var(--blue);margin:0;padding:8px 12px}
+        button:disabled{opacity:.65;cursor:wait} .secondary{background:#fff;color:var(--blue);border:1px solid var(--line)}.presets{display:flex;flex-wrap:wrap;gap:8px}.presets button{width:auto;background:#fff;border:1px solid var(--line);color:var(--blue);margin:0;padding:8px 12px}
         .notice{padding:12px;background:#f8fafc;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere}.error{color:#b91c1c}.success{color:#15803d}a{color:var(--blue)}:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
         [hidden]{display:none!important}footer{text-align:center;color:var(--muted);font-size:13px;margin-top:18px}
     </style>
@@ -50,7 +50,7 @@
                 @csrf <input type="hidden" name="lang" value="{{ $language }}">
                 <label for="code">{{ $language==='en'?'Verification code':'Namba ya uthibitisho' }}</label>
                 <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
-                <button>{{ $language==='en'?'Verify and submit':'Thibitisha na wasilisha' }}</button>
+                <button type="submit" data-loading-label="{{ $language==='en'?'Verifying…':'Inathibitisha…' }}">{{ $language==='en'?'Verify and submit':'Thibitisha na wasilisha' }}</button>
             </form>
             <form method="POST" action="{{ route('contribution.public.restart', ['token'=>$token]) }}">
                 @csrf <input type="hidden" name="lang" value="{{ $language }}">
@@ -89,13 +89,21 @@
                     <p class="muted">{{ $language==='en'?'Reported payments are reviewed by the campaign team; no money is collected on this page.':'Malipo yatathibitishwa na kamati. Hakuna fedha zinazokatwa kupitia ukurasa huu.' }}</p>
                 </div>
                 <p class="muted">{{ $language==='en'?'Your details are shared only with authorized campaign staff. An SMS code is required.':'Taarifa zako zitaonekana kwa wasimamizi wenye ruhusa pekee. Utathibitisha simu kwa SMS.' }}</p>
-                <button>{{ $language==='en'?'Send verification code':'Tuma namba ya uthibitisho' }}</button>
+                <button type="submit" data-loading-label="{{ $language==='en'?'Sending code…':'Inatuma msimbo…' }}">{{ $language==='en'?'Get verification code':'Pata msimbo wa uthibitisho' }}</button>
             </form>
         @endif
         <footer>eLive Card</footer>
     </div>
 </main>
 <script>
+    document.querySelectorAll('button[data-loading-label]').forEach(button=>{
+        const form=button.form, label=button.textContent;
+        form.addEventListener('submit',event=>{
+            if(button.disabled){event.preventDefault();return;}
+            button.disabled=true;button.textContent=button.dataset.loadingLabel;form.setAttribute('aria-busy','true');
+        });
+        window.addEventListener('pageshow',()=>{button.disabled=false;button.textContent=label;form.removeAttribute('aria-busy');});
+    });
     const fields=document.getElementById('payment-fields');
     if(fields){
         const update=()=>{const paid=document.querySelector('input[name=kind]:checked').value==='payment';fields.hidden=!paid;fields.querySelectorAll('input,select').forEach(el=>el.disabled=!paid);};

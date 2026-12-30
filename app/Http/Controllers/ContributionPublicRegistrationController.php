@@ -35,7 +35,11 @@ class ContributionPublicRegistrationController extends Controller
         $data = $service->validateRegistration($campaign, $request->all());
         $request->session()->forget(self::SESSION_KEY);
         $code = (string) random_int(100000, 999999);
-        $service->deliverCode($campaign, $data['phone'], (string) $request->ip(), $code);
+        try {
+            $service->deliverCode($campaign, $data['phone'], (string) $request->ip(), $code, $request->input('lang') === 'en' ? 'en' : 'sw');
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            return $this->backToCampaign($request, $token)->withErrors($error->errors())->withInput($request->except('_token'));
+        }
         $request->session()->put(self::SESSION_KEY, [
             'token' => $token, 'data' => $data, 'hash' => Hash::make($code),
             'expires' => now()->addMinutes(5)->timestamp, 'attempts' => 0,

@@ -2,6 +2,8 @@
 
 return [
     // Public registration OTP is separate from ordinary contribution reminders.
+    // Dedicated shared store; never fall back to local files or memory for OTP limits.
+    'public_rate_limiter_store' => env('CONTRIBUTION_PUBLIC_RATE_LIMITER_STORE', 'database'),
     'public_sms_driver' => env('CONTRIBUTION_PUBLIC_SMS_DRIVER'),
     'public_ack_enabled' => env('CONTRIBUTION_PUBLIC_ACK_ENABLED', false),
     'public_otp_enabled' => env('CONTRIBUTION_PUBLIC_OTP_ENABLED', false),

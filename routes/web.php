@@ -77,7 +77,7 @@ Route::post('/p/{token}', [ContributionPledgeController::class, 'store'])
     ->name('contribution.pledge.store');
 
 Route::prefix('contribute/{token}')->where(['token' => '[a-f0-9]{48}'])
-    ->name('contribution.public.')->middleware(['throttle:60,1', 'cache.headers:no_store'])
+    ->name('contribution.public.')->middleware([\App\Http\Middleware\ThrottlePublicContribution::class, 'cache.headers:no_store'])
     ->group(function (): void {
         Route::get('/', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'show'])->name('show');
         Route::post('/start', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'start'])->block(60, 10)->name('start');
