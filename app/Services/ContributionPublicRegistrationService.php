@@ -33,6 +33,10 @@ class ContributionPublicRegistrationService
         $phoneMessage = $language === 'en'
             ? 'Enter a valid Tanzanian mobile number, e.g. 0712345678 or 0612345678.'
             : 'Weka namba sahihi ya simu ya Tanzania, mfano 0712345678 au 0612345678.';
+        // Accept correctly grouped whole TZS only; do not silently reinterpret decimals or malformed commas.
+        if (is_string($input['amount'] ?? null) && preg_match('/^[1-9][0-9]{0,2}(?:,[0-9]{3})+$/D', $input['amount'])) {
+            $input['amount'] = str_replace(',', '', $input['amount']);
+        }
         $data = Validator::make($input, [
             'name' => ['required', 'string', 'max:255'],
             'phone' => ['required', 'string', 'max:32'],
