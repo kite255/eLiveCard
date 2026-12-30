@@ -71,7 +71,8 @@ class ContributionReminderScheduleResource extends Resource
                 ->visible(fn (): bool => static::canViewAny())
                 ->form([
                     Forms\Components\Select::make('campaign_id')->label('Campaign')->required()->searchable()
-                        ->options(fn (): array => static::campaigns()->where('status', ContributionCampaign::STATUS_ACTIVE)
+                        ->default(fn ($livewire): ?int => $livewire->campaignId ?? null)
+                        ->options(fn ($livewire): array => static::campaigns()->when($livewire->campaignId ?? null, fn (Builder $q, int $id) => $q->whereKey($id))->where('status', ContributionCampaign::STATUS_ACTIVE)
                             ->whereIn('mode', [ContributionCampaign::MODE_PLEDGES, ContributionCampaign::MODE_FULL])
                             ->orderBy('name')->pluck('name', 'id')->all()),
                     Forms\Components\DateTimePicker::make('scheduled_at')->label('Send date and time ('.config('app.timezone').')')
@@ -80,7 +81,8 @@ class ContributionReminderScheduleResource extends Resource
                 ])
                 ->modalDescription('Only contributors with an outstanding recorded pledge are eligible. Verified payments are checked again before SMS submission. One date per reminder; no recurring messages by default.')
                 ->modalSubmitActionLabel('Schedule Reminder')
-                ->action(function (array $data): void {
+                ->action(function (array $data, $livewire): void {
+                    abort_if(($livewire->campaignId ?? null) !== null && (int) $data['campaign_id'] !== $livewire->campaignId, 403);
                     $campaign = static::campaigns()->findOrFail($data['campaign_id']);
                     app(ContributionReminderScheduleService::class)->create($campaign, auth()->user(), $data);
                     Notification::make()->title('Reminder scheduled')->success()->send();

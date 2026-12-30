@@ -7,7 +7,21 @@ use Filament\Resources\Pages\CreateRecord;
 
 class CreateContributionCampaign extends CreateRecord
 {
+    use \Filament\Resources\Pages\CreateRecord\Concerns\HasWizard;
+
     protected static string $resource = ContributionCampaignResource::class;
+
+    protected function getSteps(): array
+    {
+        [$details, $pledges, $payments, $cards, $image, $templates, $fallback, $activation] = ContributionCampaignResource::campaignSections();
+
+        return [
+            \Filament\Forms\Components\Wizard\Step::make('Campaign details')->schema([$details]),
+            \Filament\Forms\Components\Wizard\Step::make('Contribution settings')->schema([$pledges, $payments]),
+            \Filament\Forms\Components\Wizard\Step::make('Cards and communication')->schema([$cards, $image, $templates, $fallback]),
+            \Filament\Forms\Components\Wizard\Step::make('Review and activate')->schema([$activation]),
+        ];
+    }
 
     protected function mutateFormDataBeforeCreate(array $data): array
     {
@@ -22,12 +36,6 @@ class CreateContributionCampaign extends CreateRecord
 
     protected function getRedirectUrl(): string
     {
-        if (! $this->record->supportsCards() || ! $this->record->include_member_name) {
-            return ContributionCampaignResource::getUrl('edit', ['record' => $this->record]);
-        }
-
-        return ContributionCampaignResource::getUrl('designer', [
-            'record' => $this->record,
-        ]);
+        return ContributionCampaignResource::getUrl('view', ['record' => $this->record]);
     }
 }

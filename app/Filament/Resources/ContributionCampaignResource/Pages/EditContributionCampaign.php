@@ -21,9 +21,21 @@ class EditContributionCampaign extends EditRecord
         return \App\Support\ContributionWhatsAppAssignmentForm::prepare($data, $this->record);
     }
 
+    public function getRelationManagers(): array
+    {
+        return [];
+    }
+
+    protected function getRedirectUrl(): string
+    {
+        return ContributionCampaignResource::getUrl('view', ['record' => $this->record]);
+    }
+
     protected function getHeaderActions(): array
     {
         return [
+            Actions\Action::make('workspace')->label('Back to Campaign')
+                ->url(ContributionCampaignResource::getUrl('view', ['record' => $this->record])),
             Actions\Action::make('designer')
                 ->label('Open Designer')
                 ->visible(fn (): bool => $this->record->supportsCards())

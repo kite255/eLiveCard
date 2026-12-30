@@ -42,7 +42,7 @@ class ContributionPaymentService
         return DB::transaction(function () use ($recipient, $actor, $data, $reference, $referenceKey): ContributionPayment {
             $campaign = ContributionCampaign::query()->lockForUpdate()->findOrFail($recipient->contribution_campaign_id);
             abort_unless(self::canManage($campaign, $actor), 403);
-            abort_unless($campaign->acceptsPledges(), 403);
+            abort_unless($campaign->acceptsPayments(), 403);
             $locked = $campaign->recipients()->lockForUpdate()->findOrFail($recipient->id);
 
             $existing = ContributionPayment::query()->where('request_key', $data['request_key'])->first();

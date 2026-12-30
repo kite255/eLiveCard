@@ -53,6 +53,8 @@ class ContributionCampaignDesigner extends Page
     protected function getHeaderActions(): array
     {
         return [
+            Actions\Action::make('workspace')->label('Back to Campaign')
+                ->url(ContributionCampaignResource::getUrl('view', ['record' => $this->campaign, 'section' => 'cards'])),
             Actions\Action::make('edit')
                 ->label('Campaign Settings')
                 ->icon('heroicon-o-cog-6-tooth')
