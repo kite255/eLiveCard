@@ -59,8 +59,12 @@ class ContributionWhatsAppService
                 }
                 return $existing;
             }
-            if ($record->messageSends()->where('kind', $data['kind'])
-                ->whereIn('status', ['queued', 'processing', 'review_required'])->exists()) {
+            if ($record->messageSends()->where(function ($query) use ($data): void {
+                $query->where('kind', $data['kind']);
+                if ($data['kind'] === 'pledge_request') {
+                    $query->orWhere(fn ($card) => $card->where('kind', ContributionCardSendService::KIND)->where('template_layout', 'image_button'));
+                }
+            })->whereIn('status', ['queued', 'processing', 'review_required'])->exists()) {
                 $this->reject('An earlier message of this type is queued, processing or requires review.');
             }
 
@@ -166,6 +170,28 @@ class ContributionWhatsAppService
         return ltrim($phone, '+');
     }
 
+    /** Resolve the same assigned pledge-request template for a personalized card. */
+    public function pledgeCardDefinition(ContributionCampaign $campaign, ContributionRecipient $recipient, string $language): array
+    {
+        if (! $campaign->acceptsPledges() || ! in_array($language, ['sw', 'en'], true)) {
+            $this->reject('Choose a valid language for an active pledge-enabled campaign.');
+        }
+        if ($recipient->pledge_link_revoked_at && ! $recipient->pledge_token_hash) {
+            $this->reject('The pledge link was revoked. Generate a new link explicitly before sending.');
+        }
+        $phone = $this->checkedPhone($recipient->phone);
+        [$name, $code, $sender, $layout, $base] = $this->definition($campaign, 'pledge_request', $language);
+        if ($sender !== null) {
+            try {
+                \App\Support\WhatsAppStagingRecipient::ensureAllowed($phone);
+            } catch (\Throwable) {
+                $this->reject('Staging WhatsApp sending is restricted to the configured test phone.');
+            }
+        }
+
+        return [$phone, $name, $code, $layout, $sender, $base];
+    }
+
     /** @return array{string, string, string|null, string, string|null} */
     private function definition(ContributionCampaign $campaign, string $kind, string $language): array
     {
@@ -240,6 +266,21 @@ class ContributionWhatsAppService
                 'status' => $incoming, 'checked_at' => now(),
                 'error' => $incoming === 'failed' ? 'Meta reported a delivery failure.' : null,
             ]);
+            if ($send->kind === ContributionCardSendService::KIND && $send->template_layout === 'image_button') {
+                // Combined cards use the private outbox, not the raw legacy payload log.
+                $updates = ['whatsapp_status' => $incoming];
+                if ($incoming === 'delivered') {
+                    $updates['delivered_at'] = now();
+                } elseif ($incoming === 'read') {
+                    $updates['read_at'] = now();
+                } elseif ($incoming === 'failed') {
+                    $updates += ['send_status' => ContributionRecipient::STATUS_FAILED, 'failed_at' => now(),
+                        'last_error' => 'Meta reported a delivery failure.'];
+                }
+                ContributionRecipient::query()->whereKey($send->contribution_recipient_id)
+                    ->where('provider_message_id', $id)->update($updates);
+                return true;
+            }
             return $send->kind !== ContributionCardSendService::KIND; // Let legacy card receipt tracking update the card and log as well.
         });
     }
