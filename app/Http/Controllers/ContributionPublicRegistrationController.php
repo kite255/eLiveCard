@@ -26,7 +26,8 @@ class ContributionPublicRegistrationController extends Controller
 
         $receipt = $this->receipt($request, $token);
         if (! $pending && ! $success && $receipt) {
-            $success = ['kind' => $receipt['kind']];
+            // Only the session-bound, saved submission summary is displayed; never expose the receipt's phone, hash or ID.
+            $success = ['kind' => $receipt['kind'], 'name' => $receipt['name'] ?? null, 'amount' => $receipt['amount'] ?? null];
         }
 
         return response()->view('contributions.public-registration', compact('campaign', 'token', 'pending', 'success') + [
@@ -158,7 +159,7 @@ class ContributionPublicRegistrationController extends Controller
         $service->campaign($token);
         $request->session()->forget(self::SESSION_KEY);
         if ($request->boolean('new_submission')) {
-            $request->session()->forget(self::RECEIPT_KEY);
+            $request->session()->forget([self::RECEIPT_KEY, 'contribution_registration_success']);
         }
 
         return $this->backToCampaign($request, $token);

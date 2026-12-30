@@ -17,6 +17,11 @@
         button,.button{display:block;width:100%;padding:13px;background:var(--blue);color:white;text-align:center;font:600 16px system-ui;border:0;border-radius:9px;margin-top:15px;text-decoration:none;cursor:pointer}
         button:disabled{opacity:.65;cursor:wait} .secondary{background:#fff;color:var(--blue);border:1px solid var(--line)}.presets{display:flex;flex-wrap:wrap;gap:8px}.presets button{width:auto;background:#fff;border:1px solid var(--line);color:var(--blue);margin:0;padding:8px 12px}
         .notice{padding:12px;background:#f8fafc;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere}.error{color:#b91c1c}.success{color:#15803d}a{color:var(--blue)}:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
+        .receipt{text-align:center;padding:10px 0 4px}.receipt h2{font-size:27px;margin:12px 0 8px}.receipt p{margin:10px 0;overflow-wrap:anywhere}
+        .receipt-check{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:#eaf7ee;color:#15803d;font-size:32px;font-weight:700;margin:0 auto}
+        .receipt-amount{padding:18px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin:18px 0}
+        .receipt-amount strong{display:block;color:var(--blue);font-size:clamp(23px,6vw,32px);overflow-wrap:anywhere}
+        .receipt .link-button{background:transparent;color:var(--blue);font-size:14px;text-decoration:underline;margin-top:6px;padding:9px}
         [hidden]{display:none!important}footer{text-align:center;color:var(--muted);font-size:13px;margin-top:18px}
     </style>
 </head>
@@ -35,25 +40,39 @@
             <div role="alert" class="error"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
         @endif
         @if($success)
-            <h2 class="success">{{ $language==='en'?'Thank you!':'Asante!' }}</h2>
-            <p>{{ $success['kind']==='payment' ? ($language==='en'?'Your payment claim awaits review. It is not yet verified.':'Taarifa ya malipo imepokelewa na inasubiri uthibitisho.') : ($language==='en'?'Your pledge has been saved.':'Ahadi yako imehifadhiwa.') }}</p>
-            @if($success['acknowledged'] ?? false)
-                <p class="success">{{ $language==='en'?'Your private link was also submitted by SMS.':'Kiungo chako binafsi kimetumwa pia kwa SMS.' }}</p>
-            @endif
-            @if(!empty($success['url']))
-                <p class="muted">{{ $language==='en'?'Save your private link to manage your pledge. Do not share it.':'Hifadhi kiungo chako binafsi. Usimpe mtu mwingine.' }}</p>
-                <a class="button" href="{{ $success['url'] }}">{{ $language==='en'?'Open my private pledge page':'Fungua ukurasa wangu binafsi' }}</a>
-            @elseif($optionalVerification)
-                <p class="muted">{{ $language==='en'?'Your submission is complete. Phone verification is optional if you want to open your private contribution record now.':'Umekamilisha kuwasilisha mchango wako. Unaweza kuthibitisha simu yako ukitaka kufungua taarifa zako binafsi za mchango.' }}</p>
-                <form method="POST" action="{{ route('contribution.public.verify-phone', ['token'=>$token]) }}">
-                    @csrf <input type="hidden" name="lang" value="{{ $language }}">
-                    <button type="submit" data-loading-label="{{ $language==='en'?'Sending code…':'Inatuma msimbo…' }}">{{ $language==='en'?'Verify phone (optional)':'Thibitisha simu (hiari)' }}</button>
-                </form>
+            <section class="receipt" aria-labelledby="receipt-title">
+                <div class="receipt-check" aria-hidden="true">✓</div>
+                <h2 id="receipt-title" class="success">{{ $language==='en'?'Thank you!':'Asante sana!' }}</h2>
+                @if(!empty($success['name']))
+                    <p><strong>{{ $success['name'] }}</strong></p>
+                @endif
+                <p>{{ $success['kind']==='payment' ? ($language==='en'?'Your previously reported payment awaits review.':'Taarifa ya malipo uliyowasilisha inasubiri uhakiki.') : ($language==='en'?'Your pledge has been received successfully.':'Ahadi yako ya mchango imepokelewa kwa mafanikio.') }}</p>
+                @if($success['kind']==='pledge' && isset($success['amount']))
+                    <div class="receipt-amount">
+                        <span class="muted">{{ $language==='en'?'Your pledged amount':'Kiasi ulichoahidi' }}</span>
+                        <strong>TZS {{ number_format($success['amount']) }}</strong>
+                    </div>
+                @endif
+                <p class="muted">{{ $language==='en'?'We sincerely appreciate your generosity and support.':'Tunathamini sana moyo wako wa kujitoa na ushirikiano wako.' }}</p>
+                @if($success['acknowledged'] ?? false)
+                    <p class="success">{{ $language==='en'?'Your private link was also submitted by SMS.':'Kiungo chako binafsi kimetumwa pia kwa SMS.' }}</p>
+                @endif
+                @if(!empty($success['url']))
+                    <p class="muted">{{ $language==='en'?'Save your private link to manage your pledge. Do not share it.':'Hifadhi kiungo chako binafsi. Usimpe mtu mwingine.' }}</p>
+                    <a class="button secondary" href="{{ $success['url'] }}">{{ $language==='en'?'Open my private pledge page':'Fungua ukurasa wangu binafsi' }}</a>
+                @endif
                 <form method="POST" action="{{ route('contribution.public.restart', ['token'=>$token]) }}">
                     @csrf <input type="hidden" name="lang" value="{{ $language }}"><input type="hidden" name="new_submission" value="1">
-                    <button class="secondary">{{ $language==='en'?'Done':'Nimemaliza' }}</button>
+                    <button type="submit">{{ $language==='en'?'Done':'Nimemaliza' }}</button>
                 </form>
-            @endif
+                @if(empty($success['url']) && $optionalVerification)
+                    <form method="POST" action="{{ route('contribution.public.verify-phone', ['token'=>$token]) }}">
+                        @csrf <input type="hidden" name="lang" value="{{ $language }}">
+                        <button class="link-button" type="submit" data-loading-label="{{ $language==='en'?'Sending code…':'Inatuma msimbo…' }}">{{ $language==='en'?'Verify phone (optional)':'Thibitisha simu (hiari)' }}</button>
+                    </form>
+                    <p class="muted">{{ $language==='en'?'Only needed to open your private pledge record.':'Ni kwa ajili ya kufungua taarifa zako binafsi za ahadi pekee.' }}</p>
+                @endif
+            </section>
         @elseif($pending)
             <h2>{{ $language==='en'?'Verify your phone':'Thibitisha simu yako' }}</h2>
             <p>{{ $language==='en'?'Enter the six-digit SMS code within five minutes.':'Weka namba sita ulizotumiwa kwa SMS ndani ya dakika tano.' }}</p>
