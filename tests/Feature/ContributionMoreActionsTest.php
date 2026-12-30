@@ -1,0 +1,101 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Resources\ContributionCampaignResource\Pages\EditContributionCampaign;
+use App\Filament\Resources\ContributionCampaignResource\RelationManagers\RecipientsRelationManager;
+use App\Models\ContributionCampaign;
+use App\Models\ContributionRecipient;
+use App\Models\User;
+use App\Services\ContributionPledgeService;
+use App\Services\ContributionSmsService;
+use App\Services\ContributionWhatsAppService;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class ContributionMoreActionsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_copy_is_non_mutating_and_revocation_cancels_pending_requests(): void
+    {
+        Queue::fake();
+        Http::fake();
+        config([
+            'contribution_messaging.enabled' => true,
+            'contribution_messaging.test_phone' => '255754123456',
+            'services.sms.driver' => 'log',
+            'contribution_messaging.whatsapp_enabled' => true,
+            'contribution_messaging.whatsapp_test_phone' => '255754123456',
+            'contribution_messaging.whatsapp_mode' => 'log',
+        ]);
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        $campaign = ContributionCampaign::create(['created_by' => $owner->id, 'name' => 'Church Fund',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $recipient = $campaign->recipients()->create(['name' => 'Test Member', 'phone' => '255754123456']);
+        $pledges = app(ContributionPledgeService::class);
+        $link = $pledges->issueLink($recipient, $owner);
+        $hash = $recipient->fresh()->pledge_token_hash;
+        $this->assertSame($link, $pledges->copyLink($recipient, $owner));
+        $this->assertSame($hash, $recipient->fresh()->pledge_token_hash);
+
+        $data = ['kind' => 'pledge_request', 'language' => 'sw', 'request_key' => (string) Str::uuid()];
+        $sms = app(ContributionSmsService::class)->enqueue($recipient, $owner, $data);
+        // A separate contributor demonstrates WhatsApp cancellation without an
+        // existing SMS request blocking the same message kind.
+        $other = $campaign->recipients()->create(['name' => 'Other Member', 'phone' => '255754123456']);
+        $pledges->issueLink($other, $owner);
+        $whatsapp = app(ContributionWhatsAppService::class)->enqueue($other, $owner, array_replace($data, ['request_key' => (string) Str::uuid()]));
+
+        $pledges->revokeLink($recipient, $owner);
+        $pledges->revokeLink($other, $owner);
+        $this->assertNull($recipient->fresh()->pledge_token_hash);
+        $this->assertNotNull($recipient->fresh()->pledge_link_revoked_at);
+        $this->assertSame('skipped', $sms->fresh()->status);
+        $this->assertSame('skipped', $whatsapp->fresh()->status);
+
+        try {
+            $pledges->messagingLink($recipient, $owner);
+            $this->fail('A revoked link must not be recreated by messaging.');
+        } catch (ValidationException) {
+            $this->assertNull($recipient->fresh()->pledge_token_hash);
+        }
+        $this->assertArrayNotHasKey('pledge_request', app(ContributionSmsService::class)->eligibleKinds($campaign, $recipient->fresh()));
+
+        $replacement = $pledges->issueLink($recipient, $owner);
+        $this->assertNotSame($link, $replacement);
+        $this->assertSame($replacement, $pledges->copyLink($recipient, $owner));
+        $this->assertSame('skipped', $sms->fresh()->status);
+        Http::assertNothingSent();
+    }
+
+    public function test_more_menu_link_and_delete_actions_follow_contributor_state(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        $this->actingAs($owner);
+        Filament::setCurrentPanel(Filament::getPanel('contributions'));
+        $campaign = ContributionCampaign::create(['created_by' => $owner->id, 'name' => 'Church Fund',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $recipient = $campaign->recipients()->create(['name' => 'Test Member', 'phone' => '255754123456']);
+        $panel = Livewire::test(RecipientsRelationManager::class, [
+            'ownerRecord' => $campaign, 'pageClass' => EditContributionCampaign::class,
+        ]);
+        $panel->assertTableActionVisible('generate_pledge_link', $recipient)
+            ->assertTableActionHidden('copy_pledge_link', $recipient)
+            ->assertTableActionVisible('message_history', $recipient)
+            ->assertTableActionVisible('delete', $recipient);
+
+        app(ContributionPledgeService::class)->issueLink($recipient, $owner);
+        $recipient->refresh();
+        Livewire::test(RecipientsRelationManager::class, [
+            'ownerRecord' => $campaign, 'pageClass' => EditContributionCampaign::class,
+        ])->assertTableActionVisible('copy_pledge_link', $recipient)
+            ->assertTableActionVisible('revoke_pledge_link', $recipient);
+    }
+}
