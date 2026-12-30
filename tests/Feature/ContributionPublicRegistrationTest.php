@@ -224,15 +224,15 @@ class ContributionPublicRegistrationTest extends TestCase
 
         // A duplicate or guessed identity must not release the existing bearer link.
         $this->post(route('contribution.public.start', ['token' => $token]), $this->payload(['amount' => 100000]))
-            ->assertRedirect()->assertSessionHasErrors(['registration' => 'Ahadi haiwezi kuwasilishwa tena kwa taarifa hizi. Ikiwa tayari uliwasilisha ahadi, tafadhali wasiliana na msimamizi wa kampeni kwa msaada.'])
+            ->assertRedirect()->assertSessionHasErrors(['registration' => 'Taarifa hizi haziwezi kutumika kuwasilisha ahadi nyingine. Wasiliana na msimamizi wa kampeni kwa msaada.'])
             ->assertSessionMissing('contribution_registration_receipt');
-        $this->get($show)->assertOk()->assertSee('Ahadi haiwezi kuwasilishwa tena')->assertDontSee($private);
+        $this->get($show)->assertOk()->assertSee('role="alert" class="form-alert"', false)->assertSee('Ahadi haijawasilishwa')->assertSee('Taarifa hizi haziwezi kutumika')->assertSee('class="form-alert-message"', false)->assertDontSee($private);
         $this->post(route('contribution.public.start', ['token' => $token]), $this->payload(['lang' => 'en']))
-            ->assertRedirect()->assertSessionHasErrors(['registration' => 'A pledge cannot be submitted again with these details. If you already submitted a pledge, please contact the campaign organizer for assistance.'])
+            ->assertRedirect()->assertSessionHasErrors(['registration' => 'These details cannot be used to submit another pledge. Contact the campaign organizer for assistance.'])
             ->assertSessionMissing('contribution_registration_receipt');
         $this->assertSame(1, $campaign->recipients()->count());
         $this->assertSame(50000, (int) $recipient->fresh()->latestPledge->amount);
-        $this->get($show.'?lang=en')->assertOk()->assertSee('A pledge cannot be submitted again')->assertDontSee($private);
+        $this->get($show.'?lang=en')->assertOk()->assertSee('Pledge not submitted')->assertSee('These details cannot be used')->assertDontSee($private);
     }
 
     public function test_thank_you_receipt_shows_saved_name_and_amount_only_in_submitters_session(): void

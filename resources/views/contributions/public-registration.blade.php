@@ -21,6 +21,9 @@
         .amount-field .currency{display:grid;place-items:center;background:#f8fafc;color:var(--blue);font-weight:600;padding:0 13px;border-right:1px solid var(--line)}
         .amount-field input{border:0;border-radius:0;min-width:0;flex:1}.amount-field input:focus-visible{outline:none}
         .notice{padding:12px;background:#f8fafc;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere}.error{color:#b91c1c}.success{color:#15803d}a{color:var(--blue)}:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
+        .form-alert{display:flex;align-items:flex-start;gap:12px;margin:18px 0 22px;padding:15px 16px;background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;color:#78350f}
+        .form-alert-icon{display:grid;place-items:center;flex:0 0 32px;height:32px;border-radius:50%;background:#ffedd5;color:#9a3412;font-size:19px;font-weight:700;line-height:1}
+        .form-alert-content{min-width:0;flex:1;overflow-wrap:anywhere}.form-alert-title{display:block;color:#78350f;font-size:15px;line-height:1.4;margin:0 0 4px}.form-alert-message{font-size:14px;line-height:1.55;margin:0}.form-alert-list{font-size:14px;line-height:1.55;margin:0;padding-left:18px}
         .receipt{text-align:center;padding:10px 0 4px}.receipt h2{font-size:27px;margin:12px 0 8px}.receipt p{margin:10px 0;overflow-wrap:anywhere}
         .receipt-check{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:#eaf7ee;color:#15803d;font-size:32px;font-weight:700;margin:0 auto}
         .receipt-amount{padding:18px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin:18px 0}
@@ -40,7 +43,17 @@
     <div class="body">
         <div class="language"><a href="{{ route('contribution.public.show', ['token'=>$token,'lang'=>$language==='en'?'sw':'en']) }}">{{ $language==='en'?'Kiswahili':'English' }}</a></div>
         @if($errors->any())
-            <div role="alert" class="error"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
+            <div role="alert" class="form-alert">
+                <span class="form-alert-icon" aria-hidden="true">!</span>
+                <div class="form-alert-content">
+                    <strong class="form-alert-title">{{ !$pending && !$success ? ($language==='en'?'Pledge not submitted':'Ahadi haijawasilishwa') : ($language==='en'?'Action not completed':'Hatua haijakamilika') }}</strong>
+                    @if(count($errors->all()) === 1)
+                        <p class="form-alert-message">{{ $errors->first() }}</p>
+                    @else
+                        <ul class="form-alert-list">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
+                    @endif
+                </div>
+            </div>
         @endif
         @if($success)
             <section class="receipt" aria-labelledby="receipt-title">
