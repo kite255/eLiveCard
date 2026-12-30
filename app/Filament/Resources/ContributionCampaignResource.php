@@ -159,10 +159,6 @@ class ContributionCampaignResource extends Resource
                         ->default(false)
                         ->visible(fn (Forms\Get $get): bool => in_array($get('registration_mode'), [ContributionCampaign::REGISTRATION_PUBLIC, ContributionCampaign::REGISTRATION_HYBRID], true))
                         ->helperText('Off by default. Only enables the target amount on the shared registration page; internal reports are unchanged.'),
-                    Forms\Components\Textarea::make('public_payment_instructions')->label('Public payment instructions (optional)')
-                        ->rows(3)->maxLength(2000)->columnSpanFull()
-                        ->visible(fn (Forms\Get $get): bool => in_array($get('registration_mode'), [ContributionCampaign::REGISTRATION_PUBLIC, ContributionCampaign::REGISTRATION_HYBRID], true))
-                        ->helperText('Shown under Contribute now and I have already paid. Provide only the campaign’s approved payment details. Do not include private credentials.'),
                     Forms\Components\Toggle::make('minimum_pledge_enabled')
                         ->label('Enable minimum pledge amount')
                         ->default(false)->live(),

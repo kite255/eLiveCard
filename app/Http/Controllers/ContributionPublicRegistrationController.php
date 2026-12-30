@@ -29,13 +29,7 @@ class ContributionPublicRegistrationController extends Controller
             $success = ['kind' => $receipt['kind']];
         }
 
-        // Paying now is an instruction-only view, never a registration or ledger action.
-        $intent = $request->query('intent', $request->session()->getOldInput('kind', 'pledge'));
-        if (! in_array($intent, ['pledge', 'pay', 'payment'], true)) {
-            $intent = 'pledge';
-        }
-
-        return response()->view('contributions.public-registration', compact('campaign', 'token', 'pending', 'success', 'intent') + [
+        return response()->view('contributions.public-registration', compact('campaign', 'token', 'pending', 'success') + [
             'optionalVerification' => $receipt !== null,
             'language' => $request->query('lang') === 'en' ? 'en' : 'sw',
         ])->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer')
@@ -111,7 +105,11 @@ class ContributionPublicRegistrationController extends Controller
             $request->session()->forget(self::RECEIPT_KEY);
             $phone = $receipt['phone'];
         } else {
-            $result = $service->registerVerified($token, $challenge['data']);
+            try {
+                $result = $service->registerVerified($token, $challenge['data']);
+            } catch (\Illuminate\Validation\ValidationException $error) {
+                return $this->backToCampaign($request, $token)->withErrors($error->errors());
+            }
             $phone = $challenge['data']['phone'];
         }
         $result['acknowledged'] = $service->acknowledgeRegistration($phone, $result['url']);

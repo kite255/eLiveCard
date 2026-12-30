@@ -33,11 +33,8 @@ class ContributionPublicRegistrationService
         $data = Validator::make($input, [
             'name' => ['required', 'string', 'max:255'],
             'phone' => ['required', 'string', 'max:32'],
-            'kind' => ['required', Rule::in(['pledge', 'payment'])],
+            'kind' => ['required', Rule::in(['pledge'])],
             'amount' => ['required', 'integer', 'min:1', 'max:'.ContributionCampaign::MAX_PLEDGE_AMOUNT],
-            'method' => ['exclude_unless:kind,payment', 'required', Rule::in(array_keys(ContributionPayment::methods()))],
-            'payment_date' => ['exclude_unless:kind,payment', 'required', 'date_format:Y-m-d', 'before_or_equal:today'],
-            'reference' => ['exclude_unless:kind,payment', 'required_unless:method,cash', 'nullable', 'string', 'max:100'],
         ])->validate();
         $data['name'] = preg_replace('/\s+/u', ' ', trim($data['name']));
         $data['phone'] = WhatsAppPhone::normalize($data['phone']);
@@ -45,12 +42,7 @@ class ContributionPublicRegistrationService
         if (blank($data['name']) || ! preg_match('/^255[67][0-9]{8}$/D', (string) $data['phone'])) {
             throw ValidationException::withMessages(['phone' => 'Enter your name and a valid Tanzanian mobile number.']);
         }
-        if ($data['kind'] === 'pledge') {
-            $data['amount'] = ContributionPledgeSettings::validateAmount($campaign, $data['amount']);
-        }
-        if (($data['method'] ?? '') === 'cash') {
-            $data['reference'] = null;
-        }
+        $data['amount'] = ContributionPledgeSettings::validateAmount($campaign, $data['amount']);
 
         return $data;
     }
@@ -170,15 +162,8 @@ class ContributionPublicRegistrationService
                 'pledge_token_hash' => hash('sha256', $privateToken), 'pledge_token_secret' => $privateToken,
             ])->save();
 
-            if ($data['kind'] === 'pledge') {
-                app(ContributionPledgeService::class)->recordPublic($privateToken, $data['amount'], 0);
-            } else {
-                $campaign->publicPaymentClaims()->create([
-                    'contribution_recipient_id' => $recipient->id, 'request_key' => (string) Str::uuid(),
-                    'amount' => $data['amount'], 'method' => $data['method'],
-                    'payment_date' => $data['payment_date'], 'reference' => $data['reference'] ?? null,
-                ]);
-            }
+            // Public submissions are pledges only. Historical payment claims remain reviewable.
+            app(ContributionPledgeService::class)->recordPublic($privateToken, $data['amount'], 0);
 
             if ($verified) {
                 return ['url' => route('contribution.pledge.show', ['token' => $privateToken]), 'kind' => $data['kind']];
