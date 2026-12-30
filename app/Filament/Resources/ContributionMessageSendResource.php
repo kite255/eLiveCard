@@ -50,7 +50,7 @@ class ContributionMessageSendResource extends Resource
             Tables\Columns\TextColumn::make('campaign.name')->label('Campaign')->searchable(),
             Tables\Columns\TextColumn::make('recipient.name')->label('Contributor')->searchable(),
             Tables\Columns\TextColumn::make('channel')->badge()->formatStateUsing(fn (string $state): string => $state === 'sms' ? 'SMS' : 'WhatsApp'),
-            Tables\Columns\TextColumn::make('kind')->label('Message')->formatStateUsing(fn (string $state): string => (['contribution_card' => 'Contribution card'] + ContributionMessageSend::kinds())[$state] ?? $state),
+            Tables\Columns\TextColumn::make('kind')->label('Message')->formatStateUsing(fn (string $state): string => (['contribution_card' => 'Contribution card'] + ContributionSmsService::smsKinds())[$state] ?? $state),
             Tables\Columns\TextColumn::make('language')->label('Language')->formatStateUsing(fn (string $state): string => $state === 'sw' ? 'Kiswahili' : 'English'),
             Tables\Columns\TextColumn::make('status')->badge()->color(fn (string $state): string => match ($state) {
                 'delivered', 'read' => 'success',
@@ -66,7 +66,7 @@ class ContributionMessageSendResource extends Resource
             Tables\Columns\TextColumn::make('error')->wrap()->placeholder('—'),
         ])->filters([
             Tables\Filters\SelectFilter::make('channel')->options(['sms' => 'SMS', 'whatsapp' => 'WhatsApp']),
-            Tables\Filters\SelectFilter::make('kind')->options(['contribution_card' => 'Contribution card'] + ContributionMessageSend::kinds()),
+            Tables\Filters\SelectFilter::make('kind')->options(['contribution_card' => 'Contribution card'] + ContributionSmsService::smsKinds()),
             Tables\Filters\SelectFilter::make('contributor')->label('Contributor')
                 ->relationship('recipient', 'name', fn (Builder $query) => $query->whereIn('contribution_campaign_id',
                     ContributionAccess::scope(ContributionCampaign::query(), auth()->user(), ContributionAccess::COMMUNICATION)->select('contribution_campaigns.id')))
@@ -76,6 +76,14 @@ class ContributionMessageSendResource extends Resource
                 ['Queued', 'Processing', 'Submitted', 'Sent', 'Pending', 'Delivered', 'Read', 'Log only', 'Skipped', 'Failed', 'Review required']
             )),
         ])->actions([
+            Tables\Actions\Action::make('view_sms_template')->label('View SMS Text')->icon('heroicon-o-document-text')
+                ->visible(fn (ContributionMessageSend $record): bool => static::canView($record) && $record->channel === 'sms')
+                ->modalHeading('SMS message template')->modalSubmitAction(false)->modalCancelActionLabel('Close')
+                ->form([\Filament\Forms\Components\Placeholder::make('message')->label('Text and placeholders')
+                    ->content(function (ContributionMessageSend $record): string {
+                        abort_unless(static::canView($record), 403);
+                        return $record->sms_body_template ?? ContributionSmsService::defaultTemplate($record->kind, $record->language);
+                    })]),
             Tables\Actions\Action::make('cancel_queued')->label('Cancel Queued')->requiresConfirmation()
                 ->visible(fn (ContributionMessageSend $record): bool => static::canView($record) && $record->status === 'queued')
                 ->action(function (ContributionMessageSend $record): void {
