@@ -58,7 +58,9 @@ class ContributionAutomaticCardGenerationTest extends TestCase
             $this->assertSame(ContributionRecipient::STATUS_GENERATED, $record->generation_status);
             $this->assertNotNull($record->generated_at);
             Storage::disk('public')->assertExists($record->generated_card_path);
-            $this->assertSame(ContributionRecipient::STATUS_NOT_SENT, $record->send_status);
+            $this->assertSame(ContributionRecipient::STATUS_PENDING, $record->send_status);
+            $this->assertNull($record->sent_at);
+            $this->assertFalse($record->messageSends()->exists());
         }
     }
 
