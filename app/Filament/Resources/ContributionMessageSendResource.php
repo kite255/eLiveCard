@@ -50,7 +50,7 @@ class ContributionMessageSendResource extends Resource
             Tables\Columns\TextColumn::make('campaign.name')->label('Campaign')->searchable(),
             Tables\Columns\TextColumn::make('recipient.name')->label('Contributor')->searchable(),
             Tables\Columns\TextColumn::make('channel')->badge()->formatStateUsing(fn (string $state): string => $state === 'sms' ? 'SMS' : 'WhatsApp'),
-            Tables\Columns\TextColumn::make('kind')->label('Message')->formatStateUsing(fn (string $state): string => ContributionMessageSend::kinds()[$state] ?? $state),
+            Tables\Columns\TextColumn::make('kind')->label('Message')->formatStateUsing(fn (string $state): string => (['contribution_card' => 'Contribution card'] + ContributionMessageSend::kinds())[$state] ?? $state),
             Tables\Columns\TextColumn::make('language')->label('Language')->formatStateUsing(fn (string $state): string => $state === 'sw' ? 'Kiswahili' : 'English'),
             Tables\Columns\TextColumn::make('status')->badge()->color(fn (string $state): string => match ($state) {
                 'delivered', 'read' => 'success',
@@ -72,6 +72,33 @@ class ContributionMessageSendResource extends Resource
                 ['Queued', 'Processing', 'Submitted', 'Sent', 'Pending', 'Delivered', 'Read', 'Log only', 'Skipped', 'Failed', 'Review required']
             )),
         ])->actions([
+            Tables\Actions\Action::make('cancel_queued')->label('Cancel Queued')->requiresConfirmation()
+                ->visible(fn (ContributionMessageSend $record): bool => static::canView($record) && $record->status === 'queued')
+                ->action(function (ContributionMessageSend $record): void {
+                    abort_unless(static::canView($record), 403);
+                    $changed = ContributionMessageSend::query()->whereKey($record->id)->where('status', 'queued')
+                        ->update(['status' => 'skipped', 'error' => 'Cancelled by operator before processing.', 'updated_at' => now()]);
+                    Notification::make()->title($changed ? 'Queued request cancelled' : 'Request already processing or completed')->send();
+                }),
+            Tables\Actions\Action::make('resolve_uncertain')->label('Confirm Not Accepted')->color('danger')
+                ->visible(fn (ContributionMessageSend $record): bool => static::canView($record)
+                    && ($record->status === 'review_required' || ($record->status === 'processing' && $record->updated_at->lt(now()->subMinutes(10)))))
+                ->form([\Filament\Forms\Components\Textarea::make('reason')->required()->maxLength(500)
+                    ->helperText('Verify in the provider dashboard that the message was not accepted. Record the evidence here.')])
+                ->requiresConfirmation()
+                ->action(function (ContributionMessageSend $record, array $data): void {
+                    abort_unless(static::canView($record), 403);
+                    $changed = ContributionMessageSend::query()->whereKey($record->id)
+                        ->where(function (Builder $query): void {
+                            $query->where('status', 'review_required')->orWhere(fn (Builder $q) => $q->where('status', 'processing')->where('updated_at', '<', now()->subMinutes(10)));
+                        })->update(['status' => 'failed', 'error' => 'Operator confirmed not accepted: '.$data['reason'], 'checked_at' => now(), 'updated_at' => now()]);
+                    if ($changed) {
+                        \App\Services\AuditLogService::record(action: 'contribution.message_review_resolved', subject: $record,
+                            eventId: $record->campaign->event_id, description: 'Operator confirmed provider did not accept message.',
+                            newValues: ['reason' => $data['reason']], userId: auth()->id());
+                    }
+                    Notification::make()->title($changed ? 'Review resolved; reopen the send action to retry' : 'Status changed; refresh history')->send();
+                }),
             Tables\Actions\Action::make('refresh_delivery')->label('Check Delivery')->icon('heroicon-o-arrow-path')
                 ->visible(fn (ContributionMessageSend $record): bool => static::canView($record)
                     && $record->channel === 'sms' && filled($record->provider_message_id) && in_array($record->status, ['submitted', 'pending'], true))
