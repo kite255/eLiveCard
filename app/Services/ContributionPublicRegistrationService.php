@@ -158,8 +158,8 @@ class ContributionPublicRegistrationService
             if ($duplicate) {
                 // Never return or regenerate an existing contributor's private link.
                 throw ValidationException::withMessages(['registration' => $language === 'sw'
-                    ? 'Ahadi haiwezi kuwasilishwa tena kwa taarifa hizi. Ikiwa tayari uliwasilisha ahadi, tafadhali wasiliana na msimamizi wa kampeni kwa msaada.'
-                    : 'A pledge cannot be submitted again with these details. If you already submitted a pledge, please contact the campaign organizer for assistance.']);
+                    ? 'Taarifa hizi haziwezi kutumika kuwasilisha ahadi nyingine. Wasiliana na msimamizi wa kampeni kwa msaada.'
+                    : 'These details cannot be used to submit another pledge. Contact the campaign organizer for assistance.']);
             }
 
             $privateToken = rtrim(strtr(base64_encode(random_bytes(12)), '+/', '-_'), '=');
