@@ -66,7 +66,11 @@ class ContributionMessageSendResource extends Resource
             Tables\Columns\TextColumn::make('error')->wrap()->placeholder('—'),
         ])->filters([
             Tables\Filters\SelectFilter::make('channel')->options(['sms' => 'SMS', 'whatsapp' => 'WhatsApp']),
-            Tables\Filters\SelectFilter::make('kind')->options(ContributionMessageSend::kinds()),
+            Tables\Filters\SelectFilter::make('kind')->options(['contribution_card' => 'Contribution card'] + ContributionMessageSend::kinds()),
+            Tables\Filters\SelectFilter::make('contributor')->label('Contributor')
+                ->relationship('recipient', 'name', fn (Builder $query) => $query->whereIn('contribution_campaign_id',
+                    ContributionAccess::scope(ContributionCampaign::query(), auth()->user(), ContributionAccess::COMMUNICATION)->select('contribution_campaigns.id')))
+                ->searchable(),
             Tables\Filters\SelectFilter::make('status')->options(array_combine(
                 ['queued', 'processing', 'submitted', 'sent', 'pending', 'delivered', 'read', 'logged', 'skipped', 'failed', 'review_required'],
                 ['Queued', 'Processing', 'Submitted', 'Sent', 'Pending', 'Delivered', 'Read', 'Log only', 'Skipped', 'Failed', 'Review required']
