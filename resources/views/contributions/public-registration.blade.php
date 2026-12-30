@@ -41,8 +41,20 @@
             @if($success['acknowledged'] ?? false)
                 <p class="success">{{ $language==='en'?'Your private link was also submitted by SMS.':'Kiungo chako binafsi kimetumwa pia kwa SMS.' }}</p>
             @endif
-            <p class="muted">{{ $language==='en'?'Save your private link to manage your pledge. Do not share it.':'Hifadhi kiungo chako binafsi. Usimpe mtu mwingine.' }}</p>
-            <a class="button" href="{{ $success['url'] }}">{{ $language==='en'?'Open my private pledge page':'Fungua ukurasa wangu binafsi' }}</a>
+            @if(!empty($success['url']))
+                <p class="muted">{{ $language==='en'?'Save your private link to manage your pledge. Do not share it.':'Hifadhi kiungo chako binafsi. Usimpe mtu mwingine.' }}</p>
+                <a class="button" href="{{ $success['url'] }}">{{ $language==='en'?'Open my private pledge page':'Fungua ukurasa wangu binafsi' }}</a>
+            @elseif($optionalVerification)
+                <p class="muted">{{ $language==='en'?'Your submission is complete. Phone verification is optional if you want to open your private contribution record now.':'Umekamilisha kuwasilisha mchango wako. Unaweza kuthibitisha simu yako ukitaka kufungua taarifa zako binafsi za mchango.' }}</p>
+                <form method="POST" action="{{ route('contribution.public.verify-phone', ['token'=>$token]) }}">
+                    @csrf <input type="hidden" name="lang" value="{{ $language }}">
+                    <button type="submit" data-loading-label="{{ $language==='en'?'Sending code…':'Inatuma msimbo…' }}">{{ $language==='en'?'Verify phone (optional)':'Thibitisha simu (hiari)' }}</button>
+                </form>
+                <form method="POST" action="{{ route('contribution.public.restart', ['token'=>$token]) }}">
+                    @csrf <input type="hidden" name="lang" value="{{ $language }}"><input type="hidden" name="new_submission" value="1">
+                    <button class="secondary">{{ $language==='en'?'Done':'Nimemaliza' }}</button>
+                </form>
+            @endif
         @elseif($pending)
             <h2>{{ $language==='en'?'Verify your phone':'Thibitisha simu yako' }}</h2>
             <p>{{ $language==='en'?'Enter the six-digit SMS code within five minutes.':'Weka namba sita ulizotumiwa kwa SMS ndani ya dakika tano.' }}</p>
@@ -54,7 +66,7 @@
             </form>
             <form method="POST" action="{{ route('contribution.public.restart', ['token'=>$token]) }}">
                 @csrf <input type="hidden" name="lang" value="{{ $language }}">
-                <button class="secondary">{{ $language==='en'?'Start again':'Anza upya' }}</button>
+                <button class="secondary">{{ $optionalVerification ? ($language==='en'?'Skip verification':'Ruka uthibitisho') : ($language==='en'?'Start again':'Anza upya') }}</button>
             </form>
         @else
             <h2>{{ $language==='en'?'Make a contribution':'Changia' }}</h2>
@@ -88,8 +100,8 @@
                     <input id="reference" name="reference" maxlength="100" value="{{ is_string(old('reference')) ? old('reference') : '' }}">
                     <p class="muted">{{ $language==='en'?'Reported payments are reviewed by the campaign team; no money is collected on this page.':'Malipo yatathibitishwa na kamati. Hakuna fedha zinazokatwa kupitia ukurasa huu.' }}</p>
                 </div>
-                <p class="muted">{{ $language==='en'?'Your details are shared only with authorized campaign staff. An SMS code is required.':'Taarifa zako zitaonekana kwa wasimamizi wenye ruhusa pekee. Utathibitisha simu kwa SMS.' }}</p>
-                <button type="submit" data-loading-label="{{ $language==='en'?'Sending code…':'Inatuma msimbo…' }}">{{ $language==='en'?'Get verification code':'Pata msimbo wa uthibitisho' }}</button>
+                <p class="muted">{{ $campaign->require_public_otp ? ($language==='en'?'Your details are shared only with authorized campaign staff. An SMS code is required.':'Taarifa zako zitaonekana kwa wasimamizi wenye ruhusa pekee. Utathibitisha simu kwa SMS.') : ($language==='en'?'Your details are shared only with authorized campaign staff. You can submit without SMS verification.':'Taarifa zako zitaonekana kwa wasimamizi wenye ruhusa pekee. Unaweza kuwasilisha bila uthibitisho wa SMS.') }}</p>
+                <button type="submit" data-loading-label="{{ $campaign->require_public_otp ? ($language==='en'?'Sending code…':'Inatuma msimbo…') : ($language==='en'?'Submitting…':'Inawasilisha…') }}">{{ $campaign->require_public_otp ? ($language==='en'?'Get verification code':'Pata msimbo wa uthibitisho') : ($language==='en'?'Submit contribution':'Wasilisha mchango') }}</button>
             </form>
         @endif
         <footer>eLive Card</footer>

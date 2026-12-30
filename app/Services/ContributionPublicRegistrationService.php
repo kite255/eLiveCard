@@ -110,11 +110,43 @@ class ContributionPublicRegistrationService
         }
     }
 
-    // Only the verified, server-side session payload may reach this transaction.
     public function registerVerified(string $token, array $input): array
     {
-        return DB::transaction(function () use ($token, $input): array {
+        return $this->register($token, $input, true);
+    }
+
+    public function registerUnverified(string $token, array $input, string $ip, string $language): array
+    {
+        $campaign = $this->campaign($token);
+        $data = $this->validateRegistration($campaign, $input);
+        $limits = [
+            ['public-contribution-submit-phone:'.$campaign->id.':'.hash('sha256', $data['phone']), 3, 900],
+            ['public-contribution-submit-ip:'.hash('sha256', $ip), 15, 600],
+            ['public-contribution-submit-campaign:'.$campaign->id, 120, 3600],
+        ];
+        try {
+            $allowed = app(ContributionPublicRateLimiter::class)->consume($limits);
+        } catch (\Throwable $error) {
+            ContributionPublicRateLimiter::logUnavailable('submission', $error);
+            throw ValidationException::withMessages(['registration' => $language === 'sw'
+                ? 'Samahani, huduma haipatikani kwa sasa. Tafadhali jaribu tena baadaye.'
+                : 'Submission is temporarily unavailable. Please try again shortly.']);
+        }
+        if (! $allowed) {
+            throw ValidationException::withMessages(['registration' => $language === 'sw'
+                ? 'Maombi ni mengi. Tafadhali jaribu tena baadaye.' : 'Too many submissions. Please try again later.']);
+        }
+
+        return $this->register($token, $data, false);
+    }
+
+    private function register(string $token, array $input, bool $verified): array
+    {
+        return DB::transaction(function () use ($token, $input, $verified): array {
             $campaign = $this->campaign($token, lock: true);
+            if (! $verified && $campaign->require_public_otp) {
+                throw ValidationException::withMessages(['registration' => 'Phone verification is required. Reload the page and try again.']);
+            }
             $data = $this->validateRegistration($campaign, $input);
 
             $duplicate = $campaign->recipients()->where('phone', $data['phone'])->get(['name'])
@@ -134,7 +166,7 @@ class ContributionPublicRegistrationService
                 'whatsapp_status' => ContributionRecipient::STATUS_NOT_SENT,
             ]);
             $recipient->forceFill([
-                'public_registered_at' => now(), 'phone_verified_at' => now(),
+                'public_registered_at' => now(), 'phone_verified_at' => $verified ? now() : null,
                 'pledge_token_hash' => hash('sha256', $privateToken), 'pledge_token_secret' => $privateToken,
             ])->save();
 
@@ -148,7 +180,41 @@ class ContributionPublicRegistrationService
                 ]);
             }
 
-            return ['url' => route('contribution.pledge.show', ['token' => $privateToken]), 'kind' => $data['kind']];
+            if ($verified) {
+                return ['url' => route('contribution.pledge.show', ['token' => $privateToken]), 'kind' => $data['kind']];
+            }
+
+            // The server retains this receipt for optional verification. Never send the bearer token to an unverified browser.
+            return ['kind' => $data['kind'], 'recipient_id' => $recipient->id, 'phone' => $data['phone'],
+                'link_hash' => $recipient->pledge_token_hash];
+        });
+    }
+
+    public function receiptRecipient(string $token, array $receipt, bool $lock = false): ContributionRecipient
+    {
+        $campaign = $this->campaign($token, lock: $lock);
+        $query = $campaign->recipients()->whereKey($receipt['recipient_id'] ?? null);
+        $recipient = ($lock ? $query->lockForUpdate() : $query)->first();
+        if (! $recipient || ! $recipient->public_registered_at || $recipient->phone !== ($receipt['phone'] ?? null)
+            || ! $recipient->pledge_token_hash || ! hash_equals($recipient->pledge_token_hash, (string) ($receipt['link_hash'] ?? ''))
+            || $recipient->pledge_link_revoked_at) {
+            throw ValidationException::withMessages(['registration' => 'Private access is unavailable. Please contact the organizer.']);
+        }
+
+        return $recipient;
+    }
+
+    public function verifyReceipt(string $token, array $receipt): array
+    {
+        return DB::transaction(function () use ($token, $receipt): array {
+            $recipient = $this->receiptRecipient($token, $receipt, true);
+            $secret = $recipient->pledge_token_secret;
+            if (! $secret || ! hash_equals($recipient->pledge_token_hash, hash('sha256', $secret))) {
+                throw ValidationException::withMessages(['registration' => 'Private access is unavailable. Please contact the organizer.']);
+            }
+            $recipient->forceFill(['phone_verified_at' => now()])->save();
+
+            return ['kind' => $receipt['kind'], 'url' => route('contribution.pledge.show', ['token' => $secret])];
         });
     }
 

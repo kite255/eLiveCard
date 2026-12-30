@@ -149,6 +149,11 @@ class ContributionCampaignResource extends Resource
                         ->options(ContributionCampaign::registrationModes())->default(ContributionCampaign::REGISTRATION_PRIVATE)
                         ->required()->live()->native(false)
                         ->helperText('Public and hybrid allow verified self-registration through a shared link. Administrators can still register people manually.'),
+                    Forms\Components\Toggle::make('require_public_otp')
+                        ->label('Require SMS verification before submission')
+                        ->default(false)
+                        ->visible(fn (Forms\Get $get): bool => in_array($get('registration_mode'), [ContributionCampaign::REGISTRATION_PUBLIC, ContributionCampaign::REGISTRATION_HYBRID], true))
+                        ->helperText('Off: submit immediately; verification is optional for access to the new private record. On: require SMS before registration.'),
                     Forms\Components\Toggle::make('show_public_target')
                         ->label('Show contribution target on public page')
                         ->default(false)
