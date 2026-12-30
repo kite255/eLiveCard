@@ -316,7 +316,7 @@ class WhatsAppApiCloudService
         );
     }
 
-    public function sendContributionRecipient(ContributionRecipient $recipient): array
+    public function sendContributionRecipient(ContributionRecipient $recipient, ?array $template = null): array
     {
         $recipient->loadMissing('campaign.event');
         $campaign = $recipient->campaign;
@@ -336,6 +336,29 @@ class WhatsAppApiCloudService
             $imageUrl = url($imageUrl);
         }
 
+        [$templateName, $languageCode, $includeName] = $template ?? $this->contributionCardDefinition($campaign);
+        $components = [$this->imageHeaderComponent($imageUrl)];
+
+        // contribution_plain has a static body: Meta rejects unexpected body parameters.
+        if ($includeName) {
+            $components[] = [
+                'type' => 'body',
+                'parameters' => [$this->textParameter($recipient->name)],
+            ];
+        }
+
+        return $this->sendTemplate(
+            phone: $recipient->phone,
+            templateName: $templateName,
+            languageCode: $languageCode,
+            components: $components,
+            messageType: MessageTemplate::TYPE_CONTRIBUTION,
+            contributionRecipient: $recipient,
+        );
+    }
+
+    public function contributionCardDefinition(\App\Models\ContributionCampaign $campaign): array
+    {
         $templateName = $campaign->whatsapp_template_name ?: 'contribution_card_sw';
         $languageCode = $templateName === config('whatsapp_templates.contribution.name')
             ? config('whatsapp_templates.contribution.language')
@@ -352,24 +375,7 @@ class WhatsAppApiCloudService
             $templateName = $configured->whatsapp_template_name;
             $languageCode = $configured->whatsapp_language_code;
         }
-        $components = [$this->imageHeaderComponent($imageUrl)];
-
-        // contribution_plain has a static body: Meta rejects unexpected body parameters.
-        if ($assigned ? $assigned->body_parameters === 1 : $templateName !== 'contribution_plain') {
-            $components[] = [
-                'type' => 'body',
-                'parameters' => [$this->textParameter($recipient->name)],
-            ];
-        }
-
-        return $this->sendTemplate(
-            phone: $recipient->phone,
-            templateName: $templateName,
-            languageCode: $languageCode,
-            components: $components,
-            messageType: MessageTemplate::TYPE_CONTRIBUTION,
-            contributionRecipient: $recipient,
-        );
+        return [$templateName, $languageCode, $assigned ? $assigned->body_parameters === 1 : $templateName !== 'contribution_plain'];
     }
 
     public function sendText(
