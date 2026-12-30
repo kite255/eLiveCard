@@ -99,6 +99,7 @@ class ContributionRecipient extends Model
         $paid = $this->verified_payment_total;
 
         return match (true) {
+            $this->latestPledge?->source === 'cancelled' => 'Cancelled',
             $pledged === 0 && $paid === 0 => 'No pledge',
             $pledged === 0 => 'Direct contribution',
             $paid === 0 => 'Unpaid',

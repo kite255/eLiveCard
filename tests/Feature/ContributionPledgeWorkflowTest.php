@@ -49,6 +49,31 @@ class ContributionPledgeWorkflowTest extends TestCase
         $this->assertSame(2, $recipient->pledges()->count());
     }
 
+    public function test_private_page_shows_only_this_contributors_verified_balance(): void
+    {
+        [$owner, $campaign, $recipient] = $this->fixture();
+        $service = app(ContributionPledgeService::class);
+        $service->recordAdmin($recipient, $owner, 70000, 0);
+        $payment = app(\App\Services\ContributionPaymentService::class);
+        $payment->record($recipient, $owner, [
+            'amount' => 20000, 'method' => 'cash', 'payment_date' => today()->toDateString(),
+            'request_key' => (string) \Illuminate\Support\Str::uuid(),
+        ]);
+        $other = $campaign->recipients()->create(['name' => 'Private Other Person', 'phone' => '255754123999']);
+        $service->recordAdmin($other, $owner, 987654, 0);
+        $campaign->update(['payment_verification_mode' => ContributionCampaign::PAYMENT_APPROVAL]);
+        $payment->record($recipient, $owner, [
+            'amount' => 12345, 'method' => 'cash', 'payment_date' => today()->toDateString(),
+            'request_key' => (string) \Illuminate\Support\Str::uuid(),
+        ]);
+        $link = $service->issueLink($recipient, $owner);
+        $this->get($link.'?lang=en')->assertOk()->assertSee('Verified contributions')
+            ->assertSee('TZS 20,000')->assertSee('TZS 50,000')->assertDontSee('12,345')
+            ->assertDontSee('Private Other Person')->assertDontSee('987,654');
+        $service->revokeLink($recipient, $owner);
+        $this->get($link)->assertNotFound();
+    }
+
     public function test_old_64_character_links_remain_valid_and_can_be_reused(): void
     {
         [$owner, , $recipient] = $this->fixture();

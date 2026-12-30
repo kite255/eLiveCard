@@ -127,6 +127,37 @@ class ContributionPledgeService
         });
     }
 
+    public function cancelAdmin(ContributionRecipient $recipient, User $actor, mixed $revision): ContributionPledge
+    {
+        $revision = \Illuminate\Support\Facades\Validator::make(['revision' => $revision], [
+            'revision' => ['required', 'integer', 'min:1'],
+        ])->validate()['revision'];
+
+        return DB::transaction(function () use ($recipient, $actor, $revision): ContributionPledge {
+            [$campaign, $locked] = $this->lockRecipient($recipient);
+            abort_unless(ContributionAccess::allows($campaign, $actor, ContributionAccess::PLEDGES), 403);
+            abort_unless($campaign->acceptsPledges(), 404);
+
+            $latest = $locked->pledges()->orderByDesc('id')->first();
+            if (! $latest || (string) $latest->id !== (string) $revision || $latest->amount <= 0) {
+                throw ValidationException::withMessages(['revision' => 'The pledge has changed or has already been cancelled. Reload the contributor.']);
+            }
+
+            // Keep the previous revisions and all payment records intact.
+            $cancelled = $locked->pledges()->create([
+                'amount' => 0,
+                'source' => 'cancelled',
+                'recorded_by' => $actor->id,
+            ]);
+            AuditLogService::record(action: 'contribution.pledge_cancelled', subject: $locked,
+                eventId: $campaign->event_id, description: 'Pledge withdrawn; payments retained.',
+                oldValues: ['amount' => $latest->amount], newValues: ['amount' => 0, 'revision_id' => $cancelled->id],
+                userId: $actor->id);
+
+            return $cancelled;
+        });
+    }
+
     private function lockRecipient(ContributionRecipient $recipient): array
     {
         $campaign = ContributionCampaign::query()->lockForUpdate()->findOrFail($recipient->contribution_campaign_id);

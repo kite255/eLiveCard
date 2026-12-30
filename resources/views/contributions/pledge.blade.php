@@ -35,6 +35,16 @@
     </header>
     <p><strong>{{ $language === 'en' ? 'Dear' : 'Ndugu' }} {{ $recipient->name }},</strong></p>
     <p>{{ $language === 'en' ? 'Please enter the amount you pledge to contribute.' : 'Tafadhali weka kiasi unachoahidi kuchangia.' }}</p>
+    @if($recipient->latestPledge?->source === 'cancelled')
+        <p class="subtitle">{{ $language === 'en' ? 'Your previous pledge was cancelled. You may submit a new pledge.' : 'Ahadi yako ya awali ilifutwa. Unaweza kuwasilisha ahadi mpya.' }}</p>
+    @endif
+    @if($recipient->latestPledge || $verifiedAmount > 0)
+        <dl class="subtitle" style="padding:12px;border:1px solid var(--line);border-radius:9px">
+            <dt>{{ $language === 'en' ? 'Current pledge' : 'Ahadi ya sasa' }}</dt><dd>TZS {{ number_format($recipient->latestPledge?->amount ?? 0) }}</dd>
+            <dt>{{ $language === 'en' ? 'Verified contributions' : 'Michango iliyothibitishwa' }}</dt><dd>TZS {{ number_format($verifiedAmount) }}</dd>
+            <dt>{{ $language === 'en' ? 'Outstanding pledge' : 'Salio la ahadi' }}</dt><dd>TZS {{ number_format(max(0, (int) ($recipient->latestPledge?->amount ?? 0) - $verifiedAmount)) }}</dd>
+        </dl>
+    @endif
     @if(session('pledge_saved'))
         <p class="success" role="status">{{ $language === 'en' ? 'Your pledge has been saved. Thank you.' : 'Ahadi yako imehifadhiwa. Asante.' }}</p>
     @endif
@@ -43,7 +53,7 @@
         <input type="hidden" name="revision" value="{{ $recipient->latestPledge?->id ?? 0 }}">
         <input type="hidden" name="lang" value="{{ $language }}">
         <label for="amount">{{ $language === 'en' ? 'Pledged amount (TZS)' : 'Kiasi cha ahadi (TZS)' }} *</label>
-        <input id="amount" type="number" inputmode="numeric" name="amount" min="{{ $campaign->effectiveMinimumPledgeAmount() }}" max="{{ \App\Models\ContributionCampaign::MAX_PLEDGE_AMOUNT }}" step="1" required value="{{ is_scalar(old('amount', $recipient->latestPledge?->amount)) ? old('amount', $recipient->latestPledge?->amount) : '' }}" placeholder="{{ $language === 'en' ? 'Enter amount' : 'Weka kiasi' }}">
+        <input id="amount" type="number" inputmode="numeric" name="amount" min="{{ $campaign->effectiveMinimumPledgeAmount() }}" max="{{ \App\Models\ContributionCampaign::MAX_PLEDGE_AMOUNT }}" step="1" required value="{{ is_scalar(old('amount', ($recipient->latestPledge?->amount ?: null))) ? old('amount', ($recipient->latestPledge?->amount ?: null)) : '' }}" placeholder="{{ $language === 'en' ? 'Enter amount' : 'Weka kiasi' }}">
         @error('amount')<p class="error" role="alert">{{ $message }}</p>@enderror
         @error('revision')<p class="error" role="alert">{{ $message }}</p>@enderror
         @if($campaign->minimum_pledge_enabled)

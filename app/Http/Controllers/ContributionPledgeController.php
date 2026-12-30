@@ -15,6 +15,7 @@ class ContributionPledgeController extends Controller
 
         return response()->view('contributions.pledge', [
             'recipient' => $recipient,
+            'verifiedAmount' => $recipient->verified_payment_total,
             'campaign' => $recipient->campaign,
             'token' => $token,
             'language' => $request->query('lang') === 'en' ? 'en' : 'sw',
