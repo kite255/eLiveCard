@@ -52,6 +52,45 @@ class ContributionPublicRegistrationTest extends TestCase
         return array_replace(['name' => 'New Contributor', 'phone' => '0754123456', 'kind' => 'pledge', 'amount' => 50000], $overrides);
     }
 
+    public function test_contribute_now_shows_only_campaign_payment_instructions_and_does_not_create_records(): void
+    {
+        $campaign = $this->campaign(['require_public_otp' => false, 'public_payment_instructions' => 'Official campaign payment instructions A']);
+        $other = $this->campaign(['public_payment_instructions' => 'Other campaign payment instructions B']);
+        $token = $campaign->public_registration_token;
+        $show = route('contribution.public.show', ['token' => $token]);
+        $this->get($show)->assertOk()->assertSee('Weka ahadi ya mchango')->assertSee('Toa mchango sasa')
+            ->assertSee('Tayari nimetoa mchango')->assertDontSee('Official campaign payment instructions A');
+        $this->mock(SmsService::class, fn ($mock) => $mock->shouldNotReceive('sendContributionRegistrationOtp'));
+        $this->get(route('contribution.public.show', ['token' => $token, 'intent' => 'pay']))
+            ->assertOk()->assertSee('Official campaign payment instructions A')->assertDontSee('Other campaign payment instructions B')
+            ->assertSee('Wasilisha taarifa za malipo')->assertDontSee('name="name"', false)->assertDontSee('name="kind"', false);
+        $this->get(route('contribution.public.show', ['token' => $token, 'intent' => 'pay', 'lang' => 'en']))
+            ->assertOk()->assertSee('Contribute now')->assertSee('No money is collected on this page.');
+        $this->assertSame(0, $campaign->recipients()->count());
+        $this->assertSame(0, $campaign->publicPaymentClaims()->count());
+        $this->assertSame(0, $campaign->payments()->count());
+        $this->post(route('contribution.public.start', ['token' => $token]), $this->payload(['kind' => 'pay']))
+            ->assertSessionHasErrors('kind');
+        $this->assertSame(0, $campaign->recipients()->count());
+
+        $this->get(route('contribution.public.show', ['token' => $token, 'intent' => 'payment']))
+            ->assertOk()->assertSee('name="kind" value="payment"', false)->assertSee('Official campaign payment instructions A');
+        $this->post(route('contribution.public.start', ['token' => $token]), $this->payload([
+            'kind' => 'payment', 'method' => 'mpesa', 'payment_date' => today()->toDateString(), 'reference' => 'PAYNOW123',
+        ]))->assertRedirect();
+        $this->assertSame('pending', $campaign->publicPaymentClaims()->sole()->status);
+        $this->assertSame(0, $campaign->payments()->count());
+        $this->assertSame(0, $campaign->recipients()->sole()->pledges()->count());
+    }
+
+    public function test_contribute_now_without_instructions_does_not_invent_payment_details(): void
+    {
+        $campaign = $this->campaign();
+        $this->get(route('contribution.public.show', ['token' => $campaign->public_registration_token, 'intent' => 'pay']))
+            ->assertOk()->assertSee('Maelekezo ya malipo hayajawekwa')
+            ->assertSee('wasiliana na msimamizi');
+    }
+
     public function test_private_and_inactive_campaigns_do_not_offer_public_registration(): void
     {
         $private = $this->campaign(['registration_mode' => ContributionCampaign::REGISTRATION_PRIVATE]);
