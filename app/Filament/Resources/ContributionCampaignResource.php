@@ -68,7 +68,7 @@ class ContributionCampaignResource extends Resource
     public static function canDelete($record): bool
     {
         return $record instanceof ContributionCampaign && ContributionAccess::allows($record, auth()->user(), ContributionAccess::DELETE)
-            && ! $record->pledges()->exists() && ! $record->payments()->exists();
+            && ! $record->pledges()->exists() && ! $record->payments()->exists() && ! $record->publicPaymentClaims()->exists();
     }
 
     private static function eventOptions(): array
@@ -145,6 +145,14 @@ class ContributionCampaignResource extends Resource
                 ->visible(fn (Forms\Get $get): bool => $get('mode') !== ContributionCampaign::MODE_CARDS)
                 ->description('Optional limits and suggestions for the universal pledge form.')
                 ->schema([
+                    Forms\Components\Select::make('registration_mode')->label('Contributor registration')
+                        ->options(ContributionCampaign::registrationModes())->default(ContributionCampaign::REGISTRATION_PRIVATE)
+                        ->required()->live()->native(false)
+                        ->helperText('Public and hybrid allow verified self-registration through a shared link. Administrators can still register people manually.'),
+                    Forms\Components\Textarea::make('public_payment_instructions')->label('Public payment instructions (optional)')
+                        ->rows(3)->maxLength(2000)->columnSpanFull()
+                        ->visible(fn (Forms\Get $get): bool => in_array($get('registration_mode'), [ContributionCampaign::REGISTRATION_PUBLIC, ContributionCampaign::REGISTRATION_HYBRID], true))
+                        ->helperText('Shown to anyone with this campaign link. Do not include private credentials.'),
                     Forms\Components\Toggle::make('minimum_pledge_enabled')
                         ->label('Enable minimum pledge amount')
                         ->default(false)->live(),

@@ -19,6 +19,12 @@ class ContributionCampaign extends Model
     public const MODE_PLEDGES = 'pledges';
     public const MODE_FULL = 'full';
 
+    public const REGISTRATION_PRIVATE = 'private';
+    public const REGISTRATION_PUBLIC = 'public';
+    public const REGISTRATION_HYBRID = 'hybrid';
+
+    protected $hidden = ['public_registration_token'];
+
     public const PAYMENT_DIRECT = 'direct';
     public const PAYMENT_APPROVAL = 'approval';
 
@@ -26,6 +32,7 @@ class ContributionCampaign extends Model
 
     protected $attributes = [
         'mode' => self::MODE_CARDS,
+        'registration_mode' => self::REGISTRATION_PRIVATE,
         'payment_verification_mode' => self::PAYMENT_DIRECT,
         'minimum_pledge_enabled' => false,
         'quick_pledge_amounts_enabled' => false,
@@ -35,6 +42,8 @@ class ContributionCampaign extends Model
         'event_id',
         'created_by',
         'campaign_type',
+        'registration_mode',
+        'public_payment_instructions',
         'mode',
         'description',
         'deadline',
@@ -83,6 +92,22 @@ class ContributionCampaign extends Model
     {
         static::saving(function (self $campaign): void {
             ContributionPledgeSettings::validateAndNormalize($campaign);
+            $campaign->registration_mode ??= self::REGISTRATION_PRIVATE;
+            if (! array_key_exists($campaign->registration_mode, self::registrationModes())) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['registration_mode' => 'Invalid registration mode.']);
+            }
+            if (! $campaign->supportsPledges() && $campaign->registration_mode !== self::REGISTRATION_PRIVATE) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['registration_mode' => 'Public registration requires pledge management.']);
+            }
+            if ($campaign->registration_mode === self::REGISTRATION_PRIVATE) {
+                $campaign->public_registration_token = null;
+                $campaign->public_payment_instructions = null;
+            } elseif (blank($campaign->public_registration_token)) {
+                $campaign->public_registration_token = bin2hex(random_bytes(24));
+            }
+            if (mb_strlen((string) $campaign->public_payment_instructions) > 2000) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['public_payment_instructions' => 'Payment instructions must be at most 2000 characters.']);
+            }
             \App\Services\ContributionWhatsAppTemplateRegistry::validateOverrides($campaign);
             if ($campaign->isDirty('pledge_whatsapp_image') && filled($campaign->pledge_whatsapp_image)) {
                 if (! $campaign->exists || ! preg_match(
@@ -139,6 +164,27 @@ class ContributionCampaign extends Model
     public function acceptsPledges(): bool
     {
         return $this->supportsPledges() && $this->status === self::STATUS_ACTIVE;
+    }
+
+    public static function registrationModes(): array
+    {
+        return [
+            self::REGISTRATION_PRIVATE => 'Private — registered contributors only',
+            self::REGISTRATION_PUBLIC => 'Public — self-registration',
+            self::REGISTRATION_HYBRID => 'Hybrid — both registration methods',
+        ];
+    }
+
+    public function acceptsPublicRegistrations(): bool
+    {
+        return $this->acceptsPledges() && in_array($this->registration_mode, [
+            self::REGISTRATION_PUBLIC, self::REGISTRATION_HYBRID,
+        ], true) && filled($this->public_registration_token);
+    }
+
+    public function publicPaymentClaims(): HasMany
+    {
+        return $this->hasMany(ContributionPublicPaymentClaim::class);
     }
 
     public function acceptsPayments(): bool

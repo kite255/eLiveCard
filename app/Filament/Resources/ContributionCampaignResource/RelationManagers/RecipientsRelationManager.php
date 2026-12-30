@@ -101,7 +101,7 @@ class RecipientsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->with('latestPledge')->withSum('verifiedPayments', 'amount')->withExists(['payments', 'messageSends']))
+            ->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->with('latestPledge')->withSum('verifiedPayments', 'amount')->withExists(['payments', 'messageSends', 'publicPaymentClaims']))
             ->defaultSort('created_at', 'desc')
             ->emptyStateHeading('No contributors yet')
             ->emptyStateDescription('Import an Excel file containing name and phone columns, or add a member manually.')
@@ -110,6 +110,9 @@ class RecipientsRelationManager extends RelationManager
                     ->extraHeaderAttributes(['class' => 'elive-contributor-name-header'])
                     ->extraCellAttributes(['class' => 'elive-contributor-name-cell']),
                 Tables\Columns\TextColumn::make('phone')->searchable()->copyable(),
+                Tables\Columns\TextColumn::make('registration_source')->label('Registration')
+                    ->getStateUsing(fn (ContributionRecipient $record): string => $record->public_registered_at ? 'Self-registered' : 'Manual / imported')
+                    ->badge()->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('latestPledge.amount')
                     ->label('Pledged (TZS)')->numeric()->placeholder('No pledge')
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && ($this->permitted(ContributionAccess::PLEDGES) || $this->permitted(ContributionAccess::FINANCE_VIEW))),
@@ -608,6 +611,7 @@ class RecipientsRelationManager extends RelationManager
         }
         return $record->latestPledge === null
             && ! ($record->payments_exists ?? $record->payments()->exists())
+            && ! ($record->public_payment_claims_exists ?? $record->publicPaymentClaims()->exists())
             && ! ($record->message_sends_exists ?? $record->messageSends()->exists())
             && ! ContributionCardSendService::previouslySubmitted($record)
             && $record->whatsapp_status !== 'failed';

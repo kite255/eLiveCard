@@ -496,6 +496,44 @@ class SmsService
     /**
      * Low-level SMS sender. Uses log driver for local testing and http driver for real sending.
      */
+    public function sendContributionRegistrationOtp(string $phone, string $code): void
+    {
+        $this->sendSensitiveContributionSms($phone, 'eLive Card: Namba yako ya uthibitisho ni '.$code.'. Inatumika kwa dakika 5. Usimpe mtu mwingine.');
+    }
+
+    public function sendContributionRegistrationAcknowledgement(string $phone, string $url): void
+    {
+        $this->sendSensitiveContributionSms($phone, 'eLive Card: Asante, taarifa zako zimepokelewa. Hifadhi kiungo chako binafsi: '.$url.'. Usimpe mtu mwingine.');
+    }
+
+    private function sendSensitiveContributionSms(string $phone, string $message): void
+    {
+        if ((config('contribution_messaging.public_sms_driver') ?: config('services.sms.driver')) !== 'http') {
+            throw new \RuntimeException('Registration SMS delivery is unavailable.');
+        }
+        $apiUrl = $this->resolveSmsApiUrl();
+        $apiKey = config('services.sms.api_key') ?: config('services.elive_sms.api_key');
+        $apiSecret = config('services.sms.api_secret') ?: config('services.elive_sms.api_secret');
+        $senderId = config('services.sms.sender_id');
+        if (blank($apiUrl) || blank($apiKey) || blank($apiSecret) || blank($senderId)) {
+            throw new \RuntimeException('Registration SMS delivery is unavailable.');
+        }
+
+        // Never log an OTP, provider response body, or an exception containing request data.
+        try {
+            $response = Http::timeout((int) config('services.sms.timeout', 30))
+                ->acceptJson()->asJson()->withHeaders($this->smsAuthHeaders((string) $apiKey, (string) $apiSecret))
+                ->post($apiUrl, $this->smsPayload((string) $senderId, $phone,
+                    $message,
+                    (string) Str::uuid()));
+            if ($response->failed() || ! $this->providerAccepted($response->json() ?? [])) {
+                throw new \RuntimeException('Registration SMS delivery is unavailable.');
+            }
+        } catch (\Throwable) {
+            throw new \RuntimeException('Registration SMS delivery is unavailable.');
+        }
+    }
+
     public function send(string $phone, string $message, ?string $reference = null): array
     {
         $driver = config('services.sms.driver', env('SMS_DRIVER', 'log'));

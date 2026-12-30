@@ -20,7 +20,7 @@ class ContributionRecipient extends Model
     protected static function booted(): void
     {
         static::updating(function (self $recipient): void {
-            if ($recipient->isDirty('contribution_campaign_id') && ($recipient->pledges()->exists() || $recipient->payments()->exists() || $recipient->messageSends()->exists())) {
+            if ($recipient->isDirty('contribution_campaign_id') && ($recipient->pledges()->exists() || $recipient->payments()->exists() || $recipient->messageSends()->exists() || $recipient->publicPaymentClaims()->exists())) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['contribution_campaign_id' => 'Contributors with financial or messaging history cannot be reassigned.']);
             }
             if ($recipient->isDirty('name') && filled($recipient->generated_card_path) && $recipient->campaign?->include_member_name) {
@@ -29,6 +29,7 @@ class ContributionRecipient extends Model
             if ($recipient->isDirty(['phone', 'contribution_campaign_id'])) {
                 $recipient->pledge_token_hash = null;
                 $recipient->pledge_token_secret = null;
+                $recipient->phone_verified_at = null;
             }
         });
     }
@@ -54,6 +55,8 @@ class ContributionRecipient extends Model
     ];
 
     protected $casts = [
+        'public_registered_at' => 'datetime',
+        'phone_verified_at' => 'datetime',
         'contribution_campaign_id' => 'integer',
         'event_id' => 'integer',
         'pledge_token_secret' => 'encrypted',
@@ -69,6 +72,11 @@ class ContributionRecipient extends Model
     public function messageSends(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(ContributionMessageSend::class);
+    }
+
+    public function publicPaymentClaims(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ContributionPublicPaymentClaim::class);
     }
 
     public function payments(): \Illuminate\Database\Eloquent\Relations\HasMany

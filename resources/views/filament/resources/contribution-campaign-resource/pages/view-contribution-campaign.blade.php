@@ -28,6 +28,20 @@
         </x-filament::section>
 
         @if ($section === 'overview')
+            @if ($publicRegistrationUrl)
+                <x-filament::section>
+                    <x-slot name="heading">Public contribution link</x-slot>
+                    <p class="text-sm text-gray-500 dark:text-gray-400">Share this link with new contributors. They register themselves after SMS verification.</p>
+                    @unless(config('contribution_messaging.public_otp_enabled') && (config('contribution_messaging.public_sms_driver') ?: config('services.sms.driver')) === 'http')
+                        <p class="mt-2 text-sm text-warning-700">SMS verification is not configured for live delivery. Registration will remain unavailable until it is configured.</p>
+                    @endunless
+                    <div class="mt-3 flex flex-wrap items-center gap-2">
+                        <input class="min-w-0 flex-1 rounded-lg border-gray-300 text-sm dark:bg-gray-800 dark:border-gray-700" aria-label="Public contribution link" readonly value="{{ $publicRegistrationUrl }}" onclick="this.select()">
+                        <x-filament::button tag="a" :href="$publicRegistrationUrl" target="_blank" rel="noopener noreferrer">Open Public Page</x-filament::button>
+                        <x-filament::button tag="a" color="gray" :href="route('contribution.public.qr', ['campaign' => $campaign->id])">Download QR</x-filament::button>
+                    </div>
+                </x-filament::section>
+            @endif
             @if ($totals)
                 @php
                     $target = (int) ($campaign->target_amount ?? 0);
@@ -47,6 +61,7 @@
                         'Direct contributions' => $totals->direct,
                         'Cancelled pledges' => $totals->cancelled,
                         'Pending verification' => $tzs($totals->pending),
+                        'Unreviewed public payment claims' => $pendingClaims,
                     ];
                 @endphp
                 <x-filament::section>
@@ -106,6 +121,9 @@
                     <x-filament::button tag="a" color="gray" :href="$tabs['contributors'][1]">Manage and send cards</x-filament::button>
                 </div>
             </x-filament::section>
+        @elseif ($section === 'payment-claims')
+            <p class="text-sm text-gray-500 dark:text-gray-400">Reported payments are not part of verified collections until reviewed and recorded.</p>
+            @livewire($claimsManager, ['ownerRecord' => $campaign, 'pageClass' => get_class($this)], key('workspace-claims-'.$campaign->id))
         @elseif ($section === 'committee')
             @livewire($committeeManager, ['ownerRecord' => $campaign, 'pageClass' => get_class($this)], key('workspace-committee-'.$campaign->id))
         @endif

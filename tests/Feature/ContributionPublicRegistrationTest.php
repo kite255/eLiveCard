@@ -1,0 +1,156 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Resources\ContributionCampaignResource\Pages\ViewContributionCampaign;
+use App\Models\ContributionCampaign;
+use App\Models\ContributionPayment;
+use App\Models\User;
+use App\Services\ContributionPublicRegistrationService;
+use App\Services\SmsService;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
+use Mockery;
+use Tests\TestCase;
+
+class ContributionPublicRegistrationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function campaign(array $attributes = []): ContributionCampaign
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        return ContributionCampaign::create(array_replace([
+            'created_by' => $owner->id, 'name' => 'Community Fund',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE,
+            'registration_mode' => ContributionCampaign::REGISTRATION_HYBRID,
+        ], $attributes));
+    }
+
+    private function enableOtp(string &$code, bool $ack = false): void
+    {
+        config(['contribution_messaging.public_otp_enabled' => true, 'services.sms.driver' => 'log',
+            'contribution_messaging.public_sms_driver' => 'http',
+            'contribution_messaging.public_otp_test_phone' => '255754123456']);
+        $this->mock(SmsService::class, function ($mock) use (&$code, $ack): void {
+            $mock->shouldReceive('sendContributionRegistrationOtp')->with('255754123456', Mockery::on(function ($value) use (&$code) {
+                $code = $value;
+                return preg_match('/^[0-9]{6}$/D', $value) === 1;
+            }))->once();
+            if ($ack) {
+                $mock->shouldReceive('sendContributionRegistrationAcknowledgement')
+                    ->with('255754123456', Mockery::on(fn ($url) => str_contains($url, '/p/')))->once();
+            }
+        });
+    }
+
+    private function payload(array $overrides = []): array
+    {
+        return array_replace(['name' => 'New Contributor', 'phone' => '0754123456', 'kind' => 'pledge', 'amount' => 50000], $overrides);
+    }
+
+    public function test_private_and_inactive_campaigns_do_not_offer_public_registration(): void
+    {
+        $private = $this->campaign(['registration_mode' => ContributionCampaign::REGISTRATION_PRIVATE]);
+        $this->assertNull($private->public_registration_token);
+        $this->get(route('contribution.public.show', ['token' => str_repeat('a', 48)]))->assertNotFound();
+        $public = $this->campaign();
+        $token = $public->public_registration_token;
+        $this->get(route('contribution.public.show', ['token' => $token]))->assertOk()->assertDontSee('Verified collected');
+        $public->update(['status' => ContributionCampaign::STATUS_PAUSED]);
+        $this->get(route('contribution.public.show', ['token' => $token]))->assertNotFound();
+        $public->update(['registration_mode' => ContributionCampaign::REGISTRATION_PRIVATE]);
+        $this->assertNull($public->fresh()->public_registration_token);
+        $public->update(['registration_mode' => ContributionCampaign::REGISTRATION_PUBLIC, 'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $this->assertNotSame($token, $public->fresh()->public_registration_token);
+    }
+
+    public function test_otp_required_and_only_verified_session_data_creates_pledge(): void
+    {
+        $campaign = $this->campaign();
+        $token = $campaign->public_registration_token;
+        $code = '';
+        config(['contribution_messaging.public_ack_enabled' => true]);
+        $this->enableOtp($code, ack: true);
+        $show = route('contribution.public.show', ['token' => $token]);
+        $this->from($show)->post(route('contribution.public.start', ['token' => $token]), $this->payload())->assertRedirect();
+        $this->assertSame(0, $campaign->recipients()->count());
+        $this->get($show)->assertOk()->assertDontSee($code);
+        $wrong = $code === '000000' ? '111111' : '000000';
+        $this->post(route('contribution.public.verify', ['token' => $token]), ['code' => $wrong])->assertSessionHasErrors('code');
+        $this->assertSame(0, $campaign->recipients()->count());
+        $this->post(route('contribution.public.verify', ['token' => $token]), ['code' => $code, 'amount' => 999999, 'phone' => '255754123457'])
+            ->assertRedirect()->assertSessionHas('contribution_registration_success.acknowledged', true);
+        $recipient = $campaign->recipients()->sole();
+        $this->assertSame('255754123456', $recipient->phone);
+        $this->assertNotNull($recipient->phone_verified_at);
+        $this->assertSame(50000, $recipient->latestPledge->amount);
+        $this->assertSame(0, $recipient->verified_payment_total);
+        $this->post(route('contribution.public.verify', ['token' => $token]), ['code' => $code])->assertSessionHasErrors('code');
+        $this->assertSame(1, $campaign->recipients()->count());
+    }
+
+    public function test_reported_payment_never_counts_until_authorized_review(): void
+    {
+        $campaign = $this->campaign(['payment_verification_mode' => ContributionCampaign::PAYMENT_APPROVAL]);
+        $token = $campaign->public_registration_token;
+        $code = '';
+        $this->enableOtp($code);
+        $this->post(route('contribution.public.start', ['token' => $token]), $this->payload([
+            'kind' => 'payment', 'method' => 'mpesa', 'payment_date' => today()->toDateString(), 'reference' => 'TEST123',
+        ]))->assertRedirect();
+        $this->post(route('contribution.public.verify', ['token' => $token]), ['code' => $code])->assertSessionHas('contribution_registration_success');
+        $claim = $campaign->publicPaymentClaims()->sole();
+        $this->assertSame('pending', $claim->status);
+        $this->assertSame(0, $campaign->payments()->count());
+        $owner = User::findOrFail($campaign->created_by);
+        $this->actingAs($owner);
+        Filament::setCurrentPanel(Filament::getPanel('contributions'));
+        Livewire::withQueryParams(['section' => 'payment-claims'])->test(ViewContributionCampaign::class, ['record' => $campaign->id])->assertStatus(200);
+        app(ContributionPublicRegistrationService::class)->review($claim, $owner, true);
+        $payment = $campaign->payments()->sole();
+        $this->assertSame('accepted', $claim->fresh()->status);
+        $this->assertSame(ContributionPayment::STATUS_PENDING, $payment->status);
+        $this->assertSame(0, $claim->recipient->verified_payment_total);
+        $backup = app(\App\Services\ContributionCampaignBackupService::class)->snapshot($campaign, $owner);
+        $this->assertCount(1, $backup['Reported Payments']['rows']);
+        $this->assertStringNotContainsString($token, json_encode($backup));
+        $this->get(route('contribution.public.qr', ['campaign' => $campaign->id]))->assertOk()
+            ->assertHeader('Content-Type', 'image/svg+xml');
+        $reviewer = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        app(\App\Services\ContributionPaymentService::class)->verify($payment, $reviewer);
+        $this->assertSame(50000, $claim->recipient->fresh()->verified_payment_total);
+    }
+
+    public function test_sms_log_driver_and_unapproved_staging_phone_fail_closed(): void
+    {
+        $campaign = $this->campaign();
+        $token = $campaign->public_registration_token;
+        config(['contribution_messaging.public_otp_enabled' => true, 'services.sms.driver' => 'log',
+            'contribution_messaging.public_otp_test_phone' => '255754123456']);
+        $this->mock(SmsService::class, fn ($mock) => $mock->shouldNotReceive('sendContributionRegistrationOtp'));
+        $this->post(route('contribution.public.start', ['token' => $token]), $this->payload())->assertSessionHasErrors('phone');
+        config(['services.sms.driver' => 'http']);
+        $this->post(route('contribution.public.start', ['token' => $token]), $this->payload(['phone' => '0754123457']))->assertSessionHasErrors('phone');
+        $this->assertSame(0, $campaign->recipients()->count());
+    }
+
+    public function test_duplicate_registration_does_not_expose_or_replace_private_link(): void
+    {
+        $campaign = $this->campaign();
+        $service = app(ContributionPublicRegistrationService::class);
+        $service->registerVerified($campaign->public_registration_token, $this->payload());
+        $recipient = $campaign->recipients()->sole();
+        $hash = $recipient->pledge_token_hash;
+        try {
+            $service->registerVerified($campaign->public_registration_token, $this->payload(['name' => ' new   contributor ']));
+            $this->fail('Duplicate contributor should be blocked.');
+        } catch (\Illuminate\Validation\ValidationException) {
+            $this->assertSame($hash, $recipient->fresh()->pledge_token_hash);
+        }
+        $this->assertSame(1, $campaign->recipients()->count());
+        $service->registerVerified($campaign->public_registration_token, $this->payload(['name' => 'Shared Phone Member']));
+        $this->assertSame(2, $campaign->recipients()->count());
+    }
+}
