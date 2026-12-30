@@ -25,7 +25,6 @@
         .receipt-check{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:#eaf7ee;color:#15803d;font-size:32px;font-weight:700;margin:0 auto}
         .receipt-amount{padding:18px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin:18px 0}
         .receipt-amount strong{display:block;color:var(--blue);font-size:clamp(23px,6vw,32px);overflow-wrap:anywhere}
-        .receipt .link-button{background:transparent;color:var(--blue);font-size:14px;text-decoration:underline;margin-top:6px;padding:9px}
         [hidden]{display:none!important}footer{text-align:center;color:var(--muted);font-size:13px;margin-top:18px}
     </style>
 </head>
@@ -69,13 +68,6 @@
                     @csrf <input type="hidden" name="lang" value="{{ $language }}"><input type="hidden" name="new_submission" value="1">
                     <button type="submit">{{ $language==='en'?'Done':'Nimemaliza' }}</button>
                 </form>
-                @if(empty($success['url']) && $optionalVerification)
-                    <form method="POST" action="{{ route('contribution.public.verify-phone', ['token'=>$token]) }}">
-                        @csrf <input type="hidden" name="lang" value="{{ $language }}">
-                        <button class="link-button" type="submit" data-loading-label="{{ $language==='en'?'Sending code…':'Inatuma msimbo…' }}">{{ $language==='en'?'Verify phone (optional)':'Thibitisha simu (hiari)' }}</button>
-                    </form>
-                    <p class="muted">{{ $language==='en'?'Only needed to open your private pledge record.':'Ni kwa ajili ya kufungua taarifa zako binafsi za ahadi pekee.' }}</p>
-                @endif
             </section>
         @elseif($pending)
             <h2>{{ $language==='en'?'Verify your phone':'Thibitisha simu yako' }}</h2>
