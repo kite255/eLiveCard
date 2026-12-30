@@ -33,6 +33,7 @@ class ContributionCampaign extends Model
     protected $attributes = [
         'mode' => self::MODE_CARDS,
         'registration_mode' => self::REGISTRATION_PRIVATE,
+        'show_public_target' => false,
         'payment_verification_mode' => self::PAYMENT_DIRECT,
         'minimum_pledge_enabled' => false,
         'quick_pledge_amounts_enabled' => false,
@@ -44,6 +45,7 @@ class ContributionCampaign extends Model
         'campaign_type',
         'registration_mode',
         'public_payment_instructions',
+        'show_public_target',
         'mode',
         'description',
         'deadline',
@@ -78,6 +80,7 @@ class ContributionCampaign extends Model
         'created_by' => 'integer',
         'deadline' => 'date',
         'target_amount' => 'integer',
+        'show_public_target' => 'boolean',
         'minimum_pledge_enabled' => 'boolean',
         'minimum_pledge_amount' => 'integer',
         'quick_pledge_amounts_enabled' => 'boolean',
@@ -102,6 +105,7 @@ class ContributionCampaign extends Model
             if ($campaign->registration_mode === self::REGISTRATION_PRIVATE) {
                 $campaign->public_registration_token = null;
                 $campaign->public_payment_instructions = null;
+                $campaign->show_public_target = false;
             } elseif (blank($campaign->public_registration_token)) {
                 $campaign->public_registration_token = bin2hex(random_bytes(24));
             }
