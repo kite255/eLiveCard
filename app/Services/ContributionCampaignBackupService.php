@@ -44,10 +44,10 @@ class ContributionCampaignBackupService
 
             $definitions = [
                 'Contributors' => [
-                    ['Contributor ID', 'Contributor', 'Phone', 'Card generation', 'WhatsApp status', 'Added at'],
+                    ['Contributor ID', 'Contributor', 'Phone', 'Card generation', 'WhatsApp status', 'Added at', 'Self-registered at', 'Phone verified at'],
                     DB::table('contribution_recipients')->where('contribution_campaign_id', $id)
-                        ->select('id', 'name', 'phone', 'generation_status', 'whatsapp_status', 'created_at')->orderBy('id'),
-                    fn ($r): array => [(string) $r->id, $r->name, (string) $r->phone, $r->generation_status, $r->whatsapp_status, $r->created_at],
+                        ->select('id', 'name', 'phone', 'generation_status', 'whatsapp_status', 'created_at', 'public_registered_at', 'phone_verified_at')->orderBy('id'),
+                    fn ($r): array => [(string) $r->id, $r->name, (string) $r->phone, $r->generation_status, $r->whatsapp_status, $r->created_at, $r->public_registered_at, $r->phone_verified_at],
                 ],
                 'Pledge History' => [
                     ['Revision ID', 'Contributor ID', 'Amount (TZS)', 'Source', 'Recorded by (user ID)', 'Recorded at'],
@@ -92,6 +92,19 @@ class ContributionCampaignBackupService
                 ],
             ];
 
+            if ($campaign->publicPaymentClaims()->exists()) {
+                $definitions['Reported Payments'] = [
+                    ['Claim ID', 'Contributor ID', 'Amount (TZS)', 'Method', 'Payment date', 'Reference', 'Status',
+                        'Recorded payment ID', 'Reviewed by (user ID)', 'Reviewed at', 'Review reason', 'Reported at'],
+                    DB::table('contribution_public_payment_claims')->where('contribution_campaign_id', $id)
+                        ->select('id', 'contribution_recipient_id', 'amount', 'method', 'payment_date', 'reference', 'status',
+                            'contribution_payment_id', 'reviewed_by', 'reviewed_at', 'review_reason', 'created_at')->orderBy('id'),
+                    fn ($r): array => [(string) $r->id, (string) $r->contribution_recipient_id, (int) $r->amount,
+                        ContributionPayment::methods()[$r->method] ?? $r->method, $r->payment_date, $r->reference, $r->status,
+                        self::idOrNull($r->contribution_payment_id), self::idOrNull($r->reviewed_by), $r->reviewed_at, $r->review_reason, $r->created_at],
+                ];
+            }
+
             // PhpSpreadsheet retains cell objects in memory. Refuse oversized
             // requests instead of silently cutting a financial record short.
             $limit = max(1, min(500000, (int) config('contribution_backup.max_cells', 250000)));
@@ -130,6 +143,8 @@ class ContributionCampaignBackupService
                 ['Contributors', count($data['Contributors']['rows'])],
                 ['Pledge revisions', count($data['Pledge History']['rows'])],
                 ['Payment records', count($data['Payments']['rows'])],
+                ['Registration mode', $campaign->registration_mode],
+                ['Reported payment claims', count($data['Reported Payments']['rows'] ?? [])],
                 ['Message records', count($data['Message History']['rows'])],
                 ['Total pledged (TZS)', $campaign->supportsPledges() ? $totals['pledged'] : null],
                 ['Verified collected (TZS)', $campaign->supportsPledges() ? $totals['paid'] : null],

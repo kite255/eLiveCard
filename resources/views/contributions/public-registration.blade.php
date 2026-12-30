@@ -38,6 +38,9 @@
         @if($success)
             <h2 class="success">{{ $language==='en'?'Thank you!':'Asante!' }}</h2>
             <p>{{ $success['kind']==='payment' ? ($language==='en'?'Your payment claim awaits review. It is not yet verified.':'Taarifa ya malipo imepokelewa na inasubiri uthibitisho.') : ($language==='en'?'Your pledge has been saved.':'Ahadi yako imehifadhiwa.') }}</p>
+            @if($success['acknowledged'] ?? false)
+                <p class="success">{{ $language==='en'?'Your private link was also submitted by SMS.':'Kiungo chako binafsi kimetumwa pia kwa SMS.' }}</p>
+            @endif
             <p class="muted">{{ $language==='en'?'Save your private link to manage your pledge. Do not share it.':'Hifadhi kiungo chako binafsi. Usimpe mtu mwingine.' }}</p>
             <a class="button" href="{{ $success['url'] }}">{{ $language==='en'?'Open my private pledge page':'Fungua ukurasa wangu binafsi' }}</a>
         @elseif($pending)

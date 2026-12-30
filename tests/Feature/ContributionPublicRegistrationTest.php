@@ -28,15 +28,19 @@ class ContributionPublicRegistrationTest extends TestCase
         ], $attributes));
     }
 
-    private function enableOtp(string &$code): void
+    private function enableOtp(string &$code, bool $ack = false): void
     {
         config(['contribution_messaging.public_otp_enabled' => true, 'services.sms.driver' => 'http',
             'contribution_messaging.public_otp_test_phone' => '255754123456']);
-        $this->mock(SmsService::class, function ($mock) use (&$code): void {
+        $this->mock(SmsService::class, function ($mock) use (&$code, $ack): void {
             $mock->shouldReceive('sendContributionRegistrationOtp')->with('255754123456', Mockery::on(function ($value) use (&$code) {
                 $code = $value;
                 return preg_match('/^[0-9]{6}$/D', $value) === 1;
             }))->once();
+            if ($ack) {
+                $mock->shouldReceive('sendContributionRegistrationAcknowledgement')
+                    ->with('255754123456', Mockery::on(fn ($url) => str_contains($url, '/p/')))->once();
+            }
         });
     }
 
@@ -66,7 +70,8 @@ class ContributionPublicRegistrationTest extends TestCase
         $campaign = $this->campaign();
         $token = $campaign->public_registration_token;
         $code = '';
-        $this->enableOtp($code);
+        config(['contribution_messaging.public_ack_enabled' => true]);
+        $this->enableOtp($code, ack: true);
         $show = route('contribution.public.show', ['token' => $token]);
         $this->from($show)->post(route('contribution.public.start', ['token' => $token]), $this->payload())->assertRedirect();
         $this->assertSame(0, $campaign->recipients()->count());
@@ -75,7 +80,7 @@ class ContributionPublicRegistrationTest extends TestCase
         $this->post(route('contribution.public.verify', ['token' => $token]), ['code' => $wrong])->assertSessionHasErrors('code');
         $this->assertSame(0, $campaign->recipients()->count());
         $this->post(route('contribution.public.verify', ['token' => $token]), ['code' => $code, 'amount' => 999999, 'phone' => '255754123457'])
-            ->assertRedirect()->assertSessionHas('contribution_registration_success');
+            ->assertRedirect()->assertSessionHas('contribution_registration_success.acknowledged', true);
         $recipient = $campaign->recipients()->sole();
         $this->assertSame('255754123456', $recipient->phone);
         $this->assertNotNull($recipient->phone_verified_at);
@@ -107,6 +112,11 @@ class ContributionPublicRegistrationTest extends TestCase
         $this->assertSame('accepted', $claim->fresh()->status);
         $this->assertSame(ContributionPayment::STATUS_PENDING, $payment->status);
         $this->assertSame(0, $claim->recipient->verified_payment_total);
+        $backup = app(\App\Services\ContributionCampaignBackupService::class)->snapshot($campaign, $owner);
+        $this->assertCount(1, $backup['Reported Payments']['rows']);
+        $this->assertStringNotContainsString($token, json_encode($backup));
+        $this->get(route('contribution.public.qr', ['campaign' => $campaign->id]))->assertOk()
+            ->assertHeader('Content-Type', 'image/svg+xml');
         $reviewer = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
         app(\App\Services\ContributionPaymentService::class)->verify($payment, $reviewer);
         $this->assertSame(50000, $claim->recipient->fresh()->verified_payment_total);

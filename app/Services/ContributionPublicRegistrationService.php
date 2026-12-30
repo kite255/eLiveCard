@@ -56,13 +56,18 @@ class ContributionPublicRegistrationService
         return $data;
     }
 
-    public function deliverCode(ContributionCampaign $campaign, string $phone, string $ip, string $code): void
+    private function smsAllowed(string $phone): bool
     {
         $live = app()->environment('production') && config('contribution_messaging.public_otp_allow_live')
             && parse_url((string) config('app.url'), PHP_URL_HOST) === 'digital.elive.co.tz';
 
-        if (! config('contribution_messaging.public_otp_enabled') || config('services.sms.driver') !== 'http'
-            || (! $live && WhatsAppPhone::normalize(config('contribution_messaging.public_otp_test_phone')) !== $phone)) {
+        return (bool) config('contribution_messaging.public_otp_enabled') && config('services.sms.driver') === 'http'
+            && ($live || WhatsAppPhone::normalize(config('contribution_messaging.public_otp_test_phone')) === $phone);
+    }
+
+    public function deliverCode(ContributionCampaign $campaign, string $phone, string $ip, string $code): void
+    {
+        if (! $this->smsAllowed($phone)) {
             throw ValidationException::withMessages(['phone' => 'Phone verification is unavailable for this number. Please contact the organizer.']);
         }
 
@@ -83,6 +88,21 @@ class ContributionPublicRegistrationService
             app(SmsService::class)->sendContributionRegistrationOtp($phone, $code);
         } catch (\Throwable) {
             throw ValidationException::withMessages(['phone' => 'Verification SMS could not be sent. Please try again later.']);
+        }
+    }
+
+    public function acknowledgeRegistration(string $phone, string $url): bool
+    {
+        if (! config('contribution_messaging.public_ack_enabled') || ! $this->smsAllowed($phone)) {
+            return false;
+        }
+        try {
+            app(SmsService::class)->sendContributionRegistrationAcknowledgement($phone, $url);
+
+            return true;
+        } catch (\Throwable) {
+            // Registration is already recorded. Delivery failure must never undo it.
+            return false;
         }
     }
 

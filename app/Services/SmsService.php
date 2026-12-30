@@ -498,6 +498,16 @@ class SmsService
      */
     public function sendContributionRegistrationOtp(string $phone, string $code): void
     {
+        $this->sendSensitiveContributionSms($phone, 'eLive Card: Namba yako ya uthibitisho ni '.$code.'. Inatumika kwa dakika 5. Usimpe mtu mwingine.');
+    }
+
+    public function sendContributionRegistrationAcknowledgement(string $phone, string $url): void
+    {
+        $this->sendSensitiveContributionSms($phone, 'eLive Card: Asante, taarifa zako zimepokelewa. Hifadhi kiungo chako binafsi: '.$url.'. Usimpe mtu mwingine.');
+    }
+
+    private function sendSensitiveContributionSms(string $phone, string $message): void
+    {
         if (config('services.sms.driver') !== 'http') {
             throw new \RuntimeException('Registration SMS delivery is unavailable.');
         }
@@ -514,7 +524,7 @@ class SmsService
             $response = Http::timeout((int) config('services.sms.timeout', 30))
                 ->acceptJson()->asJson()->withHeaders($this->smsAuthHeaders((string) $apiKey, (string) $apiSecret))
                 ->post($apiUrl, $this->smsPayload((string) $senderId, $phone,
-                    'eLive Card: Namba yako ya uthibitisho ni '.$code.'. Inatumika kwa dakika 5. Usimpe mtu mwingine.',
+                    $message,
                     (string) Str::uuid()));
             if ($response->failed() || ! $this->providerAccepted($response->json() ?? [])) {
                 throw new \RuntimeException('Registration SMS delivery is unavailable.');

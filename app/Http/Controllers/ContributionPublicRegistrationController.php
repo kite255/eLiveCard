@@ -70,6 +70,7 @@ class ContributionPublicRegistrationController extends Controller
         // Consume the challenge before any response, and do not accept client-supplied registration fields here.
         $request->session()->forget(self::SESSION_KEY);
         $result = $service->registerVerified($token, $challenge['data']);
+        $result['acknowledged'] = $service->acknowledgeRegistration($challenge['data']['phone'], $result['url']);
 
         return $this->backToCampaign($request, $token)->with('contribution_registration_success', $result + ['token' => $token]);
     }

@@ -2,6 +2,7 @@
 
 return [
     // Public registration OTP is separate from ordinary contribution reminders.
+    'public_ack_enabled' => env('CONTRIBUTION_PUBLIC_ACK_ENABLED', false),
     'public_otp_enabled' => env('CONTRIBUTION_PUBLIC_OTP_ENABLED', false),
     'public_otp_allow_live' => env('CONTRIBUTION_PUBLIC_OTP_ALLOW_LIVE', false),
     'public_otp_test_phone' => env('CONTRIBUTION_PUBLIC_OTP_TEST_PHONE'),
