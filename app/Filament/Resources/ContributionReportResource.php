@@ -47,7 +47,13 @@ class ContributionReportResource extends Resource
             ->emptyStateHeading('No contribution campaigns available')
             ->columns([
                 Tables\Columns\TextColumn::make('name')->label('Campaign')->searchable()->weight('bold'),
-                Tables\Columns\TextColumn::make('status')->badge(),
+                Tables\Columns\TextColumn::make('status')->badge()
+                    ->formatStateUsing(fn (string $state): string => ContributionCampaign::statuses()[$state] ?? $state)
+                    ->color(fn (string $state): string => match ($state) {
+                        ContributionCampaign::STATUS_ACTIVE => 'success',
+                        ContributionCampaign::STATUS_PAUSED => 'warning',
+                        default => 'gray',
+                    }),
                 Tables\Columns\TextColumn::make('deadline')->date('d M Y')->placeholder('No deadline')->toggleable(),
                 Tables\Columns\TextColumn::make('report_contributors')->label('Contributors')->numeric(decimalPlaces: 0)->sortable(),
                 Tables\Columns\TextColumn::make('report_pledged')->label('Pledged (TZS)')->numeric(decimalPlaces: 0)->sortable(),
@@ -89,11 +95,6 @@ class ContributionReportResource extends Resource
                     ->visible(fn (ContributionCampaign $record): bool => static::canView($record))
                     ->url(fn (ContributionCampaign $record): string => route('contribution.reports.csv', ['campaign' => $record->id])),
             ]);
-    }
-
-    public static function getWidgets(): array
-    {
-        return [\App\Filament\Resources\ContributionReportResource\Widgets\ContributionFinancialOverview::class];
     }
 
     public static function getPages(): array

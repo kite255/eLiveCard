@@ -102,9 +102,9 @@ class ContributionReportService
             ->selectRaw(self::statusSql().' as report_status');
     }
 
-    public function campaignReports(?User $actor): Builder
+    public function campaignReports(?User $actor, ?int $campaignId = null): Builder
     {
-        $totals = DB::query()->fromSub($this->recipients($actor)->toBase(), 'balances')
+        $totals = DB::query()->fromSub($this->recipients($actor, $campaignId)->toBase(), 'balances')
             ->select('balances.contribution_campaign_id')
             ->selectRaw('COUNT(*) as contributor_count')
             ->selectRaw('SUM(report_pledged) as pledged, SUM(report_paid) as paid, SUM(report_pending) as pending, SUM(report_outstanding) as outstanding')
@@ -114,6 +114,7 @@ class ContributionReportService
             ->groupBy('balances.contribution_campaign_id');
 
         return $this->campaigns($actor)
+            ->when($campaignId !== null, fn (Builder $query) => $query->whereKey($campaignId))
             ->leftJoinSub($totals, 'report_totals', 'report_totals.contribution_campaign_id', '=', 'contribution_campaigns.id')
             ->select('contribution_campaigns.*')
             ->selectRaw('COALESCE(report_totals.contributor_count, 0) as report_contributors')
@@ -126,15 +127,18 @@ class ContributionReportService
             ->selectRaw('COALESCE(report_totals.outstanding_count, 0) as report_outstanding_count');
     }
 
-    public function totals(?User $actor): object
+    public function totals(?User $actor, ?int $campaignId = null): object
     {
-        return DB::query()->fromSub($this->recipients($actor)->toBase(), 'balances')
+        return DB::query()->fromSub($this->recipients($actor, $campaignId)->toBase(), 'balances')
             ->selectRaw('COUNT(*) as contributors')
             ->selectRaw('COALESCE(SUM(report_pledged), 0) as pledged, COALESCE(SUM(report_paid), 0) as paid')
             ->selectRaw('COALESCE(SUM(report_pending), 0) as pending, COALESCE(SUM(report_outstanding), 0) as outstanding')
             ->selectRaw("COALESCE(SUM(CASE WHEN report_status IN ('settled', 'exceeded') THEN 1 ELSE 0 END), 0) as settled")
             ->selectRaw("COALESCE(SUM(CASE WHEN report_status = 'partial' THEN 1 ELSE 0 END), 0) as partial")
             ->selectRaw("COALESCE(SUM(CASE WHEN report_status = 'cancelled' THEN 1 ELSE 0 END), 0) as cancelled")
+            ->selectRaw("COALESCE(SUM(CASE WHEN report_status = 'unpaid' THEN 1 ELSE 0 END), 0) as unpaid")
+            ->selectRaw("COALESCE(SUM(CASE WHEN report_status = 'no_pledge' THEN 1 ELSE 0 END), 0) as no_pledge")
+            ->selectRaw("COALESCE(SUM(CASE WHEN report_status = 'direct' THEN 1 ELSE 0 END), 0) as direct")
             ->first();
     }
 }

@@ -131,6 +131,55 @@ class ContributionReportTest extends TestCase
         $this->assertSame(2, $recipient->pledges()->count());
     }
 
+    public function test_campaign_dashboard_requires_selection_and_totals_never_mix_campaigns(): void
+    {
+        $owner = $this->user();
+        $first = $this->campaign($owner, 'Wedding Fund');
+        $second = $this->campaign($owner, 'Church Fund');
+        $first->update(['target_amount' => 2000000]);
+        $second->update(['target_amount' => 5000000]);
+        $a = $this->recipient($first, 'First contributor');
+        $b = $this->recipient($second, 'Second contributor');
+        $pledges = app(ContributionPledgeService::class);
+        $pledges->recordAdmin($a, $owner, 123456, 0);
+        $pledges->recordAdmin($b, $owner, 765432, 0);
+        $this->pay($a, $owner, 20000);
+
+        $service = app(ContributionReportService::class);
+        $this->assertSame(123456, (int) $service->totals($owner, $first->id)->pledged);
+        $this->assertSame(20000, (int) $service->totals($owner, $first->id)->paid);
+        $this->assertSame(103456, (int) $service->totals($owner, $first->id)->outstanding);
+        $this->assertSame(765432, (int) $service->totals($owner, $second->id)->pledged);
+        $this->assertSame(0, (int) $service->totals($owner, $second->id)->paid);
+        $this->assertSame([$first->id], $service->campaignReports($owner, $first->id)->pluck('contribution_campaigns.id')->all());
+
+        $this->actingAs($owner);
+        $url = '/contributions/contribution-reports';
+        $this->get($url)->assertOk()->assertSeeText('Select a campaign to view its financial statistics and reports.')
+            ->assertDontSeeText('TZS 123,456')->assertDontSeeText('TZS 765,432');
+        $this->get($url.'?campaign='.$first->id)->assertOk()->assertSeeText('TZS 123,456')
+            ->assertSeeText('TZS 20,000')->assertSeeText('TZS 103,456')->assertSeeText('TZS 2,000,000')
+            ->assertDontSeeText('TZS 765,432')->assertDontSeeText('TZS 5,000,000');
+        $this->get($url.'?campaign='.$second->id)->assertOk()->assertSeeText('TZS 765,432')
+            ->assertSeeText('TZS 5,000,000')->assertDontSeeText('TZS 123,456');
+    }
+
+    public function test_single_campaign_is_selected_and_unauthorized_campaign_is_rejected(): void
+    {
+        $owner = $this->user();
+        $campaign = $this->campaign($owner, 'My Fund');
+        $private = $this->campaign($this->user(), 'Private Fund');
+        $recipient = $this->recipient($campaign, 'Mine');
+        app(ContributionPledgeService::class)->recordAdmin($recipient, $owner, 246810, 0);
+
+        $this->actingAs($owner);
+        $url = '/contributions/contribution-reports';
+        $this->get($url)->assertOk()->assertSeeText('TZS 246,810')->assertDontSeeText('Private Fund');
+        $this->get($url.'?campaign='.$private->id)->assertNotFound();
+        $this->get($url.'?campaign=invalid')->assertNotFound();
+        $this->assertSame(0, (int) app(ContributionReportService::class)->totals($owner, $private->id)->pledged);
+    }
+
     public function test_empty_campaign_has_zero_totals_and_card_only_is_excluded(): void
     {
         $owner = $this->user();
