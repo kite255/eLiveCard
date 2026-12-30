@@ -162,7 +162,7 @@ class ContributionCampaignResource extends Resource
                     Forms\Components\Textarea::make('public_payment_instructions')->label('Public payment instructions (optional)')
                         ->rows(3)->maxLength(2000)->columnSpanFull()
                         ->visible(fn (Forms\Get $get): bool => in_array($get('registration_mode'), [ContributionCampaign::REGISTRATION_PUBLIC, ContributionCampaign::REGISTRATION_HYBRID], true))
-                        ->helperText('Shown to anyone with this campaign link. Do not include private credentials.'),
+                        ->helperText('Shown under Contribute now and I have already paid. Provide only the campaign’s approved payment details. Do not include private credentials.'),
                     Forms\Components\Toggle::make('minimum_pledge_enabled')
                         ->label('Enable minimum pledge amount')
                         ->default(false)->live(),

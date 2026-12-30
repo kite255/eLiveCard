@@ -29,7 +29,13 @@ class ContributionPublicRegistrationController extends Controller
             $success = ['kind' => $receipt['kind']];
         }
 
-        return response()->view('contributions.public-registration', compact('campaign', 'token', 'pending', 'success') + [
+        // Paying now is an instruction-only view, never a registration or ledger action.
+        $intent = $request->query('intent', $request->session()->getOldInput('kind', 'pledge'));
+        if (! in_array($intent, ['pledge', 'pay', 'payment'], true)) {
+            $intent = 'pledge';
+        }
+
+        return response()->view('contributions.public-registration', compact('campaign', 'token', 'pending', 'success', 'intent') + [
             'optionalVerification' => $receipt !== null,
             'language' => $request->query('lang') === 'en' ? 'en' : 'sw',
         ])->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer')
