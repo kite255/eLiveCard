@@ -242,6 +242,9 @@ class ContributionSmsService
         if ($kind === 'outstanding_reminder' && $pledged <= $paid) {
             $this->reject('No outstanding pledged balance.');
         }
+        if ($kind === 'pledge_request' && $recipient->pledge_link_revoked_at && ! $recipient->pledge_token_hash) {
+            $this->reject('The pledge link was revoked. Generate a new link explicitly before sending.');
+        }
         if ($kind === 'pledge_request' && $pledged > 0) {
             $this->reject('A pledge already exists. Choose a confirmation or reminder instead.');
         }
