@@ -71,8 +71,19 @@ class RecipientsRelationManager extends RelationManager
             Forms\Components\TextInput::make('name')
                 ->label('Full Name')->required()->maxLength(255),
             Forms\Components\TextInput::make('phone')
-                ->label('Phone Number')->tel()->required()->maxLength(32)
-                ->helperText('Use 0712345678 or include the country code for international WhatsApp numbers, for example +254712345678.')
+                ->label('Phone Number')->tel()->required()->maxLength(32)->live(onBlur: true)
+                ->helperText(function (?string $state, ?Model $record): string {
+                    $phone = WhatsAppPhone::normalize($state);
+                    if ($phone && $this->getOwnerRecord()->recipients()
+                        ->where('phone', $phone)
+                        ->when($record instanceof ContributionRecipient && $record->exists,
+                            fn ($query) => $query->where('id', '!=', $record->getKey()))
+                        ->exists()) {
+                        return 'Another contributor in this campaign uses this number. You may continue if they intentionally share a phone.';
+                    }
+
+                    return 'Use 0712345678 or include the country code for international WhatsApp numbers, for example +254712345678.';
+                })
                 ->rule(function (): \Closure {
                     return function (string $attribute, mixed $value, \Closure $fail): void {
                         if (! WhatsAppPhone::normalize((string) $value)) {
@@ -287,7 +298,7 @@ class RecipientsRelationManager extends RelationManager
             ])
             ->actions([
                 Tables\Actions\Action::make('record_payment')
-                    ->label('Record Payment')->icon('heroicon-o-banknotes')->button()->color('primary')
+                    ->label('Payment')->modalHeading('Record Payment')->tooltip('Record Payment')->icon('heroicon-o-banknotes')->button()->color('primary')
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::PAYMENTS) && $this->getOwnerRecord()->acceptsPledges())
                     ->fillForm(fn (): array => ['payment_date' => today()->toDateString(), 'request_key' => (string) Str::uuid()])
                     ->form([
@@ -310,7 +321,7 @@ class RecipientsRelationManager extends RelationManager
                             ? 'Payment recorded — pending verification' : 'Payment record saved')->success()->send();
                     }),
                 Tables\Actions\Action::make('record_pledge')
-                    ->label('Record Pledge')->icon('heroicon-o-hand-raised')->button()->color('gray')
+                    ->label('Pledge')->modalHeading('Record Pledge')->tooltip('Record Pledge')->icon('heroicon-o-hand-raised')->button()->color('gray')
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::PLEDGES) && $this->getOwnerRecord()->acceptsPledges())
                     ->fillForm(fn (ContributionRecipient $record): array => [
                         'amount' => ($record->latestPledge?->amount ?? 0) > 0 ? $record->latestPledge->amount : null,

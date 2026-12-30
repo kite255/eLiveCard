@@ -111,6 +111,32 @@ class ContributionMoreActionsTest extends TestCase
             ->assertTableActionHidden('generate', $recipient);
     }
 
+    public function test_shared_phone_warning_is_campaign_scoped_and_does_not_block_registration(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        $this->actingAs($owner);
+        Filament::setCurrentPanel(Filament::getPanel('contributions'));
+        $campaign = ContributionCampaign::create(['created_by' => $owner->id, 'name' => 'Church Fund',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $other = ContributionCampaign::create(['created_by' => $owner->id, 'name' => 'Other Fund',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $campaign->recipients()->create(['name' => 'Existing Member', 'phone' => '255754123456']);
+        $other->recipients()->create(['name' => 'Other Member', 'phone' => '255754123457']);
+        $warning = 'Another contributor in this campaign uses this number.';
+        Livewire::test(RecipientsRelationManager::class, [
+            'ownerRecord' => $campaign, 'pageClass' => EditContributionCampaign::class,
+        ])->mountTableAction('create')
+            ->set('mountedTableActionsData.0.phone', '0754123457')
+            ->assertDontSee($warning)
+            ->set('mountedTableActionsData.0.phone', '0754123456')
+            ->assertSee($warning)
+            ->set('mountedTableActionsData.0.name', 'Shared Phone Member')
+            ->callMountedTableAction()
+            ->assertHasNoTableActionErrors();
+
+        $this->assertSame(2, $campaign->recipients()->where('phone', '255754123456')->count());
+    }
+
     public function test_more_menu_link_and_delete_actions_follow_contributor_state(): void
     {
         $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
