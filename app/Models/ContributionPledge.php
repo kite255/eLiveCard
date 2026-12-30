@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ContributionPledge extends Model
 {
-    protected $fillable = ['amount', 'source', 'recorded_by'];
+    protected $fillable = ['amount', 'source', 'recorded_by', 'reason'];
 
     protected $casts = ['amount' => 'integer', 'recorded_by' => 'integer'];
 

@@ -92,6 +92,9 @@ class ContributionPaymentResource extends Resource
             ]),
             Tables\Filters\SelectFilter::make('method')->options(ContributionPayment::methods()),
         ])->actions([
+            Tables\Actions\Action::make('receipt')->label('Receipt')->icon('heroicon-o-document-text')
+                ->visible(fn (ContributionPayment $record): bool => $record->status === ContributionPayment::STATUS_VERIFIED && static::canView($record))
+                ->url(fn (ContributionPayment $record): string => route('contribution.payments.receipt', ['payment' => $record->id]))->openUrlInNewTab(),
             Tables\Actions\Action::make('verify')->label('Verify Payment')->icon('heroicon-o-check-circle')
                 ->visible(fn (ContributionPayment $record): bool => $record->status === ContributionPayment::STATUS_PENDING
                     && ContributionPaymentService::canManage($record->campaign, auth()->user())

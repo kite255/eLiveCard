@@ -134,6 +134,18 @@ class ContributionPledgeWorkflowTest extends TestCase
         $campaign->update(['mode' => ContributionCampaign::MODE_CARDS]);
     }
 
+    public function test_administrative_adjustment_retains_reason_and_previous_revision(): void
+    {
+        [$owner, $campaign, $recipient] = $this->fixture();
+        $service = app(ContributionPledgeService::class);
+        $first = $service->recordAdmin($recipient, $owner, 50000, 0);
+        $updated = $service->recordAdmin($recipient, $owner, 90000, $first->id, 'Contributor increased their pledge.');
+        $this->assertSame('Contributor increased their pledge.', $updated->fresh()->reason);
+        $this->assertSame(50000, $first->fresh()->amount);
+        $this->assertSame(2, $recipient->pledges()->count());
+        $this->assertSame($owner->id, $updated->recorded_by);
+    }
+
     private function fixture(array $settings = []): array
     {
         $owner = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN, 'is_active' => true]);

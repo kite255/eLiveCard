@@ -91,6 +91,9 @@ class ContributionReportResource extends Resource
                 Tables\Actions\Action::make('campaign_backup')->label('Download Campaign Backup')->icon('heroicon-o-arrow-down-tray')
                     ->visible(fn (ContributionCampaign $record): bool => \App\Services\ContributionCampaignBackupService::canExport($record, auth()->user()))
                     ->url(fn (ContributionCampaign $record): string => route('contribution.reports.backup', ['campaign' => $record->id])),
+                Tables\Actions\Action::make('excel')->label('Export Excel')->icon('heroicon-o-arrow-down-tray')
+                    ->visible(fn (ContributionCampaign $record): bool => static::canView($record))
+                    ->url(fn (ContributionCampaign $record): string => route('contribution.reports.xlsx', ['campaign' => $record->id])),
                 Tables\Actions\Action::make('csv')->label('Export CSV')->icon('heroicon-o-arrow-down-tray')
                     ->visible(fn (ContributionCampaign $record): bool => static::canView($record))
                     ->url(fn (ContributionCampaign $record): string => route('contribution.reports.csv', ['campaign' => $record->id])),
