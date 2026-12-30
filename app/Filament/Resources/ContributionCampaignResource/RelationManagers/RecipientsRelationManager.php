@@ -151,6 +151,15 @@ class RecipientsRelationManager extends RelationManager
                         $data['event_id'] = $this->getOwnerRecord()->event_id;
 
                         return $data;
+                    })
+                    ->successNotification(null)
+                    ->after(function (ContributionRecipient $record): void {
+                        if (! $record->campaign()->first()?->supportsCards()) {
+                            Notification::make()->title('Contributor registered')->success()->send();
+                            return;
+                        }
+
+                        $this->generateIndividualCard($record, registered: true);
                     }),
                 Tables\Actions\Action::make('download_sample')
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))
@@ -261,10 +270,7 @@ class RecipientsRelationManager extends RelationManager
                     ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards())
                     ->icon('heroicon-o-photo')->color('warning')
-                    ->action(function (ContributionRecipient $record): void {
-                        GenerateContributionCardJob::dispatch($record->id);
-                        Notification::make()->title('Card generation queued')->success()->send();
-                    }),
+                    ->action(fn (ContributionRecipient $record) => $this->generateIndividualCard($record)),
                 Tables\Actions\Action::make('preview')
                     ->icon('heroicon-o-eye')->url(fn (ContributionRecipient $record): ?string => $record->generated_card_url)
                     ->openUrlInNewTab()->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && filled($record->generated_card_path)),
@@ -505,6 +511,39 @@ class RecipientsRelationManager extends RelationManager
                     }),
                 ]),
             ]);
+    }
+
+    private function generateIndividualCard(ContributionRecipient $record, bool $registered = false): void
+    {
+        $previousPath = $record->generated_card_path;
+
+        try {
+            // Individual cards are generated now; bulk generation stays on the worker queue.
+            // Reuse the job so overlapping generation and failure handling remain consistent.
+            GenerateContributionCardJob::dispatchSync($record->id);
+            $record->refresh();
+
+            if ($record->generation_status === ContributionRecipient::STATUS_GENERATED
+                && filled($record->generated_card_path)
+                && $record->generated_card_path !== $previousPath
+                && Storage::disk('public')->exists($record->generated_card_path)) {
+                Notification::make()
+                    ->title($registered ? 'Contributor registered and card generated' : 'Card generated')
+                    ->success()->send();
+                return;
+            }
+
+            Notification::make()
+                ->title($registered ? 'Contributor registered; card not yet generated' : 'Card not yet generated')
+                ->body('Generation may already be in progress. Refresh the contributor list or use Generate again.')
+                ->warning()->persistent()->send();
+        } catch (Throwable $exception) {
+            report($exception);
+            Notification::make()
+                ->title($registered ? 'Contributor registered; card generation failed' : 'Card generation failed')
+                ->body('Check the Last Error column and use Generate to retry after resolving the problem.')
+                ->danger()->persistent()->send();
+        }
     }
 
     private function statusColor(string $status): string
