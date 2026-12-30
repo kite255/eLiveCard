@@ -314,15 +314,9 @@ class RecipientsRelationManager extends RelationManager
                     ->action(fn (ContributionRecipient $record, array $data) => $this->sendCard($record, $data, true)),
                 Tables\Actions\Action::make('send_contribution_sms')
                     ->label('Send SMS')->icon('heroicon-o-chat-bubble-left-right')
-                    ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->acceptsPledges())
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->status === ContributionCampaign::STATUS_ACTIVE)
                     ->fillForm(fn (): array => ['language' => 'sw', 'request_key' => (string) Str::uuid()])
-                    ->form([
-                        Forms\Components\Select::make('kind')->label('Message type')
-                            ->options(fn (ContributionRecipient $record): array => app(\App\Services\ContributionSmsService::class)->eligibleKinds($this->getOwnerRecord(), $record))
-                            ->helperText('Only message types applicable to this contributor are shown.')->required(),
-                        Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])->required(),
-                        Forms\Components\Hidden::make('request_key'),
-                    ])
+                    ->form(fn (): array => $this->smsFormFields(false))
                     ->modalDescription('Send to this contributor using their saved phone number. Only verified payments are included.')
                     ->modalSubmitActionLabel('Send SMS')
                     ->action(function (ContributionRecipient $record, array $data): void {
@@ -457,13 +451,9 @@ class RecipientsRelationManager extends RelationManager
                 Tables\Actions\BulkActionGroup::make([
                     Tables\Actions\BulkAction::make('sms_selected')
                         ->label('Send Selected SMS')->icon('heroicon-o-chat-bubble-left-right')
-                        ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->acceptsPledges())
+                        ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->status === ContributionCampaign::STATUS_ACTIVE)
                         ->fillForm(fn (): array => ['language' => 'sw', 'request_key' => (string) Str::uuid()])
-                        ->form([
-                            Forms\Components\Select::make('kind')->options(\App\Models\ContributionMessageSend::kinds())->required(),
-                            Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])->required(),
-                            Forms\Components\Hidden::make('request_key'),
-                        ])
+                        ->form(fn (): array => $this->smsFormFields(true))
                         ->modalDescription('Queue eligible selected contributors only. Maximum 200 per operation.')
                         ->action(function (Collection $records, array $data): void {
                             $this->authorizeCapability(ContributionAccess::COMMUNICATION);
@@ -560,6 +550,49 @@ class RecipientsRelationManager extends RelationManager
             && ! ($record->message_sends_exists ?? $record->messageSends()->exists())
             && ! ContributionCardSendService::previouslySubmitted($record)
             && $record->whatsapp_status !== 'failed';
+    }
+
+    private function smsFormFields(bool $bulk): array
+    {
+        $fields = [
+            Forms\Components\Select::make('kind')->label('Message type')
+                ->options($bulk
+                    ? \App\Services\ContributionSmsService::campaignKinds($this->getOwnerRecord())
+                    : fn (ContributionRecipient $record): array => app(\App\Services\ContributionSmsService::class)->eligibleKinds($this->getOwnerRecord(), $record, true))
+                ->required()->live()
+                ->afterStateUpdated(fn (?string $state, Forms\Get $get, Forms\Set $set) => $set('sms_body_template',
+                    \App\Services\ContributionSmsService::defaultTemplate($state, $get('language')))),
+            Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])
+                ->required()->default('sw')->live()
+                ->afterStateUpdated(function (?string $state, Forms\Get $get, Forms\Set $set): void {
+                    if ($get('kind') !== 'custom') {
+                        $set('sms_body_template', \App\Services\ContributionSmsService::defaultTemplate($get('kind'), $state));
+                    }
+                }),
+            Forms\Components\Textarea::make('sms_body_template')->label('SMS message')->rows(5)->maxLength(600)
+                ->required(fn (Forms\Get $get): bool => $get('kind') === 'custom')
+                ->live(onBlur: true)
+                ->helperText(function (Forms\Get $get): string {
+                    $tags = '#NAME#, #CAMPAIGN_NAME#';
+                    if ($this->getOwnerRecord()->supportsPledges()) {
+                        $tags .= ', #PLEDGED_AMOUNT#, #PAID_AMOUNT#, #OUTSTANDING_AMOUNT#';
+                        if (in_array($get('kind'), ['pledge_request', 'custom'], true)) {
+                            $tags .= ', #PLEDGE_LINK#';
+                        }
+                    }
+                    return 'Edit the message using these placeholders: '.$tags.'. Changing the message type or standard-message language resets the text. Leave blank to use the standard message.';
+                }),
+        ];
+        if (! $bulk) {
+            $fields[] = Forms\Components\Placeholder::make('sms_preview')->label('Message preview')
+                ->content(function (ContributionRecipient $record, Forms\Get $get): string {
+                    $template = trim((string) $get('sms_body_template')) ?: \App\Services\ContributionSmsService::defaultTemplate($get('kind'), $get('language'));
+                    return $template === '' ? 'Choose a message type or type your own message.'
+                        : app(\App\Services\ContributionSmsService::class)->renderTemplate($template, $this->getOwnerRecord(), $record);
+                });
+        }
+        $fields[] = Forms\Components\Hidden::make('request_key');
+        return $fields;
     }
 
     private function cardLanguageFields(): array
