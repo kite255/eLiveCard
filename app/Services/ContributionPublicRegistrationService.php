@@ -61,7 +61,7 @@ class ContributionPublicRegistrationService
         $live = app()->environment('production') && config('contribution_messaging.public_otp_allow_live')
             && parse_url((string) config('app.url'), PHP_URL_HOST) === 'digital.elive.co.tz';
 
-        return (bool) config('contribution_messaging.public_otp_enabled') && config('services.sms.driver') === 'http'
+        return (bool) config('contribution_messaging.public_otp_enabled') && (config('contribution_messaging.public_sms_driver') ?: config('services.sms.driver')) === 'http'
             && ($live || WhatsAppPhone::normalize(config('contribution_messaging.public_otp_test_phone')) === $phone);
     }
 

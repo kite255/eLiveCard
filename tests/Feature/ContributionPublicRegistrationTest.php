@@ -30,7 +30,8 @@ class ContributionPublicRegistrationTest extends TestCase
 
     private function enableOtp(string &$code, bool $ack = false): void
     {
-        config(['contribution_messaging.public_otp_enabled' => true, 'services.sms.driver' => 'http',
+        config(['contribution_messaging.public_otp_enabled' => true, 'services.sms.driver' => 'log',
+            'contribution_messaging.public_sms_driver' => 'http',
             'contribution_messaging.public_otp_test_phone' => '255754123456']);
         $this->mock(SmsService::class, function ($mock) use (&$code, $ack): void {
             $mock->shouldReceive('sendContributionRegistrationOtp')->with('255754123456', Mockery::on(function ($value) use (&$code) {

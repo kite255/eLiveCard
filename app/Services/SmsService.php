@@ -508,7 +508,7 @@ class SmsService
 
     private function sendSensitiveContributionSms(string $phone, string $message): void
     {
-        if (config('services.sms.driver') !== 'http') {
+        if ((config('contribution_messaging.public_sms_driver') ?: config('services.sms.driver')) !== 'http') {
             throw new \RuntimeException('Registration SMS delivery is unavailable.');
         }
         $apiUrl = $this->resolveSmsApiUrl();

@@ -32,7 +32,7 @@
                 <x-filament::section>
                     <x-slot name="heading">Public contribution link</x-slot>
                     <p class="text-sm text-gray-500 dark:text-gray-400">Share this link with new contributors. They register themselves after SMS verification.</p>
-                    @unless(config('contribution_messaging.public_otp_enabled') && config('services.sms.driver') === 'http')
+                    @unless(config('contribution_messaging.public_otp_enabled') && (config('contribution_messaging.public_sms_driver') ?: config('services.sms.driver')) === 'http')
                         <p class="mt-2 text-sm text-warning-700">SMS verification is not configured for live delivery. Registration will remain unavailable until it is configured.</p>
                     @endunless
                     <div class="mt-3 flex flex-wrap items-center gap-2">
