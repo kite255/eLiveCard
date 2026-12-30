@@ -85,6 +85,52 @@ class ContributionReportTest extends TestCase
         $this->assertSame(50000, (int) $partial->report_paid);
     }
 
+    public function test_cancelled_pledge_preserves_verified_payments_and_can_be_repledged(): void
+    {
+        $owner = $this->user();
+        $campaign = $this->campaign($owner);
+        $recipient = $this->recipient($campaign, 'Cancelled pledge');
+        $pledges = app(ContributionPledgeService::class);
+        $first = $pledges->recordAdmin($recipient, $owner, 100000, 0);
+        $this->pay($recipient, $owner, 30000);
+        $cancelled = $pledges->cancelAdmin($recipient, $owner, $first->id);
+        $this->assertSame(2, $recipient->pledges()->count());
+        $this->assertSame('Cancelled', $recipient->fresh()->contribution_status);
+        $reports = app(ContributionReportService::class);
+        $row = $reports->filterStatus($reports->recipients($owner), 'cancelled')->sole();
+        $this->assertSame(0, (int) $row->report_pledged);
+        $this->assertSame(30000, (int) $row->report_paid);
+        $this->assertSame(0, (int) $row->report_outstanding);
+        $this->assertSame(1, (int) $reports->totals($owner)->cancelled);
+        $pledges->recordAdmin($recipient, $owner, 50000, $cancelled->id);
+        $this->assertSame('Partially paid', $recipient->fresh()->contribution_status);
+        $this->assertSame(1, (int) $reports->totals($owner)->partial);
+    }
+
+    public function test_cancel_pledge_rejects_unauthorized_actor_and_stale_revision(): void
+    {
+        $owner = $this->user();
+        $campaign = $this->campaign($owner);
+        $recipient = $this->recipient($campaign, 'Contributor');
+        $service = app(ContributionPledgeService::class);
+        $first = $service->recordAdmin($recipient, $owner, 100000, 0);
+        try {
+            $service->cancelAdmin($recipient, $this->user(), $first->id);
+            $this->fail('Unrelated manager was allowed to cancel.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(403, $e->getStatusCode());
+        }
+        $second = $service->recordAdmin($recipient, $owner, 120000, $first->id);
+        try {
+            $service->cancelAdmin($recipient, $owner, $first->id);
+            $this->fail('Stale revision was allowed to cancel.');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->assertArrayHasKey('revision', $e->errors());
+        }
+        $this->assertSame($second->id, $recipient->latestPledge()->first()->id);
+        $this->assertSame(2, $recipient->pledges()->count());
+    }
+
     public function test_empty_campaign_has_zero_totals_and_card_only_is_excluded(): void
     {
         $owner = $this->user();

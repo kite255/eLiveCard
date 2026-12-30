@@ -33,6 +33,7 @@ class ContributionReportService
     {
         return [
             'no_pledge' => 'No pledge',
+            'cancelled' => 'Cancelled',
             'direct' => 'Direct contribution',
             'unpaid' => 'Unpaid',
             'partial' => 'Partially paid',
@@ -46,7 +47,8 @@ class ContributionReportService
         $pledged = self::PLEDGED;
         $paid = self::PAID;
 
-        return "CASE WHEN $pledged = 0 AND $paid = 0 THEN 'no_pledge'
+        return "CASE WHEN latest.source = 'cancelled' THEN 'cancelled'
+            WHEN $pledged = 0 AND $paid = 0 THEN 'no_pledge'
             WHEN $pledged = 0 THEN 'direct'
             WHEN $paid = 0 THEN 'unpaid'
             WHEN $paid < $pledged THEN 'partial'
@@ -77,7 +79,7 @@ class ContributionReportService
 
         $latest = DB::table('contribution_pledges as pledge')
             ->joinSub($latestIds, 'latest_ids', 'latest_ids.latest_id', '=', 'pledge.id')
-            ->select('pledge.contribution_recipient_id', 'pledge.amount');
+            ->select('pledge.contribution_recipient_id', 'pledge.amount', 'pledge.source');
 
         $payments = DB::table('contribution_payments')
             ->whereIn('contribution_campaign_id', clone $ids)
@@ -131,6 +133,8 @@ class ContributionReportService
             ->selectRaw('COALESCE(SUM(report_pledged), 0) as pledged, COALESCE(SUM(report_paid), 0) as paid')
             ->selectRaw('COALESCE(SUM(report_pending), 0) as pending, COALESCE(SUM(report_outstanding), 0) as outstanding')
             ->selectRaw("COALESCE(SUM(CASE WHEN report_status IN ('settled', 'exceeded') THEN 1 ELSE 0 END), 0) as settled")
+            ->selectRaw("COALESCE(SUM(CASE WHEN report_status = 'partial' THEN 1 ELSE 0 END), 0) as partial")
+            ->selectRaw("COALESCE(SUM(CASE WHEN report_status = 'cancelled' THEN 1 ELSE 0 END), 0) as cancelled")
             ->first();
     }
 }

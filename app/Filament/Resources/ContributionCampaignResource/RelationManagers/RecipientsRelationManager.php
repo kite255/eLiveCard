@@ -367,7 +367,7 @@ class RecipientsRelationManager extends RelationManager
                     ->label('Record Pledge')->icon('heroicon-o-hand-raised')
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::PLEDGES) && $this->getOwnerRecord()->acceptsPledges())
                     ->fillForm(fn (ContributionRecipient $record): array => [
-                        'amount' => $record->latestPledge?->amount,
+                        'amount' => ($record->latestPledge?->amount ?? 0) > 0 ? $record->latestPledge->amount : null,
                         'revision' => $record->latestPledge?->id ?? 0,
                     ])
                     ->form([
@@ -381,6 +381,18 @@ class RecipientsRelationManager extends RelationManager
                     }),
                 Tables\Actions\ActionGroup::make([
                     Tables\Actions\ActionGroup::make([
+                    Tables\Actions\Action::make('cancel_pledge')
+                        ->label('Cancel Pledge')->icon('heroicon-o-x-circle')->color('danger')
+                        ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::PLEDGES)
+                            && $this->getOwnerRecord()->acceptsPledges() && ($record->latestPledge?->amount ?? 0) > 0)
+                        ->fillForm(fn (ContributionRecipient $record): array => ['revision' => $record->latestPledge?->id])
+                        ->form([Forms\Components\Hidden::make('revision')])
+                        ->requiresConfirmation()
+                        ->modalDescription('Withdraw the current pledge? Historical pledges and verified payments will remain unchanged.')
+                        ->action(function (ContributionRecipient $record, array $data): void {
+                            app(ContributionPledgeService::class)->cancelAdmin($record, auth()->user(), $data['revision']);
+                            Notification::make()->title('Pledge cancelled')->success()->send();
+                        }),
                     Tables\Actions\Action::make('copy_pledge_link')
                         ->label('Copy Pledge Link')->icon('heroicon-o-link')
                         ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::LINKS) && $this->getOwnerRecord()->supportsPledges() && filled($record->pledge_token_hash))

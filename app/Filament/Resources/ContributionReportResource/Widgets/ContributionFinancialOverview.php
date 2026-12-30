@@ -28,6 +28,8 @@ class ContributionFinancialOverview extends StatsOverviewWidget
             Stat::make('Pending verification', $tzs($totals->pending))->description('Not included in collected')->color('warning')->icon('heroicon-o-document-check'),
             Stat::make('Contributors', number_format((int) $totals->contributors))->description('Across accessible pledge campaigns')->icon('heroicon-o-users'),
             Stat::make('Settled pledges', number_format((int) $totals->settled))->description('Fully paid or exceeded pledge')->color('success')->icon('heroicon-o-check-circle'),
+            Stat::make('Partially paid', number_format((int) $totals->partial))->color('warning')->icon('heroicon-o-clock'),
+            Stat::make('Cancelled pledges', number_format((int) $totals->cancelled))->icon('heroicon-o-x-circle'),
         ];
     }
 }
