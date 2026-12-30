@@ -101,6 +101,42 @@ class ContributionCampaignWorkspaceTest extends TestCase
         ]);
     }
 
+
+    public function test_public_link_panel_explains_private_and_closed_campaigns_and_shows_share_controls(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        $this->actingAs($owner);
+        Filament::setCurrentPanel(Filament::getPanel('contributions'));
+        $campaign = $this->campaign($owner, 'Registration campaign');
+        Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])
+            ->assertSee('Public contribution link')->assertSee('Configure Registration')
+            ->assertSee('This campaign is private')->assertDontSee('Copy Link');
+
+        $campaign->update(['registration_mode' => ContributionCampaign::REGISTRATION_HYBRID]);
+        $url = route('contribution.public.show', ['token' => $campaign->public_registration_token]);
+        Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])
+            ->assertSee('Public link available')->assertSee('Copy Link')->assertSee('Download QR')
+            ->assertSee($url)->assertDontSee('Configure Registration');
+
+        $campaign->update(['status' => ContributionCampaign::STATUS_PAUSED]);
+        Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])
+            ->assertSee('Registration is closed')->assertDontSee($url)->assertDontSee('Copy Link');
+    }
+
+    public function test_public_link_panel_requires_link_permission(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        $staff = User::factory()->create(['role' => User::ROLE_CONTRIBUTION_STAFF, 'is_active' => true]);
+        $campaign = $this->campaign($owner, 'Restricted public link');
+        $campaign->update(['registration_mode' => ContributionCampaign::REGISTRATION_HYBRID]);
+        app(ContributionCommitteeService::class)->assign($campaign, $owner, ['email' => $staff->email, 'role' => 'viewer']);
+        $this->actingAs($staff);
+        Filament::setCurrentPanel(Filament::getPanel('contributions'));
+        Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])
+            ->assertDontSee('Public contribution link')->assertDontSee('Copy Link')
+            ->assertDontSee($campaign->public_registration_token);
+    }
+
     public function test_late_payment_reconciliation_does_not_reopen_pledges(): void
     {
         $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
