@@ -52,12 +52,15 @@ class ContributionCampaignWorkspaceTest extends TestCase
         Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])
             ->assertSee('First campaign')->assertSee('TZS 100,000')->assertSee('TZS 25,000')
             ->assertSee('TZS 75,000')->assertDontSee('TZS 99,999')
-            ->assertSee('Contributors')->assertDontSee('Open Designer');
+            ->assertSee('Contributors')->assertDontSee('Open Designer')
+            ->assertSee('Manage Campaign')->assertSee('Export')->assertSee('Recorded Payments')->assertSee('Reported Payments');
 
         Livewire::withQueryParams(['campaign' => $campaign->id])->test(ListContributionPayments::class)
-            ->assertCanSeeTableRecords([$one])->assertCanNotSeeTableRecords([$two]);
+            ->assertCanSeeTableRecords([$one])->assertCanNotSeeTableRecords([$two])->assertSee('Reported Payments');
         Livewire::withQueryParams(['section' => 'contributors'])->test(ViewContributionCampaign::class, ['record' => $campaign->id])
-            ->assertStatus(200);
+            ->assertStatus(200)->assertDontSee('Manage Campaign')->assertSee('Add Contributor')->assertSee('Import');
+        Livewire::withQueryParams(['section' => 'payment-claims'])->test(ViewContributionCampaign::class, ['record' => $campaign->id])
+            ->assertStatus(200)->assertSee('Recorded Payments')->assertSee('Reported payments are not part of verified collections');
     }
 
     public function test_workspace_hides_financial_data_from_communication_role(): void
@@ -75,7 +78,7 @@ class ContributionCampaignWorkspaceTest extends TestCase
         Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])
             ->assertSee('Private financial campaign')->assertSee('Messages')
             ->assertDontSee('Verified collected')->assertDontSee('TZS 123,456')
-            ->assertDontSee('Campaign target');
+            ->assertDontSee('Campaign target')->assertDontSee('Manage Campaign')->assertDontSee('Export Excel')->assertDontSee('Recorded Payments');
         $this->expectException(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
         Livewire::test(ViewContributionCampaign::class, ['record' => $other->id]);
     }

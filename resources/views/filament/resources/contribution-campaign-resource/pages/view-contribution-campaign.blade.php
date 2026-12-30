@@ -1,5 +1,16 @@
 <x-filament-panels::page>
-    <div class="space-y-4">
+    <style>
+        .fi-page:has(.elive-campaign-workspace) .fi-header { flex-wrap: wrap; align-items: flex-start; gap: 1rem; }
+        .fi-page:has(.elive-campaign-workspace) .fi-header > div:first-child { flex: 1 1 22rem; min-width: 0; max-width: 100%; }
+        .fi-page:has(.elive-campaign-workspace) .fi-header-heading { overflow-wrap: anywhere; }
+        .fi-page:has(.elive-campaign-workspace) .fi-header-actions { flex-wrap: wrap; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+        .fi-page:has(.elive-campaign-workspace) .fi-ta-header-actions { flex-wrap: wrap; min-width: 0; }
+        @media (max-width: 767px) {
+            .fi-page:has(.elive-campaign-workspace) .fi-header > div:first-child { flex-basis: 100%; }
+            .fi-page:has(.elive-campaign-workspace) .fi-header-actions { width: 100%; justify-content: flex-start; }
+        }
+    </style>
+    <div class="space-y-4 elive-campaign-workspace">
         <x-filament::section>
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div class="min-w-0 space-y-1">
@@ -19,10 +30,24 @@
             </div>
             <nav class="mt-4 flex flex-wrap items-center gap-2 border-t border-gray-200 pt-3 dark:border-gray-700" aria-label="Campaign workspace">
                 @foreach ($tabs as $key => [$label, $url])
-                    <a href="{{ $url }}" @if($section === $key) aria-current="page" @endif
-                        @class(['rounded-lg px-3 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2', 'bg-primary-600 text-white' => $section === $key, 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800' => $section !== $key])>
-                        {{ $label }}
-                    </a>
+                    @if ($key === 'payment-claims')
+                        @continue
+                    @elseif ($key === 'payments' && isset($tabs['payment-claims']))
+                        <x-filament::dropdown placement="bottom-start">
+                            <x-slot name="trigger">
+                                <x-filament::button size="sm" :color="$section === 'payment-claims' ? 'primary' : 'gray'" icon="heroicon-m-chevron-down" icon-position="after">Payments</x-filament::button>
+                            </x-slot>
+                            <x-filament::dropdown.list>
+                                <x-filament::dropdown.list.item tag="a" :href="$url" icon="heroicon-o-banknotes">Recorded Payments</x-filament::dropdown.list.item>
+                                <x-filament::dropdown.list.item tag="a" :href="$tabs['payment-claims'][1]" icon="heroicon-o-document-text">Reported Payments</x-filament::dropdown.list.item>
+                            </x-filament::dropdown.list>
+                        </x-filament::dropdown>
+                    @else
+                        <a href="{{ $url }}" @if($section === $key) aria-current="page" @endif
+                            @class(['rounded-lg px-3 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2', 'bg-primary-600 text-white' => $section === $key, 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800' => $section !== $key])>
+                            {{ $label }}
+                        </a>
+                    @endif
                 @endforeach
             </nav>
         </x-filament::section>
@@ -150,7 +175,10 @@
                 </div>
             </x-filament::section>
         @elseif ($section === 'payment-claims')
-            <p class="text-sm text-gray-500 dark:text-gray-400">Reported payments are not part of verified collections until reviewed and recorded.</p>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-sm text-gray-500 dark:text-gray-400">Reported payments are not part of verified collections until reviewed and recorded.</p>
+                <x-filament::button tag="a" color="gray" :href="$tabs['payments'][1]">Recorded Payments</x-filament::button>
+            </div>
             @livewire($claimsManager, ['ownerRecord' => $campaign, 'pageClass' => get_class($this)], key('workspace-claims-'.$campaign->id))
         @elseif ($section === 'committee')
             @livewire($committeeManager, ['ownerRecord' => $campaign, 'pageClass' => get_class($this)], key('workspace-committee-'.$campaign->id))
