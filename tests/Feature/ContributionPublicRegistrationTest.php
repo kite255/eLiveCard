@@ -52,6 +52,33 @@ class ContributionPublicRegistrationTest extends TestCase
         return array_replace(['name' => 'New Contributor', 'phone' => '0754123456', 'kind' => 'pledge', 'amount' => 50000], $overrides);
     }
 
+    public function test_public_pledge_amount_supports_grouped_whole_tzs_and_localized_form(): void
+    {
+        $campaign = $this->campaign(['require_public_otp' => false, 'deadline' => '2026-12-31',
+            'quick_pledge_amounts_enabled' => true, 'quick_pledge_amounts' => [5000, 100000]]);
+        $show = route('contribution.public.show', ['token' => $campaign->public_registration_token]);
+        $this->get($show)->assertOk()->assertSee('Mwisho uliopangwa wa kuwasilisha ahadi')
+            ->assertSee('31 Desemba 2026')->assertSee('Wasilisha ahadi yangu')
+            ->assertSee('aria-pressed="false"', false)->assertSee('name="amount"', false)
+            ->assertSee('Hakuna malipo yanayohitajika kwa sasa.')->assertDontSee('Unaweza kuwasilisha bila uthibitisho wa SMS.');
+        $this->get($show.'?lang=en')->assertOk()->assertSee('31 December 2026')->assertSee('Submit my pledge');
+        $this->post(route('contribution.public.start', ['token' => $campaign->public_registration_token]), $this->payload(['amount' => '100,000']))
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(100000, (int) $campaign->recipients()->sole()->latestPledge->amount);
+        $this->get($show)->assertOk()->assertSee('TZS 100,000');
+    }
+
+    public function test_grouped_amount_does_not_accept_malformed_amount_or_bypass_minimum(): void
+    {
+        $campaign = $this->campaign(['require_public_otp' => false,
+            'minimum_pledge_enabled' => true, 'minimum_pledge_amount' => 10000]);
+        $url = route('contribution.public.start', ['token' => $campaign->public_registration_token]);
+        foreach (['10,00', '100.50', '1,00,000', '5,000', '1,000,000,000,000', '-10,000'] as $amount) {
+            $this->post($url, $this->payload(['amount' => $amount]))->assertSessionHasErrors('amount');
+        }
+        $this->assertSame(0, $campaign->recipients()->count());
+    }
+
     public function test_public_pledge_phone_numbers_are_normalized_to_tanzanian_country_code(): void
     {
         $campaign = $this->campaign(['require_public_otp' => false]);
@@ -106,7 +133,7 @@ class ContributionPublicRegistrationTest extends TestCase
                 ->assertDontSee('Legacy payment instructions')->assertDontSee('name="method"', false);
         }
         $this->get(route('contribution.public.show', ['token' => $token, 'lang' => 'en']))
-            ->assertOk()->assertSee('Submit pledge')->assertDontSee('Contribute now');
+            ->assertOk()->assertSee('Submit my pledge')->assertDontSee('Contribute now');
         $this->mock(SmsService::class, fn ($mock) => $mock->shouldNotReceive('sendContributionRegistrationOtp'));
         foreach (['pay', 'payment'] as $kind) {
             $this->post(route('contribution.public.start', ['token' => $token]), $this->payload(['kind' => $kind]))

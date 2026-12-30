@@ -16,6 +16,10 @@
         label{font-weight:600;display:block;margin:13px 0 5px}input:not([type=radio]),select{font:inherit;padding:12px;border:1px solid var(--line);border-radius:9px;width:100%;background:#fff}
         button,.button{display:block;width:100%;padding:13px;background:var(--blue);color:white;text-align:center;font:600 16px system-ui;border:0;border-radius:9px;margin-top:15px;text-decoration:none;cursor:pointer}
         button:disabled{opacity:.65;cursor:wait} .secondary{background:#fff;color:var(--blue);border:1px solid var(--line)}.presets{display:flex;flex-wrap:wrap;gap:8px}.presets button{width:auto;background:#fff;border:1px solid var(--line);color:var(--blue);margin:0;padding:8px 12px}
+        .presets{margin-bottom:9px}.presets button[aria-pressed="true"]{background:var(--blue);color:#fff;border-color:var(--blue)}
+        .amount-field{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:9px;overflow:hidden}.amount-field:focus-within{outline:3px solid var(--orange);outline-offset:2px}
+        .amount-field .currency{display:grid;place-items:center;background:#f8fafc;color:var(--blue);font-weight:600;padding:0 13px;border-right:1px solid var(--line)}
+        .amount-field input{border:0;border-radius:0;min-width:0;flex:1}.amount-field input:focus-visible{outline:none}
         .notice{padding:12px;background:#f8fafc;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere}.error{color:#b91c1c}.success{color:#15803d}a{color:var(--blue)}:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
         .receipt{text-align:center;padding:10px 0 4px}.receipt h2{font-size:27px;margin:12px 0 8px}.receipt p{margin:10px 0;overflow-wrap:anywhere}
         .receipt-check{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:#eaf7ee;color:#15803d;font-size:32px;font-weight:700;margin:0 auto}
@@ -32,7 +36,7 @@
         <h1>{{ $campaign->name }}</h1>
         @if($campaign->description)<p>{{ $campaign->description }}</p>@endif
         @if($campaign->show_public_target && $campaign->target_amount)<p>{{ $language === 'en' ? 'Campaign target' : 'Lengo la mchango' }}: <strong>TZS {{ number_format($campaign->target_amount) }}</strong></p>@endif
-        @if($campaign->deadline)<p>{{ $language === 'en' ? 'Planned deadline' : 'Tarehe ya mwisho iliyopangwa' }}: {{ $campaign->deadline->format('d M Y') }}</p>@endif
+        @if($campaign->deadline)<p>{{ $language === 'en' ? 'Planned pledge deadline' : 'Mwisho uliopangwa wa kuwasilisha ahadi' }}: {{ $language === 'en' ? $campaign->deadline->format('j F Y') : $campaign->deadline->copy()->locale('sw')->translatedFormat('j F Y') }}</p>@endif
     </header>
     <div class="body">
         <div class="language"><a href="{{ route('contribution.public.show', ['token'=>$token,'lang'=>$language==='en'?'sw':'en']) }}">{{ $language==='en'?'Kiswahili':'English' }}</a></div>
@@ -88,25 +92,41 @@
             </form>
         @else
             <h2>{{ $language==='en'?'Make a pledge':'Weka ahadi ya mchango' }}</h2>
+            @if(blank($campaign->description))
+                <p class="muted">{{ $language==='en'?'You are warmly invited to support this campaign by making a pledge.':'Tunakualika kwa heshima kushiriki nasi kwa kutoa ahadi ya mchango.' }}</p>
+            @endif
             <form method="POST" action="{{ route('contribution.public.start', ['token'=>$token]) }}">
                 <input type="hidden" name="kind" value="pledge">
                 @csrf <input type="hidden" name="lang" value="{{ $language }}">
                 <label for="name">{{ $language==='en'?'Full name':'Jina kamili' }}</label>
-                <input id="name" name="name" maxlength="255" autocomplete="name" required value="{{ is_string(old('name')) ? old('name') : '' }}">
+                <input id="name" name="name" maxlength="255" autocomplete="name" required value="{{ is_string(old('name')) ? old('name') : '' }}" placeholder="{{ $language==='en'?'Enter your full name':'Andika jina lako kamili' }}">
                 <label for="phone">{{ $language==='en'?'Mobile number':'Namba ya simu' }}</label>
                 <input id="phone" type="tel" name="phone" maxlength="32" inputmode="tel" autocomplete="tel-national" required value="{{ is_string(old('phone')) ? old('phone') : '' }}" placeholder="0712345678" aria-describedby="phone-help" @if($errors->has('phone')) aria-invalid="true" @endif>
                 <p id="phone-help" class="muted" style="margin:5px 0 0" aria-live="polite"
                     data-invalid="{{ $language==='en'?'Enter a valid Tanzanian mobile number, e.g. 0712345678 or 0612345678.':'Weka namba sahihi ya simu ya Tanzania, mfano 0712345678 au 0612345678.' }}">{{ $language==='en'?'Example: 0712345678 or 0612345678.':'Mfano: 0712345678 au 0612345678.' }}</p>
-                <label for="amount">{{ $language==='en'?'Pledge amount (TZS)':'Kiasi cha ahadi (TZS)' }}</label>
-                <div class="presets">
-                    @foreach($campaign->suggestedPledgeAmounts() as $preset)
-                        <button type="button" data-amount="{{ $preset }}">{{ number_format($preset) }}</button>
-                    @endforeach
+                <label for="amount">{{ $language==='en'?'Pledge amount':'Kiasi cha ahadi' }}</label>
+                @if($campaign->suggestedPledgeAmounts() !== [])
+                    <div class="presets" aria-label="{{ $language==='en'?'Suggested amounts':'Viwango vilivyopendekezwa' }}">
+                        @foreach($campaign->suggestedPledgeAmounts() as $preset)
+                            <button type="button" data-amount="{{ $preset }}" aria-pressed="false">{{ number_format($preset) }}</button>
+                        @endforeach
+                    </div>
+                @endif
+                <div class="amount-field">
+                    <span class="currency" aria-hidden="true">TZS</span>
+                    <input type="text" id="amount" name="amount" inputmode="numeric" autocomplete="off" required
+                        aria-label="{{ $language==='en'?'Pledge amount in TZS':'Kiasi cha ahadi (TZS)' }}"
+                        placeholder="{{ $language==='en'?'Enter amount':'Andika kiasi' }}"
+                        data-min="{{ $campaign->effectiveMinimumPledgeAmount() }}" data-max="{{ \App\Models\ContributionCampaign::MAX_PLEDGE_AMOUNT }}"
+                        data-invalid="{{ $language==='en'?'Enter a valid whole amount within the allowed range.':'Weka kiasi halali cha shilingi nzima kinachokubalika.' }}"
+                        value="{{ is_scalar(old('amount')) ? old('amount') : '' }}">
                 </div>
-                <input type="number" id="amount" name="amount" inputmode="numeric" min="1" max="{{ \App\Models\ContributionCampaign::MAX_PLEDGE_AMOUNT }}" step="1" required value="{{ is_scalar(old('amount')) ? old('amount') : '' }}">
-                <p class="muted">{{ $language==='en'?'This is a pledge only. No payment is taken.':'Hii ni ahadi tu. Hakuna malipo yanayokatwa.' }}</p>
-                <p class="muted">{{ $campaign->require_public_otp ? ($language==='en'?'Your details are shared only with authorized campaign staff. An SMS code is required.':'Taarifa zako zitaonekana kwa wasimamizi wenye ruhusa pekee. Utathibitisha simu kwa SMS.') : ($language==='en'?'Your details are shared only with authorized campaign staff. You can submit without SMS verification.':'Taarifa zako zitaonekana kwa wasimamizi wenye ruhusa pekee. Unaweza kuwasilisha bila uthibitisho wa SMS.') }}</p>
-                <button type="submit" data-loading-label="{{ $campaign->require_public_otp ? ($language==='en'?'Sending code…':'Inatuma msimbo…') : ($language==='en'?'Submitting…':'Inawasilisha…') }}">{{ $campaign->require_public_otp ? ($language==='en'?'Get verification code':'Pata msimbo wa uthibitisho') : ($language==='en'?'Submit pledge':'Wasilisha ahadi') }}</button>
+                <p class="muted">{{ $language==='en'?'No payment is required now.':'Hakuna malipo yanayohitajika kwa sasa.' }}</p>
+                @if($campaign->require_public_otp)
+                    <p class="muted">{{ $language==='en'?'An SMS verification code is required.':'Utathibitisha namba yako ya simu kwa SMS.' }}</p>
+                @endif
+                <button type="submit" data-loading-label="{{ $campaign->require_public_otp ? ($language==='en'?'Sending code…':'Inatuma msimbo…') : ($language==='en'?'Submitting…':'Inawasilisha…') }}">{{ $campaign->require_public_otp ? ($language==='en'?'Get verification code':'Pata msimbo wa uthibitisho') : ($language==='en'?'Submit my pledge':'Wasilisha ahadi yangu') }}</button>
+                <p class="muted">{{ $language==='en'?'Your details are shared only with authorized campaign staff.':'Taarifa zako zitaonekana kwa wasimamizi wenye ruhusa pekee.' }}</p>
             </form>
         @endif
         <footer>eLive Card</footer>
@@ -148,7 +168,33 @@
         phone.addEventListener('invalid', () => check(true));
         check(phone.getAttribute('aria-invalid') === 'true');
     }
-    document.querySelectorAll('[data-amount]').forEach(el=>el.addEventListener('click',()=>{document.getElementById('amount').value=el.dataset.amount;}));
+    const amount = document.getElementById('amount');
+    if (amount) {
+        const presets = document.querySelectorAll('[data-amount]');
+        const digitsOnly = value => /^[0-9]+$/.test(value) || /^[1-9][0-9]{0,2}(?:,[0-9]{3})+$/.test(value) ? value.replace(/,/g, '') : null;
+        const format = value => value.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+        const refresh = () => {
+            const digits = digitsOnly(amount.value.trim());
+            const valid = digits !== null && Number(digits) >= Number(amount.dataset.min) && Number(digits) <= Number(amount.dataset.max);
+            amount.setCustomValidity(amount.value.trim() === '' || valid ? '' : amount.dataset.invalid);
+            presets.forEach(button => button.setAttribute('aria-pressed', String(valid && Number(digits) === Number(button.dataset.amount))));
+        };
+        const group = () => {
+            const digits = digitsOnly(amount.value.trim());
+            if (digits !== null && Number(digits) >= Number(amount.dataset.min) && Number(digits) <= Number(amount.dataset.max)) {
+                amount.value = format(String(Number(digits)));
+            }
+            refresh();
+        };
+        amount.addEventListener('focus', () => {
+            const digits = digitsOnly(amount.value.trim());
+            if (digits !== null) amount.value = digits;
+        });
+        amount.addEventListener('input', refresh);
+        amount.addEventListener('blur', group);
+        presets.forEach(button => button.addEventListener('click', () => { amount.value = format(button.dataset.amount); refresh(); }));
+        group();
+    }
 </script>
 </body>
 </html>
