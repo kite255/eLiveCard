@@ -142,6 +142,27 @@ class RecipientsRelationManager extends RelationManager
                     ->tooltip(fn (ContributionRecipient $record): ?string => $record->last_error)
                     ->toggleable(),
             ])
+            ->filters([
+                Tables\Filters\SelectFilter::make('financial_status')
+                    ->label('Contribution status')
+                    ->options(\App\Services\ContributionReportService::statuses())
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW))
+                    ->query(function (\Illuminate\Database\Eloquent\Builder $query, array $data): \Illuminate\Database\Eloquent\Builder {
+                        if (blank($data['value'] ?? null) || ! $this->getOwnerRecord()->supportsPledges()
+                            || ! $this->permitted(ContributionAccess::FINANCE_VIEW)) {
+                            return $query;
+                        }
+                        $reports = app(\App\Services\ContributionReportService::class);
+                        $matching = $reports->filterStatus(
+                            $reports->recipients(auth()->user(), $this->getOwnerRecord()->id), $data['value']
+                        )->select('contribution_recipients.id');
+                        return $query->whereIn('contribution_recipients.id', $matching);
+                    }),
+                Tables\Filters\SelectFilter::make('whatsapp_status')
+                    ->label('WhatsApp delivery')
+                    ->options(['sent' => 'Sent', 'delivered' => 'Delivered', 'read' => 'Read', 'failed' => 'Failed'])
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards()),
+            ])
             ->headerActions([
                 Tables\Actions\CreateAction::make()
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))

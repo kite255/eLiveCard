@@ -16,7 +16,10 @@ class ContributionContributorReportResource extends Resource
     protected static ?string $model = ContributionRecipient::class;
     protected static ?string $slug = 'contribution-contributor-reports';
     protected static ?string $pluralModelLabel = 'Contributor Balances';
-    protected static bool $shouldRegisterNavigation = false;
+    protected static ?string $navigationGroup = 'Contribution Management';
+    protected static ?string $navigationLabel = 'Contributor Balances';
+    protected static ?string $navigationIcon = 'heroicon-o-users';
+    protected static ?int $navigationSort = 6;
 
     public static function canViewAny(): bool { return ContributionReportResource::canViewAny(); }
     public static function canCreate(): bool { return false; }
