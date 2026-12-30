@@ -52,6 +52,48 @@ class ContributionPublicRegistrationTest extends TestCase
         return array_replace(['name' => 'New Contributor', 'phone' => '0754123456', 'kind' => 'pledge', 'amount' => 50000], $overrides);
     }
 
+    public function test_public_pledge_phone_numbers_are_normalized_to_tanzanian_country_code(): void
+    {
+        $campaign = $this->campaign(['require_public_otp' => false]);
+        $service = app(ContributionPublicRegistrationService::class);
+        foreach (['0712345678', '712345678', '255712345678', '+255 712 345 678', '00255 712345678'] as $input) {
+            $this->assertSame('255712345678', $service->validateRegistration($campaign, $this->payload(['phone' => $input]))['phone']);
+        }
+        $show = route('contribution.public.show', ['token' => $campaign->public_registration_token]);
+        $this->get($show)->assertOk()->assertSee('Mfano: 0712345678 au 0612345678.')
+            ->assertSee('autocomplete="tel-national"', false)->assertDontSee('+255');
+        $this->post(route('contribution.public.start', ['token' => $campaign->public_registration_token]), $this->payload(['phone' => '0612 345 678']))
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('255612345678', $campaign->recipients()->sole()->phone);
+        $this->assertNull($campaign->recipients()->sole()->phone_verified_at);
+        $this->post(route('contribution.public.start', ['token' => $campaign->public_registration_token]), $this->payload(['phone' => '+255612345678']))
+            ->assertRedirect()->assertSessionHasErrors('registration');
+        $this->assertSame(1, $campaign->recipients()->count());
+    }
+
+    public function test_invalid_public_phone_cannot_create_pledge_and_gets_localized_feedback(): void
+    {
+        $campaign = $this->campaign(['require_public_otp' => false]);
+        $url = route('contribution.public.start', ['token' => $campaign->public_registration_token]);
+        foreach (['', '07123', '07123456789', '0512345678', '2550712345678', '+254712345678', '07123456ab', ['0712345678']] as $phone) {
+            $this->post($url, $this->payload(['phone' => $phone, 'lang' => 'sw']))
+                ->assertRedirect()->assertSessionHasErrors(['phone' => 'Weka namba sahihi ya simu ya Tanzania, mfano 0712345678 au 0612345678.']);
+        }
+        $this->post($url, $this->payload(['phone' => '12345', 'lang' => 'en']))
+            ->assertRedirect(route('contribution.public.show', ['token' => $campaign->public_registration_token, 'lang' => 'en']))
+            ->assertSessionHasErrors(['phone' => 'Enter a valid Tanzanian mobile number, e.g. 0712345678 or 0612345678.']);
+        $this->assertSame(0, $campaign->recipients()->count());
+    }
+
+    public function test_invalid_phone_is_rejected_before_required_otp_is_sent(): void
+    {
+        $campaign = $this->campaign();
+        $this->mock(SmsService::class, fn ($mock) => $mock->shouldNotReceive('sendContributionRegistrationOtp'));
+        $this->post(route('contribution.public.start', ['token' => $campaign->public_registration_token]), $this->payload(['phone' => '0712345']))
+            ->assertSessionHasErrors('phone')->assertSessionMissing('contribution_registration_challenge');
+        $this->assertSame(0, $campaign->recipients()->count());
+    }
+
     public function test_public_page_is_pledge_only_even_with_legacy_payment_parameters(): void
     {
         $campaign = $this->campaign(['require_public_otp' => false, 'public_payment_instructions' => 'Legacy payment instructions']);
