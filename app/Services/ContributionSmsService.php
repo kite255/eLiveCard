@@ -214,6 +214,18 @@ class ContributionSmsService
         return $normalized;
     }
 
+    public function eligibleKinds(ContributionCampaign $campaign, ContributionRecipient $recipient): array
+    {
+        return array_filter(ContributionMessageSend::kinds(), function (string $kind) use ($campaign, $recipient): bool {
+            try {
+                $this->checkEligibility($campaign, $recipient, $kind);
+                return true;
+            } catch (ValidationException) {
+                return false;
+            }
+        }, ARRAY_FILTER_USE_KEY);
+    }
+
     public function checkEligibility(ContributionCampaign $campaign, ContributionRecipient $recipient, string $kind): void
     {
         if (! $campaign->acceptsPledges()) {
