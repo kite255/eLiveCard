@@ -21,13 +21,25 @@ class ContributionSmsService
 
     public function enqueue(ContributionRecipient $recipient, User $actor, array $data, ?ContributionReminderSchedule $schedule = null): ContributionMessageSend
     {
+        return $this->prepareSend($recipient, $actor, $data, $schedule, true);
+    }
+
+    public function sendImmediately(ContributionRecipient $recipient, User $actor, array $data): ContributionMessageSend
+    {
+        $send = $this->prepareSend($recipient, $actor, $data, null, false);
+        $this->process($send->id);
+        return $send->fresh();
+    }
+
+    private function prepareSend(ContributionRecipient $recipient, User $actor, array $data, ?ContributionReminderSchedule $schedule, bool $dispatch): ContributionMessageSend
+    {
         $data = Validator::make($data, [
             'kind' => ['required', Rule::in(array_keys(ContributionMessageSend::kinds()))],
             'language' => ['required', Rule::in(['sw', 'en'])],
             'request_key' => ['required', 'uuid'],
         ])->validate();
 
-        return DB::transaction(function () use ($recipient, $actor, $data, $schedule): ContributionMessageSend {
+        return DB::transaction(function () use ($recipient, $actor, $data, $schedule, $dispatch): ContributionMessageSend {
             if ($schedule) {
                 $schedule = ContributionReminderSchedule::query()->lockForUpdate()->findOrFail($schedule->id);
                 abort_unless($schedule->status === 'dispatching' && $schedule->maySubmit()
@@ -44,8 +56,8 @@ class ContributionSmsService
 
             $existing = $record->messageSends()->where('request_key', $data['request_key'])->first();
             if ($existing) {
-                if ($existing->channel !== 'sms') {
-                    $this->reject('This request already belongs to another channel.');
+                if ($existing->channel !== 'sms' || $existing->kind !== $data['kind'] || $existing->language !== $data['language']) {
+                    $this->reject('This request has already been used. Reopen the send action.');
                 }
                 return $existing;
             }
@@ -63,7 +75,9 @@ class ContributionSmsService
                 'phone' => $phone,
                 'status' => 'queued',
             ]));
-            SendContributionSmsJob::dispatch($send->id)->afterCommit();
+            if ($dispatch) {
+                SendContributionSmsJob::dispatch($send->id)->afterCommit();
+            }
 
             return $send;
         });
