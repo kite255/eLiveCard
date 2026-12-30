@@ -219,14 +219,20 @@ class ContributionPublicRegistrationTest extends TestCase
         $this->assertSame(50000, $recipient->latestPledge->amount);
         $this->assertSame(0, $recipient->verified_payment_total);
         $private = route('contribution.pledge.show', ['token' => $recipient->pledge_token_secret]);
-        $this->get($show)->assertOk()->assertSee('Ahadi yako ya mchango imepokelewa kwa mafanikio.')->assertSee('Thibitisha simu (hiari)')
+        $this->get($show)->assertOk()->assertSee('Ahadi yako ya mchango imepokelewa kwa mafanikio.')->assertSee('Nimemaliza')->assertDontSee('Thibitisha simu (hiari)')
             ->assertDontSee($private);
 
         // A duplicate or guessed identity must not release the existing bearer link.
-        $this->post(route('contribution.public.start', ['token' => $token]), $this->payload())
-            ->assertRedirect()->assertSessionHasErrors('registration')->assertSessionMissing('contribution_registration_receipt');
+        $this->post(route('contribution.public.start', ['token' => $token]), $this->payload(['amount' => 100000]))
+            ->assertRedirect()->assertSessionHasErrors(['registration' => 'Ahadi haiwezi kuwasilishwa tena kwa taarifa hizi. Ikiwa tayari uliwasilisha ahadi, tafadhali wasiliana na msimamizi wa kampeni kwa msaada.'])
+            ->assertSessionMissing('contribution_registration_receipt');
+        $this->get($show)->assertOk()->assertSee('Ahadi haiwezi kuwasilishwa tena')->assertDontSee($private);
+        $this->post(route('contribution.public.start', ['token' => $token]), $this->payload(['lang' => 'en']))
+            ->assertRedirect()->assertSessionHasErrors(['registration' => 'A pledge cannot be submitted again with these details. If you already submitted a pledge, please contact the campaign organizer for assistance.'])
+            ->assertSessionMissing('contribution_registration_receipt');
         $this->assertSame(1, $campaign->recipients()->count());
-        $this->get($show)->assertOk()->assertDontSee($private);
+        $this->assertSame(50000, (int) $recipient->fresh()->latestPledge->amount);
+        $this->get($show.'?lang=en')->assertOk()->assertSee('A pledge cannot be submitted again')->assertDontSee($private);
     }
 
     public function test_thank_you_receipt_shows_saved_name_and_amount_only_in_submitters_session(): void
@@ -241,11 +247,11 @@ class ContributionPublicRegistrationTest extends TestCase
         $recipient = $campaign->recipients()->sole();
         $this->get($show.'?name=Other&amount=999999999')->assertOk()
             ->assertSee('Asante sana!')->assertSee('Example Contributor')->assertSee('TZS 123,456')
-            ->assertSeeInOrder(['Nimemaliza', 'Thibitisha simu (hiari)'])->assertDontSee('999,999,999')
+            ->assertSee('Nimemaliza')->assertDontSee('Thibitisha simu (hiari)')->assertDontSee('Ni kwa ajili ya kufungua taarifa zako binafsi')->assertDontSee('999,999,999')
             ->assertDontSee($recipient->pledge_token_secret)->assertDontSee('255754123456');
         $this->get(route('contribution.public.show', ['token' => $other->public_registration_token]))
             ->assertOk()->assertDontSee('Example Contributor')->assertDontSee('TZS 123,456');
-        $this->get($show.'?lang=en')->assertOk()->assertSee('Thank you!')->assertSee('Your pledged amount')->assertSee('TZS 123,456');
+        $this->get($show.'?lang=en')->assertOk()->assertSee('Thank you!')->assertSee('Your pledged amount')->assertSee('TZS 123,456')->assertDontSee('Verify phone (optional)')->assertDontSee('/verify-phone', false);
         $this->post(route('contribution.public.restart', ['token' => $token]), ['new_submission' => 1])
             ->assertRedirect()->assertSessionMissing('contribution_registration_receipt');
         $this->get($show)->assertOk()->assertDontSee('Example Contributor')->assertDontSee('TZS 123,456');

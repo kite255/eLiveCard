@@ -38,14 +38,16 @@
                         <span class="text-sm text-gray-500 dark:text-gray-400">{{ \App\Models\ContributionCampaign::registrationModes()[$campaign->registration_mode] ?? 'Private' }}</span>
                     </div>
                     @if ($publicRegistrationUrl)
-                    <p class="text-sm text-gray-500 dark:text-gray-400">{{ $campaign->require_public_otp ? 'Share this link with new contributors. SMS verification is required before submission.' : 'Share this link with new contributors. They can submit immediately; SMS verification is optional for private access.' }}</p>
-                    @unless(config('contribution_messaging.public_otp_enabled') && (config('contribution_messaging.public_sms_driver') ?: config('services.sms.driver')) === 'http')
-                        <p class="mt-2 text-sm text-warning-700">{{ $campaign->require_public_otp ? 'SMS verification is not configured. Registration is unavailable until it is configured.' : 'Optional phone verification is not configured. Contributors can still submit without SMS.' }}</p>
-                    @else
-                        @unless(app()->environment('production') && config('contribution_messaging.public_otp_allow_live') && parse_url((string) config('app.url'), PHP_URL_HOST) === 'digital.elive.co.tz')
-                            <p class="mt-2 text-sm text-warning-700">Test mode: only the configured test phone can receive verification codes.</p>
+                    <p class="text-sm text-gray-500 dark:text-gray-400">{{ $campaign->require_public_otp ? 'Share this link with new contributors. SMS verification is required before submission.' : 'Share this link with new contributors. They can submit pledges immediately without SMS verification.' }}</p>
+                    @if($campaign->require_public_otp)
+                        @unless(config('contribution_messaging.public_otp_enabled') && (config('contribution_messaging.public_sms_driver') ?: config('services.sms.driver')) === 'http')
+                            <p class="mt-2 text-sm text-warning-700">SMS verification is not configured. Registration is unavailable until it is configured.</p>
+                        @else
+                            @unless(app()->environment('production') && config('contribution_messaging.public_otp_allow_live') && parse_url((string) config('app.url'), PHP_URL_HOST) === 'digital.elive.co.tz')
+                                <p class="mt-2 text-sm text-warning-700">Test mode: only the configured test phone can receive verification codes.</p>
+                            @endunless
                         @endunless
-                    @endunless
+                    @endif
                     <div class="mt-3 flex flex-wrap items-center gap-2" x-data="{ copyStatus: '' }">
                         <input x-ref="publicLink" class="min-w-0 flex-1 rounded-lg border-gray-300 text-sm dark:bg-gray-800 dark:border-gray-700" aria-label="Public contribution link" readonly value="{{ $publicRegistrationUrl }}" onclick="this.select()">
                         <x-filament::button type="button" color="gray" icon="heroicon-o-clipboard-document" x-on:click="if (navigator.clipboard) { navigator.clipboard.writeText($refs.publicLink.value).then(() => copyStatus = 'Link copied').catch(() => { $refs.publicLink.select(); copyStatus = 'Link selected. Copy it manually.'; }); } else { $refs.publicLink.select(); copyStatus = 'Link selected. Copy it manually.'; }">Copy Link</x-filament::button>

@@ -153,7 +153,7 @@ class ContributionCampaignResource extends Resource
                         ->label('Require SMS verification before submission')
                         ->default(false)
                         ->visible(fn (Forms\Get $get): bool => in_array($get('registration_mode'), [ContributionCampaign::REGISTRATION_PUBLIC, ContributionCampaign::REGISTRATION_HYBRID], true))
-                        ->helperText('Off: submit immediately; verification is optional for access to the new private record. On: require SMS before registration.'),
+                        ->helperText('Off: submit immediately without SMS verification. On: require SMS before registration.'),
                     Forms\Components\Toggle::make('show_public_target')
                         ->label('Show contribution target on public page')
                         ->default(false)

@@ -112,9 +112,9 @@ class ContributionPublicRegistrationService
         }
     }
 
-    public function registerVerified(string $token, array $input): array
+    public function registerVerified(string $token, array $input, string $language = 'sw'): array
     {
-        return $this->register($token, $input, true);
+        return $this->register($token, $input, true, $language);
     }
 
     public function registerUnverified(string $token, array $input, string $ip, string $language): array
@@ -139,17 +139,17 @@ class ContributionPublicRegistrationService
                 ? 'Maombi ni mengi. Tafadhali jaribu tena baadaye.' : 'Too many submissions. Please try again later.']);
         }
 
-        return $this->register($token, $data, false);
+        return $this->register($token, $data, false, $language);
     }
 
-    private function register(string $token, array $input, bool $verified): array
+    private function register(string $token, array $input, bool $verified, string $language): array
     {
-        return DB::transaction(function () use ($token, $input, $verified): array {
+        return DB::transaction(function () use ($token, $input, $verified, $language): array {
             $campaign = $this->campaign($token, lock: true);
             if (! $verified && $campaign->require_public_otp) {
-                throw ValidationException::withMessages(['registration' => 'Phone verification is required. Reload the page and try again.']);
+                throw ValidationException::withMessages(['registration' => $language === 'sw' ? 'Uthibitisho wa simu unahitajika. Fungua ukurasa upya na ujaribu tena.' : 'Phone verification is required. Reload the page and try again.']);
             }
-            $data = $this->validateRegistration($campaign, $input);
+            $data = $this->validateRegistration($campaign, $input, $language);
 
             $duplicate = $campaign->recipients()->where('phone', $data['phone'])->get(['name'])
                 ->contains(fn (ContributionRecipient $recipient): bool =>
@@ -157,7 +157,9 @@ class ContributionPublicRegistrationService
 
             if ($duplicate) {
                 // Never return or regenerate an existing contributor's private link.
-                throw ValidationException::withMessages(['registration' => 'A registration could not be created with these details. Please contact the organizer for your private link.']);
+                throw ValidationException::withMessages(['registration' => $language === 'sw'
+                    ? 'Ahadi haiwezi kuwasilishwa tena kwa taarifa hizi. Ikiwa tayari uliwasilisha ahadi, tafadhali wasiliana na msimamizi wa kampeni kwa msaada.'
+                    : 'A pledge cannot be submitted again with these details. If you already submitted a pledge, please contact the campaign organizer for assistance.']);
             }
 
             $privateToken = rtrim(strtr(base64_encode(random_bytes(12)), '+/', '-_'), '=');

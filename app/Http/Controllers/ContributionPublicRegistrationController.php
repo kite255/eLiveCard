@@ -111,7 +111,7 @@ class ContributionPublicRegistrationController extends Controller
             $phone = $receipt['phone'];
         } else {
             try {
-                $result = $service->registerVerified($token, $challenge['data']);
+                $result = $service->registerVerified($token, $challenge['data'], $request->input('lang') === 'en' ? 'en' : 'sw');
             } catch (\Illuminate\Validation\ValidationException $error) {
                 return $this->backToCampaign($request, $token)->withErrors($error->errors());
             }
