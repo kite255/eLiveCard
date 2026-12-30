@@ -3,7 +3,7 @@
 namespace App\Filament\Resources\ContributionCampaignResource\RelationManagers;
 
 use App\Jobs\GenerateContributionCardJob;
-use App\Jobs\SendContributionCardJob;
+use App\Services\ContributionCardSendService;
 use App\Exports\ContributionRecipientsSampleExport;
 use App\Imports\ContributionRecipientsImport;
 use App\Models\ContributionRecipient;
@@ -253,16 +253,9 @@ class RecipientsRelationManager extends RelationManager
                     ->label('Send Generated Cards')->icon('heroicon-o-paper-airplane')->color('success')
                     ->requiresConfirmation()
                     ->action(function (): void {
-                        $count = 0;
-                        $this->getOwnerRecord()->recipients()
-                            ->where('generation_status', ContributionRecipient::STATUS_GENERATED)
-                            ->whereNotIn('whatsapp_status', ['submitted', 'sent', 'delivered', 'read', 'replied'])
-                            ->whereNotIn('send_status', ['sent', 'submitted', 'delivered', 'read'])
-                            ->eachById(function (ContributionRecipient $recipient) use (&$count): void {
-                                SendContributionCardJob::dispatchFor($recipient);
-                                $count++;
-                            });
-                        Notification::make()->title("{$count} WhatsApp contribution card(s) queued")->success()->send();
+                        $this->queueCards($this->getOwnerRecord()->recipients()
+                            ->where('generation_status', ContributionRecipient::STATUS_GENERATED)->lazyById());
+
                     }),
             ])
             ->actions([
@@ -297,23 +290,33 @@ class RecipientsRelationManager extends RelationManager
                         );
                     }),
                 Tables\Actions\Action::make('send')
+                    ->label('Send Card')
                     ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
                     ->icon('heroicon-o-paper-airplane')->color('success')->requiresConfirmation()
-                    ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && $record->generation_status === ContributionRecipient::STATUS_GENERATED)
-                    ->action(function (ContributionRecipient $record): void {
-                        $result = SendContributionCardJob::sendImmediatelyFor($record);
-                        Notification::make()->title('WhatsApp contribution card')
-                            ->body($result['message'])
-                            ->color($result['status'] === 'submitted' ? 'success' : 'warning')
-                            ->persistent()->send();
-                    }),
+                    ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards()
+                        && $record->generation_status === ContributionRecipient::STATUS_GENERATED
+                        && ! ContributionCardSendService::previouslySubmitted($record) && $record->whatsapp_status !== 'failed')
+                    ->fillForm(fn (): array => ['request_key' => (string) Str::uuid()])
+                    ->form([Forms\Components\Hidden::make('request_key')])
+                    ->action(fn (ContributionRecipient $record, array $data) => $this->sendCard($record, $data, false)),
+                Tables\Actions\Action::make('resend_card')
+                    ->label('Resend Card')->icon('heroicon-o-arrow-path')->requiresConfirmation()
+                    ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
+                    ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards()
+                        && $record->generation_status === ContributionRecipient::STATUS_GENERATED
+                        && (ContributionCardSendService::previouslySubmitted($record) || $record->whatsapp_status === 'failed'))
+                    ->modalDescription('This may send another card. Check Message History and confirm the recipient before resending.')
+                    ->fillForm(fn (): array => ['request_key' => (string) Str::uuid()])
+                    ->form([Forms\Components\Hidden::make('request_key')])
+                    ->action(fn (ContributionRecipient $record, array $data) => $this->sendCard($record, $data, true)),
                 Tables\Actions\Action::make('send_contribution_sms')
                     ->label('Send SMS')->icon('heroicon-o-chat-bubble-left-right')
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->acceptsPledges())
                     ->fillForm(fn (): array => ['language' => 'sw', 'request_key' => (string) Str::uuid()])
                     ->form([
                         Forms\Components\Select::make('kind')->label('Message type')
-                            ->options(\App\Models\ContributionMessageSend::kinds())->required(),
+                            ->options(fn (ContributionRecipient $record): array => app(\App\Services\ContributionSmsService::class)->eligibleKinds($this->getOwnerRecord(), $record))
+                            ->helperText('Only message types applicable to this contributor are shown.')->required(),
                         Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])->required(),
                         Forms\Components\Hidden::make('request_key'),
                     ])
@@ -329,7 +332,8 @@ class RecipientsRelationManager extends RelationManager
                     ->fillForm(fn (): array => ['language' => 'sw', 'request_key' => (string) Str::uuid()])
                     ->form([
                         Forms\Components\Select::make('kind')->label('Message type')
-                            ->options(\App\Models\ContributionMessageSend::kinds())->required(),
+                            ->options(fn (ContributionRecipient $record): array => app(\App\Services\ContributionSmsService::class)->eligibleKinds($this->getOwnerRecord(), $record))
+                            ->helperText('Only message types applicable to this contributor are shown.')->required(),
                         Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])->required(),
                         Forms\Components\Hidden::make('request_key'),
                     ])
@@ -491,8 +495,7 @@ class RecipientsRelationManager extends RelationManager
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards())
                         ->label('Send Selected via WhatsApp')->icon('heroicon-o-paper-airplane')->color('success')->requiresConfirmation()
                         ->action(function (Collection $records): void {
-                            $records->filter(fn (ContributionRecipient $record): bool => filled($record->generated_card_path))
-                                ->each(fn (ContributionRecipient $record) => SendContributionCardJob::dispatchFor($record));
+                            $this->queueCards($records);
                         })->deselectRecordsAfterCompletion(),
                     Tables\Actions\BulkAction::make('download_selected')
                     ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
@@ -512,6 +515,38 @@ class RecipientsRelationManager extends RelationManager
                     }),
                 ]),
             ]);
+    }
+
+    private function queueCards(iterable $records): void
+    {
+        $queued = 0;
+        $skipped = 0;
+        foreach ($records as $record) {
+            try {
+                app(ContributionCardSendService::class)->request($record, auth()->user(), (string) Str::uuid(), queue: true);
+                $queued++;
+            } catch (ValidationException) {
+                $skipped++;
+            }
+        }
+        Notification::make()->title("$queued card request(s) queued; $skipped skipped")
+            ->body('Already submitted, unavailable or pending cards are not queued again. Check Message History.')
+            ->color($skipped ? 'warning' : 'success')->persistent()->send();
+    }
+
+    private function sendCard(ContributionRecipient $record, array $data, bool $resend): void
+    {
+        try {
+            $send = app(ContributionCardSendService::class)->request(
+                $record, auth()->user(), $data['request_key'] ?? '', $resend
+            );
+            Notification::make()->title('WhatsApp Card — '.str($send->status)->headline())
+                ->body($send->status === 'submitted' ? 'Provider accepted the card. Delivery is not yet confirmed.'
+                    : ($send->error ?: 'Check Message History before retrying.'))
+                ->color($send->status === 'submitted' ? 'success' : 'warning')->persistent()->send();
+        } catch (ValidationException $exception) {
+            Notification::make()->title('Card not sent')->body($exception->validator->errors()->first())->danger()->persistent()->send();
+        }
     }
 
     private function sendIndividualMessage(ContributionRecipient $record, array $data, string $channel): void
