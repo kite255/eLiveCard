@@ -79,7 +79,7 @@ class ContributionWhatsAppService
 
     public function process(int $id): void
     {
-        if (! ContributionMessageSend::query()->whereKey($id)->where('channel', 'whatsapp')->where('status', 'queued')
+        if (! ContributionMessageSend::query()->whereKey($id)->where('channel', 'whatsapp')->where('kind', '!=', ContributionCardSendService::KIND)->where('status', 'queued')
             ->update(['status' => 'processing', 'updated_at' => now()])) {
             return;
         }
@@ -240,7 +240,7 @@ class ContributionWhatsAppService
                 'status' => $incoming, 'checked_at' => now(),
                 'error' => $incoming === 'failed' ? 'Meta reported a delivery failure.' : null,
             ]);
-            return true;
+            return $send->kind !== ContributionCardSendService::KIND; // Let legacy card receipt tracking update the card and log as well.
         });
     }
 
