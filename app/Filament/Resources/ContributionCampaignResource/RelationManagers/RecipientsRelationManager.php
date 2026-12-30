@@ -301,8 +301,11 @@ class RecipientsRelationManager extends RelationManager
                     ->icon('heroicon-o-paper-airplane')->color('success')->requiresConfirmation()
                     ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && $record->generation_status === ContributionRecipient::STATUS_GENERATED)
                     ->action(function (ContributionRecipient $record): void {
-                        SendContributionCardJob::dispatchFor($record);
-                        Notification::make()->title('WhatsApp delivery queued')->success()->send();
+                        $result = SendContributionCardJob::sendImmediatelyFor($record);
+                        Notification::make()->title('WhatsApp contribution card')
+                            ->body($result['message'])
+                            ->color($result['status'] === 'submitted' ? 'success' : 'warning')
+                            ->persistent()->send();
                     }),
                 Tables\Actions\Action::make('send_contribution_sms')
                     ->label('Send SMS')->icon('heroicon-o-chat-bubble-left-right')
@@ -315,11 +318,10 @@ class RecipientsRelationManager extends RelationManager
                         Forms\Components\Hidden::make('request_key'),
                     ])
                     ->modalDescription('Send to this contributor using their saved phone number. Only verified payments are included.')
-                    ->modalSubmitActionLabel('Queue SMS')
+                    ->modalSubmitActionLabel('Send SMS')
                     ->action(function (ContributionRecipient $record, array $data): void {
                         $this->authorizeCapability(ContributionAccess::COMMUNICATION);
-                        $send = app(\App\Services\ContributionSmsService::class)->enqueue($record, auth()->user(), $data);
-                        Notification::make()->title('SMS record: '.$send->fresh()->status)->success()->send();
+                        $this->sendIndividualMessage($record, $data, 'SMS');
                     }),
                 Tables\Actions\Action::make('send_contribution_whatsapp')
                     ->label('Send WhatsApp')->icon('heroicon-o-chat-bubble-left-right')
@@ -332,11 +334,10 @@ class RecipientsRelationManager extends RelationManager
                         Forms\Components\Hidden::make('request_key'),
                     ])
                     ->modalDescription('Send an approved WhatsApp template to this contributor. Only verified payments are included.')
-                    ->modalSubmitActionLabel('Queue WhatsApp')
+                    ->modalSubmitActionLabel('Send WhatsApp')
                     ->action(function (ContributionRecipient $record, array $data): void {
                         $this->authorizeCapability(ContributionAccess::COMMUNICATION);
-                        $send = app(\App\Services\ContributionWhatsAppService::class)->enqueue($record, auth()->user(), $data);
-                        Notification::make()->title('WhatsApp record: '.$send->fresh()->status)->success()->send();
+                        $this->sendIndividualMessage($record, $data, 'WhatsApp');
                     }),
                 Tables\Actions\Action::make('record_payment')
                     ->label('Record Payment')->icon('heroicon-o-banknotes')
@@ -511,6 +512,28 @@ class RecipientsRelationManager extends RelationManager
                     }),
                 ]),
             ]);
+    }
+
+    private function sendIndividualMessage(ContributionRecipient $record, array $data, string $channel): void
+    {
+        try {
+            $service = $channel === 'SMS'
+                ? app(\App\Services\ContributionSmsService::class)
+                : app(\App\Services\ContributionWhatsAppService::class);
+            $send = $service->sendImmediately($record, auth()->user(), $data);
+            $body = match ($send->status) {
+                'submitted', 'sent', 'delivered', 'read' => 'Provider accepted the message. Delivery status is tracked separately.',
+                'logged' => 'Test mode: message logged only. No real message was sent.',
+                'processing', 'queued' => 'A message request is already processing. Check Message History.',
+                default => $send->error ?: 'Message was not submitted. Check Message History.',
+            };
+            Notification::make()->title($channel.' — '.str($send->status)->replace('_', ' ')->headline())
+                ->body($body)->color(in_array($send->status, ['submitted', 'sent', 'delivered', 'read'], true) ? 'success' : 'warning')
+                ->persistent()->send();
+        } catch (ValidationException $exception) {
+            Notification::make()->title($channel.' not sent')
+                ->body($exception->validator->errors()->first())->danger()->persistent()->send();
+        }
     }
 
     private function generateIndividualCard(ContributionRecipient $record, bool $registered = false): void
