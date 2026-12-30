@@ -115,7 +115,7 @@ class ContributionCampaignWorkspaceTest extends TestCase
         $campaign->update(['registration_mode' => ContributionCampaign::REGISTRATION_HYBRID]);
         $url = route('contribution.public.show', ['token' => $campaign->public_registration_token]);
         Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])
-            ->assertSee('Public link available')->assertSee('Copy Link')->assertSee('Download QR')
+            ->assertSee('Public link available')->assertSee('Copy Link')->assertSee('Download QR')->assertSee('Share via WhatsApp')->assertSee('https://wa.me/?text=', false)
             ->assertSee($url)->assertDontSee('Configure Registration');
 
         $campaign->update(['status' => ContributionCampaign::STATUS_PAUSED]);
@@ -135,6 +135,31 @@ class ContributionCampaignWorkspaceTest extends TestCase
         Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])
             ->assertDontSee('Public contribution link')->assertDontSee('Copy Link')
             ->assertDontSee($campaign->public_registration_token);
+    }
+
+    public function test_campaign_quick_actions_preserve_records_and_revoke_only_public_link(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        $this->actingAs($owner);
+        Filament::setCurrentPanel(Filament::getPanel('contributions'));
+        $campaign = $this->campaign($owner, 'Campaign management');
+        $campaign->update(['registration_mode' => ContributionCampaign::REGISTRATION_HYBRID]);
+        $recipient = $campaign->recipients()->create(['name' => 'Member', 'phone' => '255754123456']);
+        $pledges = app(ContributionPledgeService::class);
+        $first = $pledges->recordAdmin($recipient, $owner, 100000, 0);
+        $private = $pledges->issueLink($recipient, $owner);
+        $public = route('contribution.public.show', ['token' => $campaign->public_registration_token]);
+        Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])->callAction('deactivate_public_link');
+        $this->assertNull($campaign->fresh()->public_registration_token);
+        $this->assertTrue($campaign->fresh()->acceptsPledges());
+        $this->get($public)->assertNotFound();
+        $this->get($private)->assertOk();
+        Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])->callAction('pause_campaign');
+        $this->assertSame(ContributionCampaign::STATUS_PAUSED, $campaign->fresh()->status);
+        Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])->callAction('complete_campaign');
+        $this->assertSame(ContributionCampaign::STATUS_COMPLETED, $campaign->fresh()->status);
+        $this->assertTrue($campaign->fresh()->acceptsPayments());
+        $this->assertSame($first->id, $recipient->fresh()->latestPledge->id);
     }
 
     public function test_late_payment_reconciliation_does_not_reopen_pledges(): void

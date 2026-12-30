@@ -218,6 +218,20 @@ class ContributionReportTest extends TestCase
         $this->assertStringNotContainsString('Other contributor', $content);
         $this->assertStringNotContainsString($recipient->phone, $content);
         $this->get(route('contribution.reports.csv', ['campaign' => $other->id]))->assertForbidden();
+        $xlsx = $this->get(route('contribution.reports.xlsx', ['campaign' => $campaign->id]));
+        $xlsx->assertOk()->assertDownload('contribution-financial-'.$campaign->id.'.xlsx');
+        $book = (new \PhpOffice\PhpSpreadsheet\Reader\Xlsx())->load($xlsx->baseResponse->getFile()->getPathname());
+        try {
+            $this->assertCount(4, $book->getSheetNames());
+            $cell = $book->getSheetByName('Contributor Balances')->getCell('B2');
+            $this->assertSame('=1+1', $cell->getValue());
+            $this->assertSame(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING, $cell->getDataType());
+            $this->assertSame(2, $book->getSheetByName('Contributor Balances')->getHighestRow());
+        } finally {
+            $book->disconnectWorksheets();
+            @unlink($xlsx->baseResponse->getFile()->getPathname());
+        }
+        $this->get(route('contribution.reports.xlsx', ['campaign' => $other->id]))->assertForbidden();
     }
 
     public function test_communication_officer_cannot_access_financial_reports_or_csv(): void
@@ -231,5 +245,6 @@ class ContributionReportTest extends TestCase
         $this->assertFalse(ContributionReportResource::canViewAny());
         $this->assertFalse(ContributionContributorReportResource::getEloquentQuery()->exists());
         $this->get(route('contribution.reports.csv', ['campaign' => $campaign->id]))->assertForbidden();
+        $this->get(route('contribution.reports.xlsx', ['campaign' => $campaign->id]))->assertForbidden();
     }
 }

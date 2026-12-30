@@ -95,6 +95,12 @@ Route::get('/contribution-reports/{campaign}/balances.csv', \App\Http\Controller
     ->middleware(['auth', 'throttle:15,1', 'cache.headers:no_store'])
     ->name('contribution.reports.csv');
 
+Route::get('/contribution-reports/{campaign}/financial.xlsx', \App\Http\Controllers\ContributionFinancialExcelController::class)
+    ->whereNumber('campaign')->middleware(['auth', 'throttle:5,1', 'cache.headers:no_store'])->name('contribution.reports.xlsx');
+
+Route::get('/contribution-payments/{payment}/receipt', \App\Http\Controllers\ContributionPaymentReceiptController::class)
+    ->whereNumber('payment')->middleware(['auth', 'throttle:30,1', 'cache.headers:no_store'])->name('contribution.payments.receipt');
+
 Route::get('/contribution-reports/{campaign}/backup.xlsx', \App\Http\Controllers\ContributionCampaignBackupController::class)
     ->whereNumber('campaign')
     ->middleware(['auth', 'throttle:5,1', 'cache.headers:no_store'])

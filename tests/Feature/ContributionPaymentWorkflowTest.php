@@ -119,6 +119,23 @@ class ContributionPaymentWorkflowTest extends TestCase
         }
     }
 
+    public function test_receipt_requires_finance_permission_and_verified_payment(): void
+    {
+        [$owner, $campaign, $recipient] = $this->fixture();
+        $service = app(ContributionPaymentService::class);
+        $payment = $service->record($recipient, $owner, $this->payment(['amount' => 55000]));
+        $url = route('contribution.payments.receipt', ['payment' => $payment->id]);
+        $this->actingAs($owner)->get($url)->assertOk()->assertSee('TZS 55,000')->assertSee('Contribution Receipt')->assertDontSee($recipient->phone);
+        $other = User::factory()->create(['role' => User::ROLE_EVENT_ADMIN, 'is_active' => true]);
+        $this->actingAs($other)->get($url)->assertForbidden();
+        $this->actingAs($owner);
+        $service->reverse($payment, $owner, 'Correction');
+        $this->get($url)->assertNotFound();
+        $campaign->update(['payment_verification_mode' => ContributionCampaign::PAYMENT_APPROVAL]);
+        $pending = $service->record($recipient, $owner, $this->payment());
+        $this->get(route('contribution.payments.receipt', ['payment' => $pending->id]))->assertNotFound();
+    }
+
     private function payment(array $input = []): array
     {
         return $input + [

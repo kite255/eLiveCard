@@ -88,6 +88,9 @@ class ViewContributionCampaign extends Page
         return [
             Actions\Action::make('campaigns')->label('All Campaigns')->color('gray')
                 ->url(ContributionCampaignResource::getUrl('index')),
+            Actions\Action::make('financial_excel')->label('Export Excel')->icon('heroicon-o-arrow-down-tray')->color('gray')
+                ->visible(fn (): bool => $this->campaign->supportsPledges() && $this->allows(ContributionAccess::FINANCE_VIEW))
+                ->url(fn (): string => route('contribution.reports.xlsx', ['campaign' => $this->campaign->id])),
             Actions\Action::make('backup')->label('Download Backup')->icon('heroicon-o-arrow-down-tray')->color('gray')
                 ->visible(fn (): bool => ContributionCampaignBackupService::canExport($this->campaign, auth()->user()))
                 ->url(fn (): string => route('contribution.reports.backup', ['campaign' => $this->campaign->id])),
@@ -104,10 +107,48 @@ class ViewContributionCampaign extends Page
                     });
                     \Filament\Notifications\Notification::make()->title('Public registration link regenerated')->success()->send();
                 }),
+            Actions\Action::make('pause_campaign')->label('Pause Campaign')->color('warning')->requiresConfirmation()
+                ->modalDescription('Stops new pledges and public registration. Existing payment reconciliation remains available.')
+                ->visible(fn (): bool => $this->campaign->supportsPledges() && $this->campaign->status === ContributionCampaign::STATUS_ACTIVE && $this->allows(ContributionAccess::SETTINGS))
+                ->action(fn () => $this->changeCampaignState('pause')),
+            Actions\Action::make('complete_campaign')->label('Complete Campaign')->color('gray')->requiresConfirmation()
+                ->modalDescription('Closes pledges and public registration. Existing payments and records remain available for reconciliation.')
+                ->visible(fn (): bool => $this->campaign->supportsPledges() && in_array($this->campaign->status, [ContributionCampaign::STATUS_ACTIVE, ContributionCampaign::STATUS_PAUSED], true) && $this->allows(ContributionAccess::SETTINGS))
+                ->action(fn () => $this->changeCampaignState('complete')),
+            Actions\Action::make('deactivate_public_link')->label('Deactivate Public Link')->color('warning')->requiresConfirmation()
+                ->modalDescription('Revokes the current public registration link and QR code. Individual private pledge links and campaign payments are unchanged. Enable Hybrid in settings to generate a new public link.')
+                ->visible(fn (): bool => $this->campaign->supportsPledges() && $this->campaign->registration_mode !== ContributionCampaign::REGISTRATION_PRIVATE && $this->allows(ContributionAccess::SETTINGS))
+                ->action(fn () => $this->changeCampaignState('disable_link')),
             Actions\Action::make('manage_contributors')->label('Manage Contributors')
                 ->visible(fn (): bool => $this->section === 'overview')
                 ->url(fn (): string => $this->url('contributors')),
         ];
+    }
+
+    private function changeCampaignState(string $operation): void
+    {
+        \Illuminate\Support\Facades\DB::transaction(function () use ($operation): void {
+            $campaign = ContributionCampaign::query()->lockForUpdate()->findOrFail($this->campaign->id);
+            abort_unless($campaign->supportsPledges() && ContributionAccess::allows($campaign, auth()->user(), ContributionAccess::SETTINGS), 403);
+            $before = ['status' => $campaign->status, 'registration_mode' => $campaign->registration_mode];
+            if ($operation === 'disable_link') {
+                abort_unless($campaign->registration_mode !== ContributionCampaign::REGISTRATION_PRIVATE, 409);
+                $campaign->registration_mode = ContributionCampaign::REGISTRATION_PRIVATE;
+            } else {
+                abort_unless(in_array($operation, ['pause', 'complete'], true), 400);
+                abort_unless(in_array($campaign->status, $operation === 'pause'
+                    ? [ContributionCampaign::STATUS_ACTIVE] : [ContributionCampaign::STATUS_ACTIVE, ContributionCampaign::STATUS_PAUSED], true), 409);
+                $campaign->status = $operation === 'pause' ? ContributionCampaign::STATUS_PAUSED : ContributionCampaign::STATUS_COMPLETED;
+            }
+            $campaign->save();
+            \App\Services\AuditLogService::record(
+                action: 'contribution.campaign_state_changed', subject: $campaign, eventId: $campaign->event_id,
+                description: 'Campaign management action: '.$operation,
+                oldValues: $before, newValues: ['status' => $campaign->status, 'registration_mode' => $campaign->registration_mode], userId: auth()->id(),
+            );
+            $this->campaign->refresh();
+        });
+        \Filament\Notifications\Notification::make()->title('Campaign updated')->success()->send();
     }
 
     protected function getViewData(): array

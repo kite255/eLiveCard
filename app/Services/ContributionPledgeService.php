@@ -116,14 +116,24 @@ class ContributionPledgeService
         });
     }
 
-    public function recordAdmin(ContributionRecipient $recipient, User $actor, mixed $amount, mixed $revision): ContributionPledge
+    public function recordAdmin(ContributionRecipient $recipient, User $actor, mixed $amount, mixed $revision, ?string $reason = null): ContributionPledge
     {
-        return DB::transaction(function () use ($recipient, $actor, $amount, $revision): ContributionPledge {
+        return DB::transaction(function () use ($recipient, $actor, $amount, $revision, $reason): ContributionPledge {
             [$campaign, $locked] = $this->lockRecipient($recipient);
             abort_unless(ContributionAccess::allows($campaign, $actor, ContributionAccess::PLEDGES), 403);
             abort_unless($campaign->acceptsPledges(), 404);
 
-            return $this->append($campaign, $locked, $amount, $revision, 'admin', $actor->id);
+            $reason = $reason === null ? null : trim($reason);
+            \Illuminate\Support\Facades\Validator::make(['reason' => $reason], ['reason' => ['nullable', 'string', 'max:500']])->validate();
+            $before = $locked->pledges()->latest('id')->first();
+            $pledge = $this->append($campaign, $locked, $amount, $revision, 'admin', $actor->id, $reason);
+            if ($before && $before->id !== $pledge->id) {
+                AuditLogService::record(action: 'contribution.pledge_adjusted', subject: $locked,
+                    eventId: $campaign->event_id, description: 'Administrative pledge adjustment.',
+                    oldValues: ['amount' => $before->amount], newValues: ['amount' => $pledge->amount, 'revision_id' => $pledge->id, 'reason' => $reason],
+                    userId: $actor->id);
+            }
+            return $pledge;
         });
     }
 
@@ -166,7 +176,7 @@ class ContributionPledgeService
         return [$campaign, $locked];
     }
 
-    private function append(ContributionCampaign $campaign, ContributionRecipient $recipient, mixed $amount, mixed $revision, string $source, ?int $actor): ContributionPledge
+    private function append(ContributionCampaign $campaign, ContributionRecipient $recipient, mixed $amount, mixed $revision, string $source, ?int $actor, ?string $reason = null): ContributionPledge
     {
         $amount = ContributionPledgeSettings::validateAmount($campaign, $amount);
         $revision = \Illuminate\Support\Facades\Validator::make(['revision' => $revision], [
@@ -186,6 +196,7 @@ class ContributionPledgeService
             'amount' => $amount,
             'source' => $source,
             'recorded_by' => $actor,
+            'reason' => $reason,
         ]);
     }
 }

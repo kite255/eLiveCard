@@ -189,6 +189,22 @@ class RecipientsRelationManager extends RelationManager
                         )->select('contribution_recipients.id');
                         return $query->whereIn('contribution_recipients.id', $matching);
                     }),
+                Tables\Filters\Filter::make('outstanding_only')->label('Outstanding balance only')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW))
+                    ->query(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->whereIn('contribution_recipients.id',
+                        app(\App\Services\ContributionReportService::class)->recipients(auth()->user(), $this->getOwnerRecord()->id)
+                            ->whereRaw('COALESCE(latest.amount, 0) > COALESCE(payment_totals.paid, 0)')->select('contribution_recipients.id'))),
+                Tables\Filters\Filter::make('pending_payments')->label('Pending payment verification')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW))
+                    ->query(fn (\Illuminate\Database\Eloquent\Builder $query) => $this->permitted(ContributionAccess::FINANCE_VIEW) ? $query->whereHas('payments', fn ($payments) => $payments->where('status', ContributionPayment::STATUS_PENDING)) : $query),
+                Tables\Filters\SelectFilter::make('registration_source')
+                    ->label('Registration source')->options(['public' => 'Self-registered', 'manual' => 'Manual / imported'])
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges())
+                    ->query(fn (\Illuminate\Database\Eloquent\Builder $query, array $data) => match ($data['value'] ?? null) {
+                        'public' => $query->whereNotNull('public_registered_at'),
+                        'manual' => $query->whereNull('public_registered_at'),
+                        default => $query,
+                    }),
                 Tables\Filters\SelectFilter::make('whatsapp_status')
                     ->label('WhatsApp delivery')
                     ->options(['sent' => 'Sent', 'delivered' => 'Delivered', 'read' => 'Read', 'failed' => 'Failed'])
@@ -336,7 +352,7 @@ class RecipientsRelationManager extends RelationManager
                             ? 'Payment recorded — pending verification' : 'Payment record saved')->success()->send();
                     }),
                 Tables\Actions\Action::make('record_pledge')
-                    ->label('Pledge')->modalHeading('Record Pledge')->tooltip('Record Pledge')->icon('heroicon-o-hand-raised')->button()->color('gray')
+                    ->label('Pledge')->modalHeading(fn (ContributionRecipient $record): string => $record->latestPledge ? 'Edit Pledge' : 'Record Pledge')->tooltip('Record or edit pledge')->icon('heroicon-o-hand-raised')->button()->color('gray')
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::PLEDGES) && $this->getOwnerRecord()->acceptsPledges())
                     ->fillForm(fn (ContributionRecipient $record): array => [
                         'amount' => ($record->latestPledge?->amount ?? 0) > 0 ? $record->latestPledge->amount : null,
@@ -345,10 +361,13 @@ class RecipientsRelationManager extends RelationManager
                     ->form([
                         Forms\Components\TextInput::make('amount')->label('Pledged amount')->prefix('TZS')
                             ->integer()->required()->minValue(1)->maxValue(ContributionCampaign::MAX_PLEDGE_AMOUNT),
+                        Forms\Components\Textarea::make('reason')->label('Reason for adjustment')->maxLength(500)
+                            ->visible(fn (ContributionRecipient $record): bool => $record->latestPledge !== null)
+                            ->required(fn (ContributionRecipient $record): bool => $record->latestPledge !== null),
                         Forms\Components\Hidden::make('revision'),
                     ])
                     ->action(function (ContributionRecipient $record, array $data): void {
-                        app(ContributionPledgeService::class)->recordAdmin($record, auth()->user(), $data['amount'], $data['revision']);
+                        app(ContributionPledgeService::class)->recordAdmin($record, auth()->user(), $data['amount'], $data['revision'], $data['reason'] ?? null);
                         Notification::make()->title('Pledge recorded')->success()->send();
                     }),
                 Tables\Actions\ActionGroup::make([
@@ -516,6 +535,40 @@ class RecipientsRelationManager extends RelationManager
                 ])->label('More')->icon('heroicon-o-ellipsis-vertical')->button()->color('gray'),
             ])
             ->bulkActions([
+                Tables\Actions\BulkAction::make('outstanding_reminders')
+                    ->label('Send Outstanding Reminders')->icon('heroicon-o-bell')
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->acceptsPledges())
+                    ->fillForm(fn (): array => ['language' => 'sw', 'channel' => 'sms', 'request_key' => (string) Str::uuid()])
+                    ->form([
+                        Forms\Components\Placeholder::make('details')->label('Selected contributors')
+                            ->content('Only selected recipients with a positive outstanding pledge will receive a reminder.'),
+                        Forms\Components\Select::make('channel')->options(['sms' => 'SMS', 'whatsapp' => 'WhatsApp'])->required(),
+                        Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])->required(),
+                        Forms\Components\Hidden::make('request_key'),
+                    ])
+                    ->modalDescription('Queue outstanding reminders for eligible selected contributors. Maximum 200 per operation. The current balance is checked before sending.')
+                    ->action(function (Collection $records, array $data): void {
+                        $this->authorizeCapability(ContributionAccess::COMMUNICATION);
+                        abort_unless(in_array($data['channel'], ['sms', 'whatsapp'], true), 422);
+                        if ($records->count() > 200) {
+                            throw ValidationException::withMessages(['channel' => 'Select at most 200 contributors.']);
+                        }
+                        $service = $data['channel'] === 'sms' ? app(\App\Services\ContributionSmsService::class) : app(\App\Services\ContributionWhatsAppService::class);
+                        $accepted = 0;
+                        foreach ($records as $record) {
+                            abort_unless($record->contribution_campaign_id === $this->getOwnerRecord()->id, 403);
+                            try {
+                                $service->enqueue($record, auth()->user(), [
+                                    'kind' => 'outstanding_reminder', 'language' => $data['language'], 'request_key' => $data['request_key'],
+                                ]);
+                                $accepted++;
+                            } catch (ValidationException) {
+                                // Eligibility, test-mode and duplicate protections stay in the send service.
+                            }
+                        }
+                        Notification::make()->title("Reminder requests accepted: {$accepted}; skipped: ".($records->count() - $accepted))
+                            ->body('Check Message History for delivery status.')->color($accepted ? 'success' : 'warning')->send();
+                    })->deselectRecordsAfterCompletion(),
                 Tables\Actions\BulkActionGroup::make([
                     Tables\Actions\BulkAction::make('sms_selected')
                         ->label('Send Selected SMS')->icon('heroicon-o-chat-bubble-left-right')
