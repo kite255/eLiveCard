@@ -29,7 +29,22 @@ class ContributionPledgeService
             abort_unless($campaign->supportsPledges(), 404);
 
             $token = self::newToken();
-            $locked->forceFill(['pledge_token_hash' => hash('sha256', $token), 'pledge_token_secret' => $token])->save();
+            $locked->forceFill(['pledge_token_hash' => hash('sha256', $token), 'pledge_token_secret' => $token, 'pledge_link_revoked_at' => null])->save();
+
+            return route('contribution.pledge.show', ['token' => $token]);
+        });
+    }
+
+    public function copyLink(ContributionRecipient $recipient, User $actor): string
+    {
+        return DB::transaction(function () use ($recipient, $actor): string {
+            [$campaign, $locked] = $this->lockRecipient($recipient);
+            abort_unless(ContributionAccess::allows($campaign, $actor, ContributionAccess::LINKS), 403);
+            abort_unless($campaign->supportsPledges(), 404);
+            $token = $locked->pledge_token_secret;
+            if (! $locked->pledge_token_hash || ! $token || ! hash_equals($locked->pledge_token_hash, hash('sha256', $token))) {
+                throw ValidationException::withMessages(['link' => 'No copyable pledge link. Generate or regenerate the link first.']);
+            }
 
             return route('contribution.pledge.show', ['token' => $token]);
         });
@@ -42,6 +57,10 @@ class ContributionPledgeService
             [$campaign, $locked] = $this->lockRecipient($recipient);
             abort_unless(ContributionAccess::allows($campaign, $actor, ContributionAccess::COMMUNICATION), 403);
             abort_unless($campaign->acceptsPledges(), 404);
+
+            if ($locked->pledge_link_revoked_at && ! $locked->pledge_token_hash) {
+                throw ValidationException::withMessages(['kind' => 'The pledge link was revoked. Generate a new link explicitly before sending.']);
+            }
 
             if ($locked->pledge_token_hash) {
                 $token = $locked->pledge_token_secret;
@@ -62,7 +81,9 @@ class ContributionPledgeService
         DB::transaction(function () use ($recipient, $actor): void {
             [$campaign, $locked] = $this->lockRecipient($recipient);
             abort_unless(ContributionAccess::allows($campaign, $actor, ContributionAccess::LINKS), 403);
-            $locked->forceFill(['pledge_token_hash' => null, 'pledge_token_secret' => null])->save();
+            $locked->forceFill(['pledge_token_hash' => null, 'pledge_token_secret' => null, 'pledge_link_revoked_at' => now()])->save();
+            $locked->messageSends()->where('kind', 'pledge_request')->where('status', 'queued')
+                ->update(['status' => 'skipped', 'error' => 'Pledge link revoked before sending.', 'updated_at' => now()]);
         });
     }
 
