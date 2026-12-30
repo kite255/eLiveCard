@@ -28,18 +28,43 @@
         </x-filament::section>
 
         @if ($section === 'overview')
-            @if ($publicRegistrationUrl)
+            @if ($canViewPublicRegistration)
                 <x-filament::section>
                     <x-slot name="heading">Public contribution link</x-slot>
+                    <div class="mb-3 flex flex-wrap items-center gap-2">
+                        <x-filament::badge :color="$publicRegistrationUrl ? 'success' : 'gray'">
+                            {{ $publicRegistrationUrl ? 'Public link available' : 'Registration unavailable' }}
+                        </x-filament::badge>
+                        <span class="text-sm text-gray-500 dark:text-gray-400">{{ \App\Models\ContributionCampaign::registrationModes()[$campaign->registration_mode] ?? 'Private' }}</span>
+                    </div>
+                    @if ($publicRegistrationUrl)
                     <p class="text-sm text-gray-500 dark:text-gray-400">Share this link with new contributors. They register themselves after SMS verification.</p>
                     @unless(config('contribution_messaging.public_otp_enabled') && (config('contribution_messaging.public_sms_driver') ?: config('services.sms.driver')) === 'http')
                         <p class="mt-2 text-sm text-warning-700">SMS verification is not configured for live delivery. Registration will remain unavailable until it is configured.</p>
+                    @else
+                        @unless(app()->environment('production') && config('contribution_messaging.public_otp_allow_live') && parse_url((string) config('app.url'), PHP_URL_HOST) === 'digital.elive.co.tz')
+                            <p class="mt-2 text-sm text-warning-700">Test mode: only the configured test phone can receive verification codes.</p>
+                        @endunless
                     @endunless
-                    <div class="mt-3 flex flex-wrap items-center gap-2">
-                        <input class="min-w-0 flex-1 rounded-lg border-gray-300 text-sm dark:bg-gray-800 dark:border-gray-700" aria-label="Public contribution link" readonly value="{{ $publicRegistrationUrl }}" onclick="this.select()">
+                    <div class="mt-3 flex flex-wrap items-center gap-2" x-data="{ copyStatus: '' }">
+                        <input x-ref="publicLink" class="min-w-0 flex-1 rounded-lg border-gray-300 text-sm dark:bg-gray-800 dark:border-gray-700" aria-label="Public contribution link" readonly value="{{ $publicRegistrationUrl }}" onclick="this.select()">
+                        <x-filament::button type="button" color="gray" icon="heroicon-o-clipboard-document" x-on:click="if (navigator.clipboard) { navigator.clipboard.writeText($refs.publicLink.value).then(() => copyStatus = 'Link copied').catch(() => { $refs.publicLink.select(); copyStatus = 'Link selected. Copy it manually.'; }); } else { $refs.publicLink.select(); copyStatus = 'Link selected. Copy it manually.'; }">Copy Link</x-filament::button>
                         <x-filament::button tag="a" :href="$publicRegistrationUrl" target="_blank" rel="noopener noreferrer">Open Public Page</x-filament::button>
                         <x-filament::button tag="a" color="gray" :href="route('contribution.public.qr', ['campaign' => $campaign->id])">Download QR</x-filament::button>
+                        <p class="w-full text-sm text-gray-500 dark:text-gray-400" role="status" x-text="copyStatus"></p>
                     </div>
+                    @elseif ($campaign->registration_mode === \App\Models\ContributionCampaign::REGISTRATION_PRIVATE)
+                        <p class="text-sm text-gray-600 dark:text-gray-300">This campaign is private. Choose Hybrid to keep manually registered contributors and allow new contributors to register themselves.</p>
+                        @if (isset($tabs['settings']))
+                            <x-filament::button tag="a" class="mt-3" :href="$tabs['settings'][1]">Configure Registration</x-filament::button>
+                            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">In Pledges &amp; payments, set Contributor registration to Hybrid and save. The campaign must also be active.</p>
+                        @endif
+                    @else
+                        <p class="text-sm text-gray-600 dark:text-gray-300">Registration is closed. The public link becomes available when this campaign is active.</p>
+                        @if (isset($tabs['settings']))
+                            <x-filament::button tag="a" class="mt-3" :href="$tabs['settings'][1]">Campaign Settings</x-filament::button>
+                        @endif
+                    @endif
                 </x-filament::section>
             @endif
             @if ($totals)

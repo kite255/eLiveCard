@@ -134,6 +134,8 @@ class ViewContributionCampaign extends Page
             'totals' => $totals,
             'contributorCount' => $this->section === 'overview' ? $this->campaign->recipients()->count() : null,
             'cardStats' => $cardStats,
+            'canViewPublicRegistration' => $this->section === 'overview' && $this->campaign->supportsPledges()
+                && $this->allows(ContributionAccess::LINKS),
             'publicRegistrationUrl' => $this->section === 'overview' && $this->campaign->acceptsPublicRegistrations()
                 && $this->allows(ContributionAccess::LINKS)
                 ? route('contribution.public.show', ['token' => $this->campaign->public_registration_token]) : null,
