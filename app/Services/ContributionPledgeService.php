@@ -82,7 +82,9 @@ class ContributionPledgeService
             [$campaign, $locked] = $this->lockRecipient($recipient);
             abort_unless(ContributionAccess::allows($campaign, $actor, ContributionAccess::LINKS), 403);
             $locked->forceFill(['pledge_token_hash' => null, 'pledge_token_secret' => null, 'pledge_link_revoked_at' => now()])->save();
-            $locked->messageSends()->where('kind', 'pledge_request')->where('status', 'queued')
+            $locked->messageSends()->where(function ($query): void {
+                $query->where('kind', 'pledge_request')->orWhere(fn ($card) => $card->where('kind', ContributionCardSendService::KIND)->where('template_layout', 'image_button'));
+            })->where('status', 'queued')
                 ->update(['status' => 'skipped', 'error' => 'Pledge link revoked before sending.', 'updated_at' => now()]);
         });
     }
