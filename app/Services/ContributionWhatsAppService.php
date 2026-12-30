@@ -26,13 +26,25 @@ class ContributionWhatsAppService
 
     public function enqueue(ContributionRecipient $recipient, User $actor, array $data): ContributionMessageSend
     {
+        return $this->prepareSend($recipient, $actor, $data, true);
+    }
+
+    public function sendImmediately(ContributionRecipient $recipient, User $actor, array $data): ContributionMessageSend
+    {
+        $send = $this->prepareSend($recipient, $actor, $data, false);
+        $this->process($send->id);
+        return $send->fresh();
+    }
+
+    private function prepareSend(ContributionRecipient $recipient, User $actor, array $data, bool $dispatch): ContributionMessageSend
+    {
         $data = Validator::make($data, [
             'kind' => ['required', Rule::in(array_keys(ContributionMessageSend::kinds()))],
             'language' => ['required', Rule::in(['sw', 'en'])],
             'request_key' => ['required', 'uuid'],
         ])->validate();
 
-        return DB::transaction(function () use ($recipient, $actor, $data): ContributionMessageSend {
+        return DB::transaction(function () use ($recipient, $actor, $data, $dispatch): ContributionMessageSend {
             $campaign = ContributionCampaign::query()->lockForUpdate()->findOrFail($recipient->contribution_campaign_id);
             $record = $campaign->recipients()->lockForUpdate()->findOrFail($recipient->id);
             abort_unless(ContributionAccess::allows($campaign, $actor->fresh(), ContributionAccess::COMMUNICATION), 403);
@@ -58,7 +70,9 @@ class ContributionWhatsAppService
                 'template_name' => $template, 'template_language' => $language, 'provider_sender_id' => $sender,
                 'template_layout' => $layout, 'button_base_url' => $buttonBase,
             ]));
-            SendContributionWhatsAppJob::dispatch($send->id)->afterCommit();
+            if ($dispatch) {
+                SendContributionWhatsAppJob::dispatch($send->id)->afterCommit();
+            }
             return $send;
         });
     }
