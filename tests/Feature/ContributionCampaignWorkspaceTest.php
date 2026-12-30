@@ -76,7 +76,8 @@ class ContributionCampaignWorkspaceTest extends TestCase
             ->assertSee('Private financial campaign')->assertSee('Messages')
             ->assertDontSee('Verified collected')->assertDontSee('TZS 123,456')
             ->assertDontSee('Campaign target');
-        Livewire::test(ViewContributionCampaign::class, ['record' => $other->id])->assertStatus(404);
+        $this->expectException(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
+        Livewire::test(ViewContributionCampaign::class, ['record' => $other->id]);
     }
 
     public function test_create_wizard_requires_explicit_mode_and_opens_workspace(): void
