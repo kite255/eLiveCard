@@ -169,14 +169,15 @@ class ContributionPublicRegistrationService
             ])->save();
 
             // Public submissions are pledges only. Historical payment claims remain reviewable.
-            app(ContributionPledgeService::class)->recordPublic($privateToken, $data['amount'], 0);
+            $pledge = app(ContributionPledgeService::class)->recordPublic($privateToken, $data['amount'], 0);
+            $summary = ['kind' => 'pledge', 'name' => $recipient->name, 'amount' => (int) $pledge->amount];
 
             if ($verified) {
-                return ['url' => route('contribution.pledge.show', ['token' => $privateToken]), 'kind' => $data['kind']];
+                return $summary + ['url' => route('contribution.pledge.show', ['token' => $privateToken])];
             }
 
             // The server retains this receipt for optional verification. Never send the bearer token to an unverified browser.
-            return ['kind' => $data['kind'], 'recipient_id' => $recipient->id, 'phone' => $data['phone'],
+            return $summary + ['recipient_id' => $recipient->id, 'phone' => $data['phone'],
                 'link_hash' => $recipient->pledge_token_hash];
         });
     }
@@ -205,7 +206,10 @@ class ContributionPublicRegistrationService
             }
             $recipient->forceFill(['phone_verified_at' => now()])->save();
 
-            return ['kind' => $receipt['kind'], 'url' => route('contribution.pledge.show', ['token' => $secret])];
+            return [
+                'kind' => $receipt['kind'], 'name' => $receipt['name'] ?? null, 'amount' => $receipt['amount'] ?? null,
+                'url' => route('contribution.pledge.show', ['token' => $secret]),
+            ];
         });
     }
 

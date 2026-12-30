@@ -192,7 +192,7 @@ class ContributionPublicRegistrationTest extends TestCase
         $this->assertSame(50000, $recipient->latestPledge->amount);
         $this->assertSame(0, $recipient->verified_payment_total);
         $private = route('contribution.pledge.show', ['token' => $recipient->pledge_token_secret]);
-        $this->get($show)->assertOk()->assertSee('Ahadi yako imehifadhiwa.')->assertSee('Thibitisha simu (hiari)')
+        $this->get($show)->assertOk()->assertSee('Ahadi yako ya mchango imepokelewa kwa mafanikio.')->assertSee('Thibitisha simu (hiari)')
             ->assertDontSee($private);
 
         // A duplicate or guessed identity must not release the existing bearer link.
@@ -200,6 +200,29 @@ class ContributionPublicRegistrationTest extends TestCase
             ->assertRedirect()->assertSessionHasErrors('registration')->assertSessionMissing('contribution_registration_receipt');
         $this->assertSame(1, $campaign->recipients()->count());
         $this->get($show)->assertOk()->assertDontSee($private);
+    }
+
+    public function test_thank_you_receipt_shows_saved_name_and_amount_only_in_submitters_session(): void
+    {
+        $campaign = $this->campaign(['require_public_otp' => false]);
+        $other = $this->campaign(['require_public_otp' => false]);
+        $token = $campaign->public_registration_token;
+        $show = route('contribution.public.show', ['token' => $token]);
+        $this->post(route('contribution.public.start', ['token' => $token]), $this->payload([
+            'name' => 'Example Contributor', 'amount' => 123456,
+        ]))->assertRedirect();
+        $recipient = $campaign->recipients()->sole();
+        $this->get($show.'?name=Other&amount=999999999')->assertOk()
+            ->assertSee('Asante sana!')->assertSee('Example Contributor')->assertSee('TZS 123,456')
+            ->assertSeeInOrder(['Nimemaliza', 'Thibitisha simu (hiari)'])->assertDontSee('999,999,999')
+            ->assertDontSee($recipient->pledge_token_secret)->assertDontSee('255754123456');
+        $this->get(route('contribution.public.show', ['token' => $other->public_registration_token]))
+            ->assertOk()->assertDontSee('Example Contributor')->assertDontSee('TZS 123,456');
+        $this->get($show.'?lang=en')->assertOk()->assertSee('Thank you!')->assertSee('Your pledged amount')->assertSee('TZS 123,456');
+        $this->post(route('contribution.public.restart', ['token' => $token]), ['new_submission' => 1])
+            ->assertRedirect()->assertSessionMissing('contribution_registration_receipt');
+        $this->get($show)->assertOk()->assertDontSee('Example Contributor')->assertDontSee('TZS 123,456');
+        $this->assertSame(123456, (int) $recipient->latestPledge->amount);
     }
 
     public function test_optional_phone_verification_releases_only_the_new_receipts_private_link(): void
@@ -217,6 +240,8 @@ class ContributionPublicRegistrationTest extends TestCase
             ->assertDontSee($recipient->pledge_token_secret);
         $this->post(route('contribution.public.verify', ['token' => $token]), ['code' => $code, 'recipient_id' => 9999])
             ->assertRedirect()->assertSessionHas('contribution_registration_success.url', route('contribution.pledge.show', ['token' => $recipient->pledge_token_secret]))
+            ->assertSessionHas('contribution_registration_success.name', 'New Contributor')
+            ->assertSessionHas('contribution_registration_success.amount', 50000)
             ->assertSessionMissing('contribution_registration_receipt');
         $this->assertNotNull($recipient->fresh()->phone_verified_at);
         $this->assertSame(1, $campaign->recipients()->count());
@@ -289,7 +314,9 @@ class ContributionPublicRegistrationTest extends TestCase
         $this->post(route('contribution.public.verify', ['token' => $token]), ['code' => $wrong])->assertSessionHasErrors('code');
         $this->assertSame(0, $campaign->recipients()->count());
         $this->post(route('contribution.public.verify', ['token' => $token]), ['code' => $code, 'amount' => 999999, 'phone' => '255754123457'])
-            ->assertRedirect()->assertSessionHas('contribution_registration_success.acknowledged', true);
+            ->assertRedirect()->assertSessionHas('contribution_registration_success.acknowledged', true)
+            ->assertSessionHas('contribution_registration_success.amount', 50000)
+            ->assertSessionHas('contribution_registration_success.name', 'New Contributor');
         $recipient = $campaign->recipients()->sole();
         $this->assertSame('255754123456', $recipient->phone);
         $this->assertNotNull($recipient->phone_verified_at);
