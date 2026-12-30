@@ -95,7 +95,9 @@ class RecipientsRelationManager extends RelationManager
             ->emptyStateHeading('No contributors yet')
             ->emptyStateDescription('Import an Excel file containing name and phone columns, or add a member manually.')
             ->columns([
-                Tables\Columns\TextColumn::make('name')->searchable()->sortable()->weight('bold'),
+                Tables\Columns\TextColumn::make('name')->searchable()->sortable()->weight('bold')
+                    ->extraHeaderAttributes(['class' => 'elive-contributor-name-header'])
+                    ->extraCellAttributes(['class' => 'elive-contributor-name-cell']),
                 Tables\Columns\TextColumn::make('phone')->searchable()->copyable(),
                 Tables\Columns\TextColumn::make('latestPledge.amount')
                     ->label('Pledged (TZS)')->numeric()->placeholder('No pledge')
@@ -114,14 +116,16 @@ class RecipientsRelationManager extends RelationManager
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW)),
                 Tables\Columns\TextColumn::make('generation_status')
                     ->label('Card')->badge()
-                    ->color(fn (string $state): string => $this->statusColor($state)),
+                    ->formatStateUsing(fn (?string $state): string => ucfirst(str_replace('_', ' ', $state ?: 'pending')))
+                    ->color(fn (?string $state): string => $this->statusColor((string) $state)),
                 Tables\Columns\TextColumn::make('whatsapp_status')
                     ->label('Delivery')
                     ->formatStateUsing(fn (?string $state): string => ucfirst(str_replace('_', ' ', $state ?: 'not sent')))
                     ->badge()
                     ->color(fn (?string $state): string => $this->statusColor((string) $state)),
                 Tables\Columns\TextColumn::make('sent_at')
-                    ->label('Sent At')->dateTime('d M Y, H:i')->placeholder('—'),
+                    ->label('Sent At')->dateTime('d M Y, H:i')->placeholder('—')
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('delivered_at')
                     ->label('Delivered At')->dateTime('d M Y, H:i')->placeholder('—')
                     ->toggleable(isToggledHiddenByDefault: true),
@@ -133,14 +137,15 @@ class RecipientsRelationManager extends RelationManager
                     ->limit(55)
                     ->wrap()
                     ->placeholder('—')
-                    ->tooltip(fn (ContributionRecipient $record): ?string => $record->last_reply_message),
+                    ->tooltip(fn (ContributionRecipient $record): ?string => $record->last_reply_message)
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('last_reply_at')
                     ->label('Reply At')->dateTime('d M Y, H:i')->placeholder('—')
                     ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('last_error')
                     ->label('Last Error')->limit(45)
                     ->tooltip(fn (ContributionRecipient $record): ?string => $record->last_error)
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('financial_status')
@@ -281,88 +286,8 @@ class RecipientsRelationManager extends RelationManager
                     }),
             ])
             ->actions([
-                Tables\Actions\Action::make('generate')
-                    ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
-                    ->visible(fn (): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards())
-                    ->label(fn (ContributionRecipient $record): string => $record->generation_status === ContributionRecipient::STATUS_GENERATED ? 'Regenerate' : ($record->generation_status === ContributionRecipient::STATUS_FAILED ? 'Retry Generation' : 'Generate'))
-                    ->icon('heroicon-o-photo')->color('warning')
-                    ->action(fn (ContributionRecipient $record) => $this->generateIndividualCard($record)),
-                Tables\Actions\Action::make('preview')
-                    ->icon('heroicon-o-eye')->url(fn (ContributionRecipient $record): ?string => $record->generated_card_url)
-                    ->openUrlInNewTab()->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && $record->generation_status === ContributionRecipient::STATUS_GENERATED && filled($record->generated_card_path)),
-                Tables\Actions\Action::make('download')
-                    ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
-                    ->label('Download')
-                    ->icon('heroicon-o-arrow-down-tray')
-                    ->color('info')
-                    ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && $record->generation_status === ContributionRecipient::STATUS_GENERATED && filled($record->generated_card_path))
-                    ->action(function (ContributionRecipient $record) {
-                        if (! Storage::disk('public')->exists($record->generated_card_path)) {
-                            Notification::make()
-                                ->title('Generated card file not found')
-                                ->body('Generate this card again, then retry the download.')
-                                ->danger()
-                                ->send();
-
-                            return null;
-                        }
-
-                        return Storage::disk('public')->download(
-                            $record->generated_card_path,
-                            app(ContributionCardDownloadService::class)->cardFileName($record),
-                        );
-                    }),
-                Tables\Actions\Action::make('send')
-                    ->label('Send Card')
-                    ->modalDescription(fn (): string => $this->getOwnerRecord()->supportsPledges() ? 'Send the personalized card with the pledge button using the assigned pledge-request template.' : 'Send the personalized contribution card via WhatsApp.')
-                    ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
-                    ->icon('heroicon-o-paper-airplane')->color('success')->requiresConfirmation()
-                    ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards()
-                        && $record->generation_status === ContributionRecipient::STATUS_GENERATED
-                        && ! ContributionCardSendService::previouslySubmitted($record) && $record->whatsapp_status !== 'failed')
-                    ->fillForm(fn (): array => ['request_key' => (string) Str::uuid(), 'language' => 'sw'])
-                    ->form(fn (): array => [...$this->cardLanguageFields(), Forms\Components\Hidden::make('request_key')])
-                    ->action(fn (ContributionRecipient $record, array $data) => $this->sendCard($record, $data, false)),
-                Tables\Actions\Action::make('resend_card')
-                    ->label('Resend Card')->icon('heroicon-o-arrow-path')->requiresConfirmation()
-                    ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
-                    ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards()
-                        && $record->generation_status === ContributionRecipient::STATUS_GENERATED
-                        && (ContributionCardSendService::previouslySubmitted($record) || $record->whatsapp_status === 'failed'))
-                    ->modalDescription(fn (): string => $this->getOwnerRecord()->supportsPledges() ? 'This will send another personalized card with a pledge button. Confirm the recipient and check Message History.' : 'This may send another card. Check Message History and confirm the recipient before resending.')
-                    ->fillForm(fn (): array => ['request_key' => (string) Str::uuid(), 'language' => 'sw'])
-                    ->form(fn (): array => [...$this->cardLanguageFields(), Forms\Components\Hidden::make('request_key')])
-                    ->action(fn (ContributionRecipient $record, array $data) => $this->sendCard($record, $data, true)),
-                Tables\Actions\Action::make('send_contribution_sms')
-                    ->label('Send SMS')->icon('heroicon-o-chat-bubble-left-right')
-                    ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->status === ContributionCampaign::STATUS_ACTIVE)
-                    ->fillForm(fn (): array => ['language' => 'sw', 'request_key' => (string) Str::uuid()])
-                    ->form(fn (): array => $this->smsFormFields(false))
-                    ->modalDescription('Send to this contributor using their saved phone number. Only verified payments are included.')
-                    ->modalSubmitActionLabel('Send SMS')
-                    ->action(function (ContributionRecipient $record, array $data): void {
-                        $this->authorizeCapability(ContributionAccess::COMMUNICATION);
-                        $this->sendIndividualMessage($record, $data, 'SMS');
-                    }),
-                Tables\Actions\Action::make('send_contribution_whatsapp')
-                    ->label('Send WhatsApp')->icon('heroicon-o-chat-bubble-left-right')
-                    ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->acceptsPledges())
-                    ->fillForm(fn (): array => ['language' => 'sw', 'request_key' => (string) Str::uuid()])
-                    ->form([
-                        Forms\Components\Select::make('kind')->label('Message type')
-                            ->options(fn (ContributionRecipient $record): array => app(\App\Services\ContributionSmsService::class)->eligibleKinds($this->getOwnerRecord(), $record))
-                            ->helperText('Only message types applicable to this contributor are shown.')->required(),
-                        Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])->required(),
-                        Forms\Components\Hidden::make('request_key'),
-                    ])
-                    ->modalDescription('Send an approved WhatsApp template to this contributor. Only verified payments are included.')
-                    ->modalSubmitActionLabel('Send WhatsApp')
-                    ->action(function (ContributionRecipient $record, array $data): void {
-                        $this->authorizeCapability(ContributionAccess::COMMUNICATION);
-                        $this->sendIndividualMessage($record, $data, 'WhatsApp');
-                    }),
                 Tables\Actions\Action::make('record_payment')
-                    ->label('Record Payment')->icon('heroicon-o-banknotes')
+                    ->label('Record Payment')->icon('heroicon-o-banknotes')->button()->color('primary')
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::PAYMENTS) && $this->getOwnerRecord()->acceptsPledges())
                     ->fillForm(fn (): array => ['payment_date' => today()->toDateString(), 'request_key' => (string) Str::uuid()])
                     ->form([
@@ -385,7 +310,7 @@ class RecipientsRelationManager extends RelationManager
                             ? 'Payment recorded — pending verification' : 'Payment record saved')->success()->send();
                     }),
                 Tables\Actions\Action::make('record_pledge')
-                    ->label('Record Pledge')->icon('heroicon-o-hand-raised')
+                    ->label('Record Pledge')->icon('heroicon-o-hand-raised')->button()->color('gray')
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::PLEDGES) && $this->getOwnerRecord()->acceptsPledges())
                     ->fillForm(fn (ContributionRecipient $record): array => [
                         'amount' => ($record->latestPledge?->amount ?? 0) > 0 ? $record->latestPledge->amount : null,
@@ -401,6 +326,90 @@ class RecipientsRelationManager extends RelationManager
                         Notification::make()->title('Pledge recorded')->success()->send();
                     }),
                 Tables\Actions\ActionGroup::make([
+                    Tables\Actions\Action::make('send')
+                        ->label('Send Card')
+                        ->modalDescription(fn (): string => $this->getOwnerRecord()->supportsPledges() ? 'Send the personalized card with the pledge button using the assigned pledge-request template.' : 'Send the personalized contribution card via WhatsApp.')
+                        ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
+                        ->icon('heroicon-o-paper-airplane')->color('success')->requiresConfirmation()
+                        ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards()
+                            && $record->generation_status === ContributionRecipient::STATUS_GENERATED
+                            && ! ContributionCardSendService::previouslySubmitted($record) && $record->whatsapp_status !== 'failed')
+                        ->fillForm(fn (): array => ['request_key' => (string) Str::uuid(), 'language' => 'sw'])
+                        ->form(fn (): array => [...$this->cardLanguageFields(), Forms\Components\Hidden::make('request_key')])
+                        ->action(fn (ContributionRecipient $record, array $data) => $this->sendCard($record, $data, false)),
+                    Tables\Actions\Action::make('resend_card')
+                        ->label('Resend Card')->icon('heroicon-o-arrow-path')->requiresConfirmation()
+                        ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
+                        ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards()
+                            && $record->generation_status === ContributionRecipient::STATUS_GENERATED
+                            && (ContributionCardSendService::previouslySubmitted($record) || $record->whatsapp_status === 'failed'))
+                        ->modalDescription(fn (): string => $this->getOwnerRecord()->supportsPledges() ? 'This will send another personalized card with a pledge button. Confirm the recipient and check Message History.' : 'This may send another card. Check Message History and confirm the recipient before resending.')
+                        ->fillForm(fn (): array => ['request_key' => (string) Str::uuid(), 'language' => 'sw'])
+                        ->form(fn (): array => [...$this->cardLanguageFields(), Forms\Components\Hidden::make('request_key')])
+                        ->action(fn (ContributionRecipient $record, array $data) => $this->sendCard($record, $data, true)),
+                    Tables\Actions\Action::make('send_contribution_sms')
+                        ->label('Send SMS')->icon('heroicon-o-chat-bubble-left-right')
+                        ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->status === ContributionCampaign::STATUS_ACTIVE)
+                        ->fillForm(fn (): array => ['language' => 'sw', 'request_key' => (string) Str::uuid()])
+                        ->form(fn (): array => $this->smsFormFields(false))
+                        ->modalDescription('Send to this contributor using their saved phone number. Only verified payments are included.')
+                        ->modalSubmitActionLabel('Send SMS')
+                        ->action(function (ContributionRecipient $record, array $data): void {
+                            $this->authorizeCapability(ContributionAccess::COMMUNICATION);
+                            $this->sendIndividualMessage($record, $data, 'SMS');
+                        }),
+                    Tables\Actions\Action::make('send_contribution_whatsapp')
+                        ->label('Send WhatsApp')->icon('heroicon-o-chat-bubble-left-right')
+                        ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->acceptsPledges())
+                        ->fillForm(fn (): array => ['language' => 'sw', 'request_key' => (string) Str::uuid()])
+                        ->form([
+                            Forms\Components\Select::make('kind')->label('Message type')
+                                ->options(fn (ContributionRecipient $record): array => app(\App\Services\ContributionSmsService::class)->eligibleKinds($this->getOwnerRecord(), $record))
+                                ->helperText('Only message types applicable to this contributor are shown.')->required(),
+                            Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])->required(),
+                            Forms\Components\Hidden::make('request_key'),
+                        ])
+                        ->modalDescription('Send an approved WhatsApp template to this contributor. Only verified payments are included.')
+                        ->modalSubmitActionLabel('Send WhatsApp')
+                        ->action(function (ContributionRecipient $record, array $data): void {
+                            $this->authorizeCapability(ContributionAccess::COMMUNICATION);
+                            $this->sendIndividualMessage($record, $data, 'WhatsApp');
+                        }),
+                ])->label('Send')->icon('heroicon-o-chat-bubble-left-right')->button()->color('gray'),
+                Tables\Actions\ActionGroup::make([
+                    Tables\Actions\ActionGroup::make([
+                        Tables\Actions\Action::make('generate')
+                            ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
+                            ->visible(fn (): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards())
+                            ->label(fn (ContributionRecipient $record): string => $record->generation_status === ContributionRecipient::STATUS_GENERATED ? 'Regenerate' : ($record->generation_status === ContributionRecipient::STATUS_FAILED ? 'Retry Generation' : 'Generate'))
+                            ->icon('heroicon-o-photo')->color('warning')
+                            ->action(fn (ContributionRecipient $record) => $this->generateIndividualCard($record)),
+                        Tables\Actions\Action::make('preview')
+                            ->icon('heroicon-o-eye')->url(fn (ContributionRecipient $record): ?string => $record->generated_card_url)
+                            ->openUrlInNewTab()->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && $record->generation_status === ContributionRecipient::STATUS_GENERATED && filled($record->generated_card_path)),
+                        Tables\Actions\Action::make('download')
+                            ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
+                            ->label('Download')
+                            ->icon('heroicon-o-arrow-down-tray')
+                            ->color('info')
+                            ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::CARDS) && $this->getOwnerRecord()->supportsCards() && $record->generation_status === ContributionRecipient::STATUS_GENERATED && filled($record->generated_card_path))
+                            ->action(function (ContributionRecipient $record) {
+                                if (! Storage::disk('public')->exists($record->generated_card_path)) {
+                                    Notification::make()
+                                        ->title('Generated card file not found')
+                                        ->body('Generate this card again, then retry the download.')
+                                        ->danger()
+                                        ->send();
+
+                                    return null;
+                                }
+
+                                return Storage::disk('public')->download(
+                                    $record->generated_card_path,
+                                    app(ContributionCardDownloadService::class)->cardFileName($record),
+                                );
+                            }),
+                    ])->dropdown(false),
                     Tables\Actions\ActionGroup::make([
                     Tables\Actions\Action::make('cancel_pledge')
                         ->label('Cancel Pledge')->icon('heroicon-o-x-circle')->color('danger')
@@ -478,7 +487,7 @@ class RecipientsRelationManager extends RelationManager
                             }
                         }),
                     ])->dropdown(false),
-                ])->label('More')->icon('heroicon-o-chevron-down')->button()->color('gray'),
+                ])->label('More')->icon('heroicon-o-ellipsis-vertical')->button()->color('gray'),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([

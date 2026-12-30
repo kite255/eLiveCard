@@ -75,6 +75,42 @@ class ContributionMoreActionsTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_compact_action_groups_preserve_finance_card_and_messaging_permissions(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        $this->actingAs($owner);
+        Filament::setCurrentPanel(Filament::getPanel('contributions'));
+        $campaign = ContributionCampaign::create(['created_by' => $owner->id, 'name' => 'Full campaign',
+            'mode' => ContributionCampaign::MODE_FULL, 'template_image' => 'cards/template.png',
+            'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $recipient = $campaign->recipients()->create(['name' => 'Test Member', 'phone' => '255754123456']);
+        $panel = Livewire::test(RecipientsRelationManager::class, [
+            'ownerRecord' => $campaign, 'pageClass' => EditContributionCampaign::class,
+        ]);
+        $panel->assertTableActionVisible('record_payment', $recipient)
+            ->assertTableActionVisible('record_pledge', $recipient)
+            ->assertTableActionVisible('send_contribution_sms', $recipient)
+            ->assertTableActionVisible('send_contribution_whatsapp', $recipient)
+            ->assertTableActionVisible('generate', $recipient)
+            ->assertTableActionHidden('preview', $recipient)
+            ->assertTableActionHidden('download', $recipient)
+            ->assertTableActionHidden('send', $recipient)
+            ->assertTableActionHidden('resend_card', $recipient)
+            ->assertSee('elive-contributor-name-header', false)
+            ->assertSee('elive-contributor-name-cell', false);
+
+        $viewer = User::factory()->create(['role' => User::ROLE_CONTRIBUTION_STAFF, 'is_active' => true]);
+        app(\App\Services\ContributionCommitteeService::class)->assign($campaign, $owner, ['email' => $viewer->email, 'role' => 'viewer']);
+        $this->actingAs($viewer);
+        Livewire::test(RecipientsRelationManager::class, [
+            'ownerRecord' => $campaign, 'pageClass' => EditContributionCampaign::class,
+        ])->assertTableActionHidden('record_payment', $recipient)
+            ->assertTableActionHidden('record_pledge', $recipient)
+            ->assertTableActionHidden('send_contribution_sms', $recipient)
+            ->assertTableActionHidden('send_contribution_whatsapp', $recipient)
+            ->assertTableActionHidden('generate', $recipient);
+    }
+
     public function test_more_menu_link_and_delete_actions_follow_contributor_state(): void
     {
         $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
