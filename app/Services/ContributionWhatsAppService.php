@@ -170,6 +170,22 @@ class ContributionWhatsAppService
         return ltrim($phone, '+');
     }
 
+    /** Preview template parameters without submitting, generating links, or exposing provider credentials. */
+    public function outstandingReminderPreview(ContributionCampaign $campaign, ContributionRecipient $recipient, string $language): string
+    {
+        try {
+            [$template, $code] = $this->definition($campaign, 'outstanding_reminder', $language);
+            $label = "Approved template: {$template} ({$code}).";
+        } catch (ValidationException) {
+            $label = 'WhatsApp template or delivery configuration is not ready.';
+        }
+
+        $clean = fn (string $text): string => trim(preg_replace('/\\s+/u', ' ', $text) ?? '');
+        return $label.' Parameter 1: '.$clean($recipient->name).' · Parameter 2: '.$clean($campaign->name)
+            .' · Parameter 3: '.number_format($recipient->outstanding_amount)
+            .'. Meta supplies the approved message wording; values are checked again before sending.';
+    }
+
     /** Resolve the same assigned pledge-request template for a personalized card. */
     public function pledgeCardDefinition(ContributionCampaign $campaign, ContributionRecipient $recipient, string $language): array
     {

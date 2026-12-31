@@ -645,28 +645,15 @@ class RecipientsRelationManager extends RelationManager
                     ->label('Send Outstanding Reminders')->icon('heroicon-o-bell')
                     ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->acceptsPledges())
                     ->fillForm(fn (): array => ['language' => 'sw', 'channel' => 'sms', 'request_key' => (string) Str::uuid()])
-                    ->form([
-                        Forms\Components\Placeholder::make('details')->label('Selected contributors')
-                            ->content('Only selected recipients with a positive outstanding pledge will receive a reminder.'),
-                        Forms\Components\Select::make('channel')->options(['sms' => 'SMS', 'whatsapp' => 'WhatsApp'])->required()->live(),
-                        Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])->required()->live(),
-                        Forms\Components\Placeholder::make('message_preview')->label('Message preview')
-                            ->content(fn (Forms\Get $get): string => $get('channel') === 'whatsapp'
-                                ? 'WhatsApp uses the configured approved template; actual wording may differ. Example: '.\App\Services\ContributionSmsService::defaultTemplate('outstanding_reminder', $get('language'))
-                                : \App\Services\ContributionSmsService::defaultTemplate('outstanding_reminder', $get('language'))),
-                        Forms\Components\Hidden::make('request_key'),
-                    ])
+                    ->form(fn (Collection $records): array => $this->outstandingReminderFields($records))
                     ->modalDescription(function (Collection $records): string {
-                        $this->authorizeCapability(ContributionAccess::COMMUNICATION);
+                        $eligible = $this->outstandingReminderRecipients($records);
                         $selected = $records->count();
                         if ($selected > 200) {
                             return "Selected: {$selected}. Select at most 200 contributors.";
                         }
-                        $eligible = $this->getOwnerRecord()->recipients()->whereKey($records->pluck('id')->all())
-                            ->with('latestPledge')->withSum('verifiedPayments', 'amount')->get()
-                            ->filter(fn (ContributionRecipient $record): bool => $record->outstanding_amount > 0)->count();
 
-                        return "Selected: {$selected} · With outstanding balance: {$eligible}. Eligibility and delivery settings are checked again before sending.";
+                        return "Selected: {$selected} · With outstanding balance: ".$eligible->count().". Eligibility and delivery settings are checked again before sending.";
                     })
                     ->modalSubmitActionLabel('Queue Reminders')
                     ->action(function (Collection $records, array $data): void {
@@ -675,6 +662,7 @@ class RecipientsRelationManager extends RelationManager
                         if ($records->count() > 200) {
                             throw ValidationException::withMessages(['channel' => 'Select at most 200 contributors.']);
                         }
+                        $this->confirmSharedReminderPhones($records, $data);
                         $service = $data['channel'] === 'sms' ? app(\App\Services\ContributionSmsService::class) : app(\App\Services\ContributionWhatsAppService::class);
                         $accepted = 0;
                         foreach ($records as $record) {
@@ -696,12 +684,15 @@ class RecipientsRelationManager extends RelationManager
                         ->label('Send Selected SMS')->icon('heroicon-o-chat-bubble-left-right')
                         ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->status === ContributionCampaign::STATUS_ACTIVE)
                         ->fillForm(fn (): array => ['language' => 'sw', 'request_key' => (string) Str::uuid()])
-                        ->form(fn (): array => $this->smsFormFields(true))
+                        ->form(fn (Collection $records): array => [...$this->smsFormFields(true), ...$this->sharedReminderPhoneFields($this->outstandingReminderRecipients($records), true)])
                         ->modalDescription('Queue eligible selected contributors only. Maximum 200 per operation.')
                         ->action(function (Collection $records, array $data): void {
                             $this->authorizeCapability(ContributionAccess::COMMUNICATION);
                             if ($records->count() > 200) {
                                 throw ValidationException::withMessages(['kind' => 'Select at most 200 contributors.']);
+                            }
+                            if (($data['kind'] ?? null) === 'outstanding_reminder') {
+                                $this->confirmSharedReminderPhones($records, $data);
                             }
                             $accepted = 0;
                             $skipped = 0;
@@ -722,16 +713,20 @@ class RecipientsRelationManager extends RelationManager
                         ->label('Send Selected WhatsApp')->icon('heroicon-o-chat-bubble-left-right')
                         ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION) && $this->getOwnerRecord()->acceptsPledges())
                         ->fillForm(fn (): array => ['language' => 'sw', 'request_key' => (string) Str::uuid()])
-                        ->form([
-                            Forms\Components\Select::make('kind')->options(\App\Models\ContributionMessageSend::kinds())->required(),
+                        ->form(fn (Collection $records): array => [
+                            Forms\Components\Select::make('kind')->options(\App\Models\ContributionMessageSend::kinds())->required()->live(),
                             Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])->required(),
                             Forms\Components\Hidden::make('request_key'),
+                            ...$this->sharedReminderPhoneFields($this->outstandingReminderRecipients($records), true),
                         ])
                         ->modalDescription('Queue eligible selected contributors only. Maximum 200 per operation.')
                         ->action(function (Collection $records, array $data): void {
                             $this->authorizeCapability(ContributionAccess::COMMUNICATION);
                             if ($records->count() > 200) {
                                 throw ValidationException::withMessages(['kind' => 'Select at most 200 contributors.']);
+                            }
+                            if (($data['kind'] ?? null) === 'outstanding_reminder') {
+                                $this->confirmSharedReminderPhones($records, $data);
                             }
                             $accepted = 0;
                             $skipped = 0;
@@ -794,6 +789,82 @@ class RecipientsRelationManager extends RelationManager
             && ! ($record->message_sends_exists ?? $record->messageSends()->exists())
             && ! ContributionCardSendService::previouslySubmitted($record)
             && $record->whatsapp_status !== 'failed';
+    }
+
+    private function outstandingReminderRecipients(Collection $records): Collection
+    {
+        $this->authorizeCapability(ContributionAccess::COMMUNICATION);
+        if ($records->count() > 200 || ! $this->getOwnerRecord()->fresh()?->acceptsPledges()) {
+            return collect();
+        }
+
+        return $this->getOwnerRecord()->recipients()->whereKey($records->pluck('id')->all())
+            ->with('latestPledge')->withSum('verifiedPayments', 'amount')->orderBy('id')->get()
+            ->filter(fn (ContributionRecipient $record): bool => $record->outstanding_amount > 0)->values();
+    }
+
+    private function sharedReminderPhones(Collection $eligible): Collection
+    {
+        return $eligible->map(fn (ContributionRecipient $record): ?string => WhatsAppPhone::normalize($record->phone))
+            ->filter()->countBy()->filter(fn (int $count): bool => $count > 1);
+    }
+
+    private function sharedReminderPhoneFields(Collection $eligible, bool $conditional = false): array
+    {
+        $shared = $this->sharedReminderPhones($eligible);
+        $visible = fn (Forms\Get $get): bool => $shared->isNotEmpty()
+            && (! $conditional || $get('kind') === 'outstanding_reminder');
+
+        return [
+            Forms\Components\Placeholder::make('shared_phone_warning')->label('Shared phone numbers')
+                ->content($shared->sum().' eligible contributors share '.$shared->count().' phone number(s). Each contributor has a separate pledge and may receive a separate reminder on the same phone.')
+                ->visible($visible),
+            Forms\Components\Checkbox::make('confirm_shared_phones')->label('I understand that shared phones may receive multiple reminders')
+                ->default(false)->visible($visible)
+                ->rules(fn (Forms\Get $get): array => $visible($get) ? ['accepted'] : []),
+        ];
+    }
+
+    private function confirmSharedReminderPhones(Collection $records, array $data): void
+    {
+        if ($this->sharedReminderPhones($this->outstandingReminderRecipients($records))->isNotEmpty()
+            && ! ($data['confirm_shared_phones'] ?? false)) {
+            throw ValidationException::withMessages(['confirm_shared_phones' => 'Confirm shared phone numbers before queueing reminders.']);
+        }
+    }
+
+    private function outstandingReminderFields(Collection $records): array
+    {
+        $eligible = $this->outstandingReminderRecipients($records);
+        return [
+            Forms\Components\Select::make('channel')->options(['sms' => 'SMS', 'whatsapp' => 'WhatsApp'])->required()->live(),
+            Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])->required()->live(),
+            ...$this->sharedReminderPhoneFields($eligible),
+            Forms\Components\Select::make('preview_recipient')->label('Preview contributor')
+                ->options($eligible->mapWithKeys(fn (ContributionRecipient $record): array => [$record->id => $record->name.' — #'.$record->id])->all())
+                ->placeholder('First eligible contributor')->searchable()->live()->dehydrated(false)
+                ->visible(fn (): bool => $this->permitted(ContributionAccess::FINANCE_VIEW) && $eligible->isNotEmpty()),
+            Forms\Components\Placeholder::make('message_preview')->label('Message preview')
+                ->content(function (Forms\Get $get) use ($eligible): string {
+                    $template = \App\Services\ContributionSmsService::defaultTemplate('outstanding_reminder', $get('language'));
+                    if (! $this->permitted(ContributionAccess::FINANCE_VIEW)) {
+                        return $get('channel') === 'whatsapp'
+                            ? 'Approved WhatsApp template uses contributor, campaign and balance variables. Personalized amounts are restricted to finance viewers.'
+                            : $template;
+                    }
+                    $recipient = $eligible->firstWhere('id', $get('preview_recipient')) ?? $eligible->first();
+                    if (! $recipient) {
+                        return 'No eligible contributor selected.';
+                    }
+                    $campaign = $this->getOwnerRecord()->fresh();
+                    if ($get('channel') === 'whatsapp') {
+                        return app(\App\Services\ContributionWhatsAppService::class)->outstandingReminderPreview($campaign, $recipient, $get('language') ?: 'sw');
+                    }
+                    return app(\App\Services\ContributionSmsService::class)->renderTemplate($template, $campaign, $recipient)
+                        .' (Current values; rechecked before sending.)';
+                }),
+            Forms\Components\Hidden::make('request_key'),
+        ];
     }
 
     private function smsFormFields(bool $bulk): array
