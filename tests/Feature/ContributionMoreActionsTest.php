@@ -192,4 +192,57 @@ class ContributionMoreActionsTest extends TestCase
         $this->assertSame(0, $recipient->payments()->count());
     }
 
+    public function test_status_counts_and_quick_filters_cover_every_contributor(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        $this->actingAs($owner);
+        Filament::setCurrentPanel(Filament::getPanel('contributions'));
+        $campaign = ContributionCampaign::create(['created_by' => $owner->id, 'name' => 'Fund',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $other = ContributionCampaign::create(['created_by' => $owner->id, 'name' => 'Other Fund',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $members = collect(['Empty', 'Unpaid', 'Partial', 'Settled', 'Exceeded', 'Direct', 'Cancelled'])
+            ->mapWithKeys(fn (string $name) => [$name => $campaign->recipients()->create(['name' => $name, 'phone' => '255754123456'])]);
+        $foreign = $other->recipients()->create(['name' => 'Foreign', 'phone' => '255754123456']);
+        $pledges = app(ContributionPledgeService::class);
+        $payments = app(\App\Services\ContributionPaymentService::class);
+        foreach (['Unpaid', 'Partial', 'Settled', 'Exceeded', 'Cancelled'] as $name) {
+            $pledges->recordAdmin($members[$name], $owner, 10000, 0);
+        }
+        $pledges->cancelAdmin($members['Cancelled'], $owner, $members['Cancelled']->fresh()->latestPledge->id);
+        foreach (['Partial' => 5000, 'Settled' => 10000, 'Exceeded' => 15000, 'Direct' => 5000] as $name => $amount) {
+            $payments->record($members[$name], $owner, [
+                'amount' => $amount, 'method' => 'cash', 'payment_date' => today()->toDateString(), 'request_key' => (string) Str::uuid(),
+            ]);
+        }
+        $panel = Livewire::test(RecipientsRelationManager::class, [
+            'ownerRecord' => $campaign, 'pageClass' => EditContributionCampaign::class,
+        ]);
+        $panel->assertSee('7 contributors')
+            ->assertSee('No pledge · 1')
+            ->assertSee('Unpaid · 1')
+            ->assertSee('Partially paid · 1')
+            ->assertSee('Settled · 2')
+            ->assertSee('Direct · 1')
+            ->assertSee('Cancelled · 1')
+            ->assertSee('+255 754 123 456')
+            ->call('applyContributorStatusFilter', 'settled_all')
+            ->assertSet('tableFilters.financial_status.value', 'settled_all')
+            ->assertCanSeeTableRecords([$members['Settled'], $members['Exceeded']])
+            ->assertCanNotSeeTableRecords([$members['Unpaid'], $members['Direct'], $foreign])
+            ->call('applyContributorStatusFilter', 'direct')
+            ->assertCanSeeTableRecords([$members['Direct']])
+            ->assertCanNotSeeTableRecords([$members['Settled'], $foreign])
+            ->call('applyContributorStatusFilter', 'cancelled')
+            ->assertCanSeeTableRecords([$members['Cancelled']])
+            ->assertCanNotSeeTableRecords([$members['Empty'], $foreign])
+            ->call('applyContributorStatusFilter', 'all')
+            ->assertCanSeeTableRecords($members->values())
+            ->assertCanNotSeeTableRecords([$foreign])
+            ->filterTable('financial_status', 'unpaid')
+            ->assertCanSeeTableRecords([$members['Unpaid']])
+            ->assertCanNotSeeTableRecords([$members['Settled'], $foreign]);
+        $this->assertSame('255754123456', $members['Empty']->fresh()->phone);
+    }
+
 }
