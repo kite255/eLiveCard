@@ -104,6 +104,7 @@
                         'Total pledged' => $tzs($totals->pledged),
                         'Verified collected' => $tzs($totals->paid),
                         'Outstanding pledges' => $tzs($totals->outstanding),
+                        'Excess contributions' => $tzs($totals->excess),
                     ];
                     $counts = [
                         'Contributors' => $totals->contributors,

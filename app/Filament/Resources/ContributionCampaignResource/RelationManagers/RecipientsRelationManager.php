@@ -83,6 +83,37 @@ class RecipientsRelationManager extends RelationManager
         };
     }
 
+    private function hasSharedPhone(?string $state, ?Model $record = null): bool
+    {
+        $phone = WhatsAppPhone::normalize((string) $state);
+
+        return $phone && $this->getOwnerRecord()->recipients()
+            ->where('phone', $phone)
+            ->when($record instanceof ContributionRecipient && $record->exists,
+                fn ($query) => $query->where('id', '!=', $record->getKey()))
+            ->exists();
+    }
+
+    private function confirmSharedPhone(array $data, ?ContributionRecipient $record = null): array
+    {
+        $phone = WhatsAppPhone::normalize((string) ($data['phone'] ?? ''));
+        if ($phone !== $record?->phone && $this->hasSharedPhone($phone, $record)
+            && ! ($data['confirm_shared_phone'] ?? false)) {
+            throw ValidationException::withMessages(['confirm_shared_phone' => 'Confirm that these contributors intentionally share a phone.']);
+        }
+
+        unset($data['confirm_shared_phone']);
+        return $data;
+    }
+
+    private function sharedPhoneQuery(): \Illuminate\Database\Query\Builder
+    {
+        return \Illuminate\Support\Facades\DB::table('contribution_recipients as shared')
+            ->whereColumn('shared.contribution_campaign_id', 'contribution_recipients.contribution_campaign_id')
+            ->whereColumn('shared.phone', 'contribution_recipients.phone')
+            ->whereColumn('shared.id', '!=', 'contribution_recipients.id');
+    }
+
     public function form(Form $form): Form
     {
         return $form->schema([
@@ -91,12 +122,7 @@ class RecipientsRelationManager extends RelationManager
             Forms\Components\TextInput::make('phone')
                 ->label('Phone Number')->tel()->required()->maxLength(32)->live(onBlur: true)
                 ->helperText(function (?string $state, ?Model $record): string {
-                    $phone = WhatsAppPhone::normalize($state);
-                    if ($phone && $this->getOwnerRecord()->recipients()
-                        ->where('phone', $phone)
-                        ->when($record instanceof ContributionRecipient && $record->exists,
-                            fn ($query) => $query->where('id', '!=', $record->getKey()))
-                        ->exists()) {
+                    if ($this->hasSharedPhone($state, $record)) {
                         return 'Another contributor in this campaign uses this number. You may continue if they intentionally share a phone.';
                     }
 
@@ -113,6 +139,12 @@ class RecipientsRelationManager extends RelationManager
                     return WhatsAppPhone::normalize($state)
                         ?? (string) $state;
                 }),
+            Forms\Components\Checkbox::make('confirm_shared_phone')
+                ->label('I confirm these contributors intentionally share a phone number')
+                ->default(false)->rule('accepted')
+                ->visible(fn (Forms\Get $get, ?Model $record): bool => $this->hasSharedPhone($get('phone'), $record)
+                    && WhatsAppPhone::normalize((string) $get('phone')) !== ($record instanceof ContributionRecipient ? $record->phone : null))
+                ->columnSpanFull(),
         ])->columns(2);
     }
 
@@ -146,7 +178,9 @@ class RecipientsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->with('latestPledge')->withSum('verifiedPayments', 'amount')->withExists(['payments', 'messageSends', 'publicPaymentClaims']))
+            ->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->with('latestPledge')->withSum('verifiedPayments', 'amount')->withExists(['payments', 'messageSends', 'publicPaymentClaims'])
+                ->addSelect(['shared_phone_count' => $this->sharedPhoneQuery()->selectRaw('COUNT(*)')])
+                ->with($this->permitted(ContributionAccess::COMMUNICATION) ? ['latestSmsSend', 'latestWhatsAppSend'] : []))
             ->defaultSort('created_at', 'desc')
             ->description(function (): ?\Illuminate\Contracts\Support\Htmlable {
                 if (! $this->getOwnerRecord()->supportsPledges() || ! $this->permitted(ContributionAccess::FINANCE_VIEW)) {
@@ -171,7 +205,8 @@ class RecipientsRelationManager extends RelationManager
             ->emptyStateDescription('Import an Excel file containing name and phone columns, or add a member manually.')
             ->columns([
                 Tables\Columns\TextColumn::make('name')->label('Contributor')->sortable()->weight('bold')
-                    ->description(fn (ContributionRecipient $record): string => self::displayPhone($record->phone))
+                    ->description(fn (ContributionRecipient $record): string => self::displayPhone($record->phone)
+                        . ((int) $record->shared_phone_count > 0 ? ' · Shared phone ('.((int) $record->shared_phone_count + 1).')' : ''))
                     ->wrap()
                     ->searchable(query: function (\Illuminate\Database\Eloquent\Builder $query, string $search): void {
                         $query->where(function ($query) use ($search): void {
@@ -207,7 +242,8 @@ class RecipientsRelationManager extends RelationManager
                     ->sortable(query: fn (\Illuminate\Database\Eloquent\Builder $query, string $direction) => $this->sortFinance($query, 'paid', $direction))
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW)),
                 Tables\Columns\TextColumn::make('outstanding_amount')
-                    ->label('Balance (TZS)')->numeric()->alignEnd()
+                    ->label('Balance (TZS)')->numeric()->alignEnd()->placeholder('—')
+                    ->getStateUsing(fn (ContributionRecipient $record): ?int => ($record->latestPledge?->amount ?? 0) > 0 ? $record->outstanding_amount : null)
                     ->color(fn (ContributionRecipient $record): string => $record->outstanding_amount > 0 ? 'warning' : 'gray')
                     ->sortable(query: fn (\Illuminate\Database\Eloquent\Builder $query, string $direction) => $this->sortFinance($query, 'outstanding', $direction))
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW)),
@@ -224,10 +260,24 @@ class RecipientsRelationManager extends RelationManager
                     ->color(fn (?string $state): string => $this->statusColor((string) $state)),
                 Tables\Columns\TextColumn::make('whatsapp_status')
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
-                    ->label('Delivery')
+                    ->label('Card delivery')
                     ->formatStateUsing(fn (?string $state): string => ucfirst(str_replace('_', ' ', $state ?: 'not sent')))
                     ->badge()
                     ->color(fn (?string $state): string => $this->statusColor((string) $state)),
+                Tables\Columns\TextColumn::make('latestSmsSend.status')->label('Latest SMS')
+                    ->getStateUsing(fn (ContributionRecipient $record): string => $record->latestSmsSend?->status ?? 'not_sent')
+                    ->description(fn (ContributionRecipient $record): ?string => $record->latestSmsSend?->updated_at?->format('d M Y, H:i'))
+                    ->formatStateUsing(fn (string $state): string => ucfirst(str_replace('_', ' ', $state)))
+                    ->badge()->color(fn (string $state): string => $this->statusColor($state))
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION))
+                    ->toggleable(isToggledHiddenByDefault: true),
+                Tables\Columns\TextColumn::make('latestWhatsAppSend.status')->label('Latest WhatsApp')
+                    ->getStateUsing(fn (ContributionRecipient $record): string => $record->latestWhatsAppSend?->status ?? 'not_sent')
+                    ->description(fn (ContributionRecipient $record): ?string => $record->latestWhatsAppSend?->updated_at?->format('d M Y, H:i'))
+                    ->formatStateUsing(fn (string $state): string => ucfirst(str_replace('_', ' ', $state)))
+                    ->badge()->color(fn (string $state): string => $this->statusColor($state))
+                    ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION))
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('sent_at')
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards())
                     ->label('Sent At')->dateTime('d M Y, H:i')->placeholder('—')
@@ -290,9 +340,16 @@ class RecipientsRelationManager extends RelationManager
                         'manual' => $query->whereNull('public_registered_at'),
                         default => $query,
                     }),
+                Tables\Filters\Filter::make('shared_phone')->label('Shared phone numbers')
+                    ->query(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->whereExists($this->sharedPhoneQuery()->selectRaw('1'))),
+                Tables\Filters\SelectFilter::make('generation_status')->label('Card status')
+                    ->options(['pending' => 'Pending', 'processing' => 'Processing', 'generated' => 'Generated', 'failed' => 'Failed'])
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards()),
+                $this->messageStatusFilter('sms', 'latestSmsSend', 'Latest SMS status'),
+                $this->messageStatusFilter('whatsapp', 'latestWhatsAppSend', 'Latest WhatsApp status'),
                 Tables\Filters\SelectFilter::make('whatsapp_status')
-                    ->label('WhatsApp delivery')
-                    ->options(['sent' => 'Sent', 'delivered' => 'Delivered', 'read' => 'Read', 'failed' => 'Failed'])
+                    ->label('Card WhatsApp delivery')
+                    ->options(['not_sent' => 'Not sent', 'submitted' => 'Submitted', 'sent' => 'Sent', 'delivered' => 'Delivered', 'read' => 'Read', 'failed' => 'Failed'])
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsCards()),
             ])
             ->headerActions([
@@ -303,7 +360,7 @@ class RecipientsRelationManager extends RelationManager
                     ->mutateFormDataUsing(function (array $data): array {
                         $data['event_id'] = $this->getOwnerRecord()->event_id;
 
-                        return $data;
+                        return $this->confirmSharedPhone($data);
                     })
                     ->successNotification(null)
                     ->after(function (ContributionRecipient $record): void {
@@ -338,6 +395,10 @@ class RecipientsRelationManager extends RelationManager
                                     'text/csv', 'application/csv', 'text/plain',
                                 ])->maxSize(10240)
                                 ->helperText('Required headings: name and phone. Format the phone column as text and include the country code for international WhatsApp numbers.'),
+                            Forms\Components\Checkbox::make('allow_shared_phones')
+                                ->label('Allow contributors to share a phone number')
+                                ->helperText('Leave unchecked to skip numbers already in this campaign or repeated in this file.')
+                                ->default(false),
                         ])
                         ->action(function (array $data): void {
                             $file = $data['file'] ?? null;
@@ -347,7 +408,7 @@ class RecipientsRelationManager extends RelationManager
                                 return;
                             }
     
-                            $import = new ContributionRecipientsImport($this->getOwnerRecord()->id);
+                            $import = new ContributionRecipientsImport($this->getOwnerRecord()->id, (bool) ($data['allow_shared_phones'] ?? false));
     
                             try {
                                 Excel::import($import, $file->getRealPath());
@@ -369,9 +430,10 @@ class RecipientsRelationManager extends RelationManager
                                 return;
                             }
     
-                            Notification::make()->title('Committee Excel import completed')
-                                ->body("Imported: {$import->importedCount} committee member(s).")
-                                ->success()->persistent()->send();
+                            $notification = Notification::make()->title('Excel import completed')
+                                ->body("Imported: {$import->importedCount} contributor(s). Skipped shared phone rows: {$import->skippedDuplicateCount}.");
+                            ($import->skippedDuplicateCount > 0 ? $notification->warning() : $notification->success())
+                                ->persistent()->send();
                         }),
                 ])->label('Import')->icon('heroicon-o-arrow-up-tray')->color('gray')->button(),
                 Tables\Actions\Action::make('generate_all')
@@ -438,6 +500,9 @@ class RecipientsRelationManager extends RelationManager
                                     return 'Enter a valid amount to preview the balance.';
                                 }
                                 $current = $record->fresh();
+                                if (($current->latestPledge?->amount ?? 0) <= 0) {
+                                    return 'No active pledge · no outstanding balance.';
+                                }
                                 $balance = $current->outstanding_amount;
                                 return 'TZS '.number_format(max(0, $balance - $amount))
                                     .($amount > $balance ? ' · TZS '.number_format($amount - $balance).' above remaining pledge' : '')
@@ -627,7 +692,8 @@ class RecipientsRelationManager extends RelationManager
                     ])->dropdown(false),
                     Tables\Actions\ActionGroup::make([
                     Tables\Actions\EditAction::make()->visible(fn (): bool => $this->permitted(ContributionAccess::RECIPIENTS))
-                        ->before(fn () => $this->authorizeCapability(ContributionAccess::RECIPIENTS)),
+                        ->before(fn () => $this->authorizeCapability(ContributionAccess::RECIPIENTS))
+                        ->mutateFormDataUsing(fn (array $data, ContributionRecipient $record): array => $this->confirmSharedPhone($data, $record)),
                     Tables\Actions\DeleteAction::make()->color('danger')
                         ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::RECIPIENTS) && $this->canDeleteContributor($record))
                         ->before(function (ContributionRecipient $record, Tables\Actions\DeleteAction $action): void {
@@ -1006,6 +1072,25 @@ class RecipientsRelationManager extends RelationManager
         }
     }
 
+    private function messageStatusFilter(string $channel, string $relation, string $label): Tables\Filters\SelectFilter
+    {
+        return Tables\Filters\SelectFilter::make('latest_'.$channel.'_status')
+            ->label($label)
+            ->options(['not_sent' => 'Not sent', 'queued' => 'Queued', 'processing' => 'Processing',
+                'submitted' => 'Submitted', 'sent' => 'Sent', 'pending' => 'Pending', 'delivered' => 'Delivered',
+                'read' => 'Read', 'logged' => 'Logged', 'skipped' => 'Skipped', 'failed' => 'Failed', 'review_required' => 'Review required'])
+            ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION))
+            ->query(function (\Illuminate\Database\Eloquent\Builder $query, array $data) use ($relation) {
+                $status = $data['value'] ?? null;
+                if (! $this->permitted(ContributionAccess::COMMUNICATION) || blank($status)) {
+                    return $query;
+                }
+
+                return $status === 'not_sent' ? $query->whereDoesntHave($relation)
+                    : $query->whereHas($relation, fn ($send) => $send->where('status', $status));
+            });
+    }
+
     private function statusColor(string $status): string
     {
         return match ($status) {
@@ -1015,8 +1100,9 @@ class RecipientsRelationManager extends RelationManager
             'delivered',
             'read',
             'replied' => 'success',
-            ContributionRecipient::STATUS_PROCESSING => 'warning',
-            ContributionRecipient::STATUS_FAILED => 'danger',
+            ContributionRecipient::STATUS_PROCESSING, 'queued', 'pending' => 'warning',
+            ContributionRecipient::STATUS_FAILED, 'review_required' => 'danger',
+            'logged' => 'info',
             default => 'gray',
         };
     }

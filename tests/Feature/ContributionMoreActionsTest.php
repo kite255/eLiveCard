@@ -111,7 +111,7 @@ class ContributionMoreActionsTest extends TestCase
             ->assertTableActionHidden('generate', $recipient);
     }
 
-    public function test_shared_phone_warning_is_campaign_scoped_and_does_not_block_registration(): void
+    public function test_shared_phone_warning_is_campaign_scoped_and_allows_explicit_confirmation(): void
     {
         $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
         $this->actingAs($owner);
@@ -131,10 +131,60 @@ class ContributionMoreActionsTest extends TestCase
             ->set('mountedTableActionsData.0.phone', '0754123456')
             ->assertSee($warning)
             ->set('mountedTableActionsData.0.name', 'Shared Phone Member')
+            ->set('mountedTableActionsData.0.confirm_shared_phone', true)
             ->callMountedTableAction()
             ->assertHasNoTableActionErrors();
 
         $this->assertSame(2, $campaign->recipients()->where('phone', '255754123456')->count());
+    }
+
+    public function test_shared_phone_filter_is_campaign_scoped(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        $this->actingAs($owner);
+        Filament::setCurrentPanel(Filament::getPanel('contributions'));
+        $campaign = ContributionCampaign::create(['created_by' => $owner->id, 'name' => 'Phone review',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $other = ContributionCampaign::create(['created_by' => $owner->id, 'name' => 'Other',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $first = $campaign->recipients()->create(['name' => 'Alpha', 'phone' => '255754123456']);
+        $second = $campaign->recipients()->create(['name' => 'Beta', 'phone' => '255754123456']);
+        $unique = $campaign->recipients()->create(['name' => 'Gamma', 'phone' => '255754123457']);
+        $foreign = $other->recipients()->create(['name' => 'Foreign', 'phone' => '255754123457']);
+
+        Livewire::test(RecipientsRelationManager::class, [
+            'ownerRecord' => $campaign, 'pageClass' => EditContributionCampaign::class,
+        ])->assertSee('Shared phone (2)')
+            ->filterTable('shared_phone')
+            ->assertCanSeeTableRecords([$first, $second])
+            ->assertCanNotSeeTableRecords([$unique, $foreign]);
+    }
+
+    public function test_latest_channel_status_filter_uses_latest_send_in_each_channel(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        $this->actingAs($owner);
+        Filament::setCurrentPanel(Filament::getPanel('contributions'));
+        $campaign = ContributionCampaign::create(['created_by' => $owner->id, 'name' => 'Delivery review',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $recipient = $campaign->recipients()->create(['name' => 'Alpha', 'phone' => '255754123456']);
+        $other = $campaign->recipients()->create(['name' => 'Beta', 'phone' => '255754123457']);
+        foreach ([['sms', 'failed'], ['sms', 'delivered'], ['whatsapp', 'submitted']] as [$channel, $status]) {
+            $recipient->messageSends()->create([
+                'contribution_campaign_id' => $campaign->id, 'requested_by' => $owner->id,
+                'request_key' => (string) Str::uuid(), 'kind' => 'pledge_request',
+                'language' => 'sw', 'phone' => $recipient->phone, 'channel' => $channel, 'status' => $status,
+            ]);
+        }
+
+        $this->assertSame('delivered', $recipient->fresh()->latestSmsSend->status);
+        $this->assertSame('submitted', $recipient->fresh()->latestWhatsAppSend->status);
+        $panel = Livewire::test(RecipientsRelationManager::class, [
+            'ownerRecord' => $campaign, 'pageClass' => EditContributionCampaign::class,
+        ]);
+        $panel->filterTable('latest_sms_status', 'delivered')->assertCanSeeTableRecords([$recipient])->assertCanNotSeeTableRecords([$other]);
+        $panel->filterTable('latest_sms_status', 'failed')->assertCanNotSeeTableRecords([$recipient, $other]);
+        $panel->filterTable('latest_sms_status', 'not_sent')->assertCanSeeTableRecords([$other])->assertCanNotSeeTableRecords([$recipient]);
     }
 
     public function test_more_menu_link_and_delete_actions_follow_contributor_state(): void

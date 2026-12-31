@@ -94,6 +94,24 @@ class ContributionCampaignWorkspaceTest extends TestCase
             ->assertStatus(200)->assertSee('Recorded Payments')->assertSee('Reported payments are not part of verified collections');
     }
 
+    public function test_excess_contributions_do_not_reduce_other_contributors_outstanding_balances(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        $campaign = $this->campaign($owner, 'Excess review');
+        $a = $campaign->recipients()->create(['name' => 'Overpaid', 'phone' => '255754123456']);
+        $b = $campaign->recipients()->create(['name' => 'Outstanding', 'phone' => '255754123457']);
+        $c = $campaign->recipients()->create(['name' => 'Direct', 'phone' => '255754123458']);
+        app(ContributionPledgeService::class)->recordAdmin($a, $owner, 20000, 0);
+        app(ContributionPledgeService::class)->recordAdmin($b, $owner, 50000, 0);
+        $this->payment($a, $owner, 50000);
+        $this->payment($c, $owner, 10000);
+        $totals = app(\App\Services\ContributionReportService::class)->totals($owner, $campaign->id);
+
+        $this->assertSame(50000, (int) $totals->outstanding);
+        $this->assertSame(30000, (int) $totals->excess);
+        $this->assertSame(60000, (int) $totals->paid);
+    }
+
     public function test_workspace_hides_financial_data_from_communication_role(): void
     {
         $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);

@@ -137,6 +137,7 @@ class ContributionReportService
             ->selectRaw('COUNT(*) as contributors')
             ->selectRaw('COALESCE(SUM(report_pledged), 0) as pledged, COALESCE(SUM(report_paid), 0) as paid')
             ->selectRaw('COALESCE(SUM(report_pending), 0) as pending, COALESCE(SUM(report_outstanding), 0) as outstanding')
+            ->selectRaw("COALESCE(SUM(CASE WHEN report_status = 'exceeded' THEN report_paid - report_pledged ELSE 0 END), 0) as excess")
             ->selectRaw("COALESCE(SUM(CASE WHEN report_status IN ('settled', 'exceeded') THEN 1 ELSE 0 END), 0) as settled")
             ->selectRaw("COALESCE(SUM(CASE WHEN report_status = 'partial' THEN 1 ELSE 0 END), 0) as partial")
             ->selectRaw("COALESCE(SUM(CASE WHEN report_status = 'cancelled' THEN 1 ELSE 0 END), 0) as cancelled")

@@ -74,6 +74,18 @@ class ContributionRecipient extends Model
         return $this->hasMany(ContributionMessageSend::class);
     }
 
+    public function latestSmsSend(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(ContributionMessageSend::class)->ofMany(['id' => 'max'],
+            fn (\Illuminate\Database\Eloquent\Builder $query) => $query->where('channel', 'sms'));
+    }
+
+    public function latestWhatsAppSend(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(ContributionMessageSend::class)->ofMany(['id' => 'max'],
+            fn (\Illuminate\Database\Eloquent\Builder $query) => $query->where('channel', 'whatsapp'));
+    }
+
     public function publicPaymentClaims(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(ContributionPublicPaymentClaim::class);
