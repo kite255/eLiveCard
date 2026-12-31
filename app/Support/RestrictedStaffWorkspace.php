@@ -14,6 +14,7 @@ final class RestrictedStaffWorkspace
     public const FEATURES = [
         'event' => [
             'events.view' => 'Event details', 'invitees.view' => 'Invitees',
+            'events.edit' => 'Edit event details', 'invitees.create' => 'Add invitee', 'invitees.edit' => 'Edit invitees',
             'rsvp.view' => 'RSVP responses', 'reports.view' => 'Event report',
             'billing.view' => 'Card order & billing',
             'billing.payments.record' => 'Record client payment',
@@ -25,6 +26,7 @@ final class RestrictedStaffWorkspace
     public const ROUTES = [
         'event' => [
             'events.view' => 'staff.event', 'invitees.view' => 'staff.invitees',
+            'events.edit' => 'staff.event.edit', 'invitees.create' => 'staff.invitees.create', 'invitees.edit' => 'staff.invitees.edit-list',
             'rsvp.view' => 'staff.rsvp', 'reports.view' => 'staff.report',
             'billing.view' => 'staff.billing',
             'billing.payments.record' => 'staff.billing.payment',

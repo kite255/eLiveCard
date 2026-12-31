@@ -557,6 +557,13 @@ Route::prefix('staff')->name('staff.')->controller(\App\Http\Controllers\Restric
             Route::get('/', 'home')->name('home');
             Route::get('/events/{id}', 'event')->whereNumber('id')->name('event');
             Route::get('/events/{id}/invitees', 'invitees')->whereNumber('id')->name('invitees');
+            Route::get('/events/{id}/edit', 'editEvent')->whereNumber('id')->name('event.edit');
+            Route::post('/events/{id}/edit', 'updateEvent')->whereNumber('id')->name('event.update');
+            Route::get('/events/{id}/invitees/create', 'createInvitee')->whereNumber('id')->name('invitees.create');
+            Route::post('/events/{id}/invitees/create', 'storeInvitee')->whereNumber('id')->name('invitees.store');
+            Route::get('/events/{id}/invitees/edit', 'editInvitees')->whereNumber('id')->name('invitees.edit-list');
+            Route::get('/events/{id}/invitees/{inviteeId}/edit', 'editInvitee')->whereNumber(['id', 'inviteeId'])->name('invitees.edit');
+            Route::post('/events/{id}/invitees/{inviteeId}/edit', 'updateInvitee')->whereNumber(['id', 'inviteeId'])->name('invitees.update');
             Route::get('/events/{id}/rsvp', 'rsvp')->whereNumber('id')->name('rsvp');
             Route::get('/events/{id}/report', 'report')->whereNumber('id')->name('report');
             Route::get('/events/{id}/billing', 'billing')->whereNumber('id')->name('billing');

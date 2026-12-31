@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 final class StaffPermissionProfiles
 {
     public const PROFILES = [
-        'event_manager' => ['label' => 'Event Manager (initial read-only profile)', 'scope' => 'event', 'permissions' => ['events.view', 'invitees.view', 'rsvp.view', 'reports.view']],
+        'event_manager' => ['label' => 'Event Manager (event and invitee operations)', 'scope' => 'event', 'permissions' => ['events.view', 'events.edit', 'invitees.view', 'invitees.create', 'invitees.edit', 'rsvp.view', 'reports.view']],
         'contribution_manager' => ['label' => 'Contribution Manager (initial read-only profile)', 'scope' => 'campaign', 'permissions' => ['campaigns.view', 'contributors.view']],
     ];
 

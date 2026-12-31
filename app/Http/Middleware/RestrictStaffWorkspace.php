@@ -24,7 +24,7 @@ final class RestrictStaffWorkspace
                 return $next($request);
             }
             abort_unless(config('restricted_staff.enabled') && $request->user()->is_active, 403);
-            abort_unless($request->routeIs('staff.home', 'staff.event', 'staff.invitees', 'staff.rsvp', 'staff.report', 'staff.campaign', 'staff.contributors', 'staff.billing', 'staff.billing.payment', 'staff.billing.record', 'staff.billing.history'), 403);
+            abort_unless($request->routeIs('staff.home', 'staff.event', 'staff.invitees', 'staff.event.edit', 'staff.event.update', 'staff.invitees.create', 'staff.invitees.store', 'staff.invitees.edit-list', 'staff.invitees.edit', 'staff.invitees.update', 'staff.rsvp', 'staff.report', 'staff.campaign', 'staff.contributors', 'staff.billing', 'staff.billing.payment', 'staff.billing.record', 'staff.billing.history'), 403);
         }
 
         return $next($request);

@@ -68,6 +68,71 @@ final class RestrictedStaffController extends Controller
         return view('staff.people', ['title' => $title, 'heading' => 'Invitees', 'rows' => $rows]);
     }
 
+    public function editEvent(Request $request, int $id)
+    {
+        $this->authorizeFeature($request, 'event', $id, 'events.edit');
+        $event = DB::table('events')->where('id', $id)->first(['title', 'venue_name', 'venue_address']);
+        abort_unless($event, 404);
+
+        return view('staff.edit-event', ['event' => $event, 'eventId' => $id]);
+    }
+
+    public function updateEvent(Request $request, int $id)
+    {
+        $this->authorizeFeature($request, 'event', $id, 'events.edit');
+        app(\App\Services\RestrictedEventOperations::class)->updateEvent($this->staff($request), $id, $request->only(['title', 'venue_name', 'venue_address']));
+
+        return redirect()->route('staff.home')->with('status', 'Event details updated.');
+    }
+
+    public function createInvitee(Request $request, int $id)
+    {
+        $this->authorizeFeature($request, 'event', $id, 'invitees.create');
+        $title = DB::table('events')->where('id', $id)->value('title');
+        abort_unless($title !== null, 404);
+        $cardTypes = DB::table('card_types')->where('event_id', $id)->where('is_active', true)->orderBy('name')->pluck('name', 'id');
+
+        return view('staff.invitee-form', ['title' => $title, 'eventId' => $id, 'cardTypes' => $cardTypes, 'invitee' => null]);
+    }
+
+    public function storeInvitee(Request $request, int $id)
+    {
+        $this->authorizeFeature($request, 'event', $id, 'invitees.create');
+        app(\App\Services\RestrictedEventOperations::class)->createInvitee($this->staff($request), $id,
+            $request->only(['name', 'phone', 'email', 'category', 'card_type_id']));
+
+        return redirect()->route('staff.home')->with('status', 'Invitee added.');
+    }
+
+    public function editInvitees(Request $request, int $id)
+    {
+        $this->authorizeFeature($request, 'event', $id, 'invitees.edit');
+        $title = DB::table('events')->where('id', $id)->value('title');
+        abort_unless($title !== null, 404);
+        $rows = DB::table('invitees')->where('event_id', $id)->orderBy('id')->paginate(25, ['id', 'name']);
+
+        return view('staff.edit-invitees', ['title' => $title, 'eventId' => $id, 'rows' => $rows]);
+    }
+
+    public function editInvitee(Request $request, int $id, int $inviteeId)
+    {
+        $this->authorizeFeature($request, 'event', $id, 'invitees.edit');
+        $title = DB::table('events')->where('id', $id)->value('title');
+        $invitee = DB::table('invitees')->where('event_id', $id)->where('id', $inviteeId)->first(['id', 'name', 'phone', 'email', 'category']);
+        abort_unless($title !== null && $invitee, 404);
+
+        return view('staff.invitee-form', ['title' => $title, 'eventId' => $id, 'invitee' => $invitee, 'cardTypes' => []]);
+    }
+
+    public function updateInvitee(Request $request, int $id, int $inviteeId)
+    {
+        $this->authorizeFeature($request, 'event', $id, 'invitees.edit');
+        app(\App\Services\RestrictedEventOperations::class)->updateInvitee($this->staff($request), $id, $inviteeId,
+            $request->only(['name', 'phone', 'email', 'category']));
+
+        return redirect()->route('staff.invitees.edit-list', $id)->with('status', 'Invitee updated.');
+    }
+
     public function rsvp(Request $request, int $id)
     {
         $this->authorizeFeature($request, 'event', $id, 'rsvp.view');
