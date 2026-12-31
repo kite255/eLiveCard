@@ -24,6 +24,12 @@ class EditEvent extends EditRecord
                 ->label('Open Event Workspace')
                 ->icon('heroicon-o-folder-open'),
 
+            Actions\Action::make('cardOrderBilling')
+                ->label('Card Order & Billing')
+                ->icon('heroicon-o-banknotes')
+                ->visible(fn (): bool => \App\Services\EventCardBilling::canManage(auth()->user()))
+                ->url(fn (): string => \App\Filament\Resources\EventCardOrderResource::getUrl('index')),
+
             Actions\DeleteAction::make()
                 ->label('Delete Event')
                 ->successNotificationTitle('eLive Card • Event deleted successfully')

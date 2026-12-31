@@ -240,6 +240,27 @@ class EventResource extends Resource
                     ])
                     ->columns(2),
 
+                Forms\Components\Section::make('Card Order & Billing')
+                    ->description('Record the invitation card order for this client. Payments are recorded separately.')
+                    ->visible(fn (string $operation): bool => $operation === 'create' && \App\Services\EventCardBilling::canManage(auth()->user()))
+                    ->schema([
+                        Forms\Components\Toggle::make('billing_enabled')->label('Record a card order')->default(false)->live()->columnSpanFull(),
+                        ...\App\Support\CardOrderFields::schema('billing_', true),
+                        Forms\Components\TextInput::make('billing_initial_amount')->label('Initial client payment (optional)')
+                            ->prefix('TZS')->integer()->minValue(0)->maxValue(1000000000000)
+                            ->visible(fn (Forms\Get $get): bool => (bool) $get('billing_enabled'))->live(onBlur: true),
+                        Forms\Components\Select::make('billing_initial_method')->label('Payment method')
+                            ->options(['cash' => 'Cash', 'mobile_money' => 'Mobile money', 'bank' => 'Bank transfer', 'other' => 'Other'])
+                            ->visible(fn (Forms\Get $get): bool => $get('billing_enabled') && (int) $get('billing_initial_amount') > 0)
+                            ->required(fn (Forms\Get $get): bool => $get('billing_enabled') && (int) $get('billing_initial_amount') > 0),
+                        Forms\Components\DatePicker::make('billing_initial_date')->label('Payment date')->default(today())->maxDate(today())
+                            ->visible(fn (Forms\Get $get): bool => $get('billing_enabled') && (int) $get('billing_initial_amount') > 0)
+                            ->required(fn (Forms\Get $get): bool => $get('billing_enabled') && (int) $get('billing_initial_amount') > 0),
+                        Forms\Components\TextInput::make('billing_initial_reference')->label('Payment reference')->maxLength(150)
+                            ->visible(fn (Forms\Get $get): bool => $get('billing_enabled') && (int) $get('billing_initial_amount') > 0),
+                    ])
+                    ->columns(2),
+
                 Forms\Components\Section::make('Public Event Visibility')
                     ->description('Control whether this event is listed on the public Events page.')
                     ->icon('heroicon-o-globe-alt')

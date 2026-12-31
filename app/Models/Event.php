@@ -249,6 +249,11 @@ class Event extends Model
 
     public function scheduledSmsDeletionBlockReason(): ?string
     {
+        if (\Illuminate\Support\Facades\Schema::hasTable('event_card_orders')
+            && \App\Models\EventCardOrder::query()->where('event_id', $this->getKey())->exists()) {
+            return 'This event has a card order and billing history. Keep the event and use its Completed or Cancelled status instead.';
+        }
+
         // History remains protected even if sending is disabled.
         if (! \Illuminate\Support\Facades\Schema::hasTable('scheduled_event_sms')) {
             return null;
