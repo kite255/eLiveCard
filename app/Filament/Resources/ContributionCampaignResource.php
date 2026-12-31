@@ -340,30 +340,49 @@ class ContributionCampaignResource extends Resource
             ->defaultSort('created_at', 'desc')
             ->columns([
                 Tables\Columns\ImageColumn::make('template_image')->label('Template')->disk('public')->height(48)->toggleable(isToggledHiddenByDefault: true),
-                Tables\Columns\TextColumn::make('name')->searchable()->sortable()->weight('bold'),
+                Tables\Columns\TextColumn::make('name')->label('Campaign')->sortable()->weight('bold')->color('primary')->wrap()
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->where(function (Builder $matching) use ($search): void {
+                        $pattern = '%'.mb_strtolower($search).'%';
+                        $matching->whereRaw('LOWER(contribution_campaigns.name) LIKE ?', [$pattern])
+                            ->orWhereHas('event', fn (Builder $event) => $event->whereRaw('LOWER(title) LIKE ?', [$pattern]));
+                    }))
+                    ->description(function (ContributionCampaign $record): string {
+                        $type = ContributionCampaign::types()[$record->campaign_type] ?? str($record->campaign_type)->headline()->toString();
+                        $event = $record->event?->title;
+                        return $type.' · '.($event ? (strcasecmp($event, $record->name) === 0 ? 'Event-linked' : $event) : 'Standalone');
+                    })
+                    ->extraCellAttributes(['style' => 'max-width: 25rem; white-space: normal; overflow-wrap: anywhere;']),
                 Tables\Columns\TextColumn::make('campaign_type')
-                    ->label('Type')->badge()
+                    ->label('Type')->badge()->toggleable(isToggledHiddenByDefault: true)
                     ->formatStateUsing(fn (string $state): string => ContributionCampaign::types()[$state] ?? str($state)->headline()->toString()),
-                Tables\Columns\TextColumn::make('event.title')->label('Associated Event')->placeholder('Standalone')->searchable()->sortable(),
-                Tables\Columns\TextColumn::make('mode')->badge()->formatStateUsing(fn (string $state): string => ContributionCampaign::modes()[$state] ?? $state),
-                Tables\Columns\TextColumn::make('recipients_count')->label('Contributors')->badge(),
-                Tables\Columns\TextColumn::make('deadline')->date('d M Y')->placeholder('No deadline')->toggleable(),
-                Tables\Columns\TextColumn::make('workspace_progress')->label('Collected / target')
-                    ->getStateUsing(function (ContributionCampaign $record): ?string {
+                Tables\Columns\TextColumn::make('event.title')->label('Associated Event')->placeholder('Standalone')->sortable()->toggleable(isToggledHiddenByDefault: true),
+                Tables\Columns\TextColumn::make('mode')->badge()->formatStateUsing(fn (string $state): string => match ($state) {
+                    ContributionCampaign::MODE_FULL => 'Full',
+                    ContributionCampaign::MODE_PLEDGES => 'Pledges',
+                    ContributionCampaign::MODE_CARDS => 'Cards Only',
+                    default => $state,
+                })->tooltip(fn (ContributionCampaign $record): string => ContributionCampaign::modes()[$record->mode] ?? $record->mode),
+                Tables\Columns\TextColumn::make('recipients_count')->label('People')->numeric(decimalPlaces: 0)->alignCenter()->sortable(),
+                Tables\Columns\TextColumn::make('deadline')->date('d M Y')->placeholder('No deadline')->sortable()->toggleable()
+                    ->description(fn (ContributionCampaign $record): ?string => $record->deadline
+                        ? ($record->deadline->isToday() ? 'Due today' : ($record->deadline->lt(today()) ? 'Deadline passed' : 'Upcoming')) : null)
+                    ->color(fn (ContributionCampaign $record): string => $record->deadline
+                        ? ($record->deadline->isToday() ? 'warning' : ($record->deadline->lt(today()) ? 'danger' : 'gray')) : 'gray'),
+                Tables\Columns\ViewColumn::make('workspace_progress')->label('Collection (TZS)')
+                    ->view('filament.contributions.campaign-collection')
+                    ->getStateUsing(function (ContributionCampaign $record): ?array {
                         if (! $record->supportsPledges() || ! ContributionAccess::allows($record, auth()->user(), ContributionAccess::FINANCE_VIEW)) {
                             return null;
                         }
-
                         $paid = (int) $record->workspace_verified_collected;
                         $target = (int) $record->target_amount;
-
-                        return 'TZS '.number_format($paid).($target > 0
-                            ? ' / '.number_format($target).' ('.number_format(100 * $paid / $target, 1).'%)'
-                            : ' / No target');
-                    })->placeholder('—'),
-                Tables\Columns\TextColumn::make('status')->badge()->color(fn (string $state): string => match ($state) {
-                    'active' => 'success', 'paused' => 'warning', 'completed' => 'info', 'draft' => 'gray', default => 'gray',
-                }),
+                        return ['paid' => $paid, 'target' => $target, 'percent' => $target > 0 ? 100 * $paid / $target : null];
+                    }),
+                Tables\Columns\TextColumn::make('status')->badge()
+                    ->formatStateUsing(fn (string $state): string => ContributionCampaign::statuses()[$state] ?? str($state)->headline()->toString())
+                    ->color(fn (string $state): string => match ($state) {
+                        'active' => 'success', 'paused' => 'warning', 'completed' => 'info', 'draft' => 'gray', default => 'gray',
+                    }),
             ])
             ->filters([
                 Tables\Filters\TernaryFilter::make('standalone')
@@ -387,17 +406,20 @@ class ContributionCampaignResource extends Resource
                     ->options(ContributionCampaign::statuses()),
             ])
             ->actions([
-                Tables\Actions\ViewAction::make()->label('Open Campaign')->button(),
                 Tables\Actions\ActionGroup::make([
+                Tables\Actions\ViewAction::make()->label('Open Campaign'),
                 Tables\Actions\Action::make('financial_report')->label('Report')->icon('heroicon-o-chart-bar')
                     ->visible(fn (ContributionCampaign $record): bool => ContributionReportResource::canView($record))
                     ->url(fn (ContributionCampaign $record): string => ContributionReportResource::getUrl('index', ['campaign' => $record->id])),
+                Tables\Actions\Action::make('financial_excel')->label('Export Excel')->icon('heroicon-o-document-arrow-down')
+                    ->visible(fn (ContributionCampaign $record): bool => ContributionReportResource::canView($record))
+                    ->url(fn (ContributionCampaign $record): string => route('contribution.reports.xlsx', ['campaign' => $record->id])),
                 Tables\Actions\Action::make('campaign_backup')->label('Download Campaign Backup')->icon('heroicon-o-arrow-down-tray')
                     ->visible(fn (ContributionCampaign $record): bool => \App\Services\ContributionCampaignBackupService::canExport($record, auth()->user()))
                     ->url(fn (ContributionCampaign $record): string => route('contribution.reports.backup', ['campaign' => $record->id])),
                 Tables\Actions\EditAction::make()->label('Settings'),
                 Tables\Actions\DeleteAction::make(),
-                ])->label('More'),
+                ])->label('Campaign actions'),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
