@@ -9,6 +9,8 @@ use Filament\Resources\Pages\EditRecord;
 
 class EditContributionCampaign extends EditRecord
 {
+    use \App\Filament\Resources\ContributionCampaignResource\Pages\Concerns\HandlesIncompleteUploads;
+
     protected static string $resource = ContributionCampaignResource::class;
 
     protected function mutateFormDataBeforeSave(array $data): array
