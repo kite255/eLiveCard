@@ -36,7 +36,7 @@ class ContributionPledgeWorkflowTest extends TestCase
         $this->assertMatchesRegularExpression('/^[A-Za-z0-9_-]{16}$/D', $token);
         $this->assertSame(hash('sha256', $token), $recipient->fresh()->pledge_token_hash);
         $this->assertArrayNotHasKey('pledge_token_hash', $recipient->fresh()->toArray());
-        $this->get($link)->assertOk()->assertSee('elive-card-logo.png')->assertSee('Wasilisha Ahadi')->assertDontSee('data-amount=');
+        $this->get($link)->assertOk()->assertSee('elive-cardw-logo.png')->assertSee('Wasilisha Ahadi')->assertDontSee('data-amount=');
         $this->get($link.'?lang=en')->assertOk()->assertSee('Submit Pledge');
         $this->post($link, ['amount' => 25000, 'revision' => 0])->assertRedirect();
         $first = $recipient->latestPledge()->firstOrFail();
