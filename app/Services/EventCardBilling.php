@@ -74,9 +74,19 @@ final class EventCardBilling
         });
     }
 
+    public static function canRecordPayment(?User $actor, EventCardOrder $order): bool
+    {
+        if (self::canManage($actor)) {
+            return true;
+        }
+
+        return config('restricted_staff.enabled') && $actor !== null
+            && app(ScopedFeaturePermissionService::class)->allows($actor, 'event', (int) $order->event_id, 'billing.payments.record');
+    }
+
     public function recordPayment(User $actor, EventCardOrder $order, array $data): EventCardPayment
     {
-        $this->authorize($actor);
+        abort_unless(self::canRecordPayment($actor->fresh(), $order), 403);
         $v = Validator::make($data, [
             'amount' => ['required', 'integer', 'min:1', 'max:1000000000000'],
             'method' => ['required', 'in:cash,mobile_money,bank,other'],
@@ -86,7 +96,9 @@ final class EventCardBilling
         ])->validate();
 
         return DB::transaction(function () use ($actor, $order, $v): EventCardPayment {
+            $currentActor = User::query()->whereKey($actor->id)->lockForUpdate()->firstOrFail();
             $order = EventCardOrder::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+            abort_unless(self::canRecordPayment($currentActor, $order), 403);
             $existing = EventCardPayment::query()->where('request_key', $v['request_key'])->first();
             if ($existing) {
                 abort_unless((int) $existing->event_card_order_id === (int) $order->id

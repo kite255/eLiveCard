@@ -17,7 +17,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ])
     ->withMiddleware(function (Middleware $middleware): void {
         // Filament provides /admin/login, not the conventional Laravel login route.
-        $middleware->redirectGuestsTo('/admin/login');
+        $middleware->redirectGuestsTo(fn (Request $request): string => $request->is('staff', 'staff/*') ? '/staff/login' : '/admin/login');
+        $middleware->web(append: [\App\Http\Middleware\RestrictStaffWorkspace::class]);
 
         $middleware->trustProxies(
             at: '*',
