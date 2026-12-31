@@ -190,7 +190,9 @@ class ContributionCampaignWorkspaceTest extends TestCase
         $this->get($private)->assertOk();
         Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])->callAction('pause_campaign');
         $this->assertSame(ContributionCampaign::STATUS_PAUSED, $campaign->fresh()->status);
-        Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])->callAction('complete_campaign');
+        Livewire::test(ViewContributionCampaign::class, ['record' => $campaign->id])
+            ->mountAction('complete_campaign')->assertSee('Outstanding pledges: TZS 100,000')
+            ->assertSee('Pending verification: TZS 0')->callMountedAction();
         $this->assertSame(ContributionCampaign::STATUS_COMPLETED, $campaign->fresh()->status);
         $this->assertTrue($campaign->fresh()->acceptsPayments());
         $this->assertSame($first->id, $recipient->fresh()->latestPledge->id);
