@@ -27,7 +27,10 @@ class ContributionReminderScheduleResource extends Resource
         return ContributionAccess::scope(ContributionCampaign::query(), auth()->user(), ContributionAccess::COMMUNICATION);
     }
 
-    public static function canViewAny(): bool { return static::campaigns()->exists(); }
+    public static function canViewAny(): bool
+    {
+        return ContributionAccess::canCreate(auth()->user()) || static::campaigns()->exists();
+    }
     public static function canCreate(): bool { return false; }
     public static function canEdit($record): bool { return false; }
     public static function canDelete($record): bool { return false; }
