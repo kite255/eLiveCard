@@ -58,6 +58,10 @@ class ContributionReportService
 
     public function filterStatus(Builder $query, string $status): Builder
     {
+        if ($status === 'settled_all') {
+            return $query->whereRaw('('.self::statusSql().') IN (?, ?)', ['settled', 'exceeded']);
+        }
+
         if (! array_key_exists($status, self::statuses())) {
             return $query->whereRaw('1 = 0');
         }
