@@ -43,6 +43,40 @@ class CreateEvent extends CreateRecord
         return $this->normalizeSmsOverrides($data);
     }
 
+    protected function handleRecordCreation(array $data): \Illuminate\Database\Eloquent\Model
+    {
+        $enabled = (bool) ($data['billing_enabled'] ?? false);
+        $order = [];
+        foreach (['quantity', 'pricing_mode', 'unit_price', 'package_price', 'discount'] as $key) {
+            $order[$key] = $data['billing_'.$key] ?? null;
+            unset($data['billing_'.$key]);
+        }
+        $initial = [
+            'amount' => $data['billing_initial_amount'] ?? 0,
+            'method' => $data['billing_initial_method'] ?? null,
+            'payment_date' => $data['billing_initial_date'] ?? null,
+            'reference' => $data['billing_initial_reference'] ?? null,
+            'request_key' => (string) \Illuminate\Support\Str::uuid(),
+        ];
+        unset($data['billing_enabled'], $data['billing_initial_amount'], $data['billing_initial_method'], $data['billing_initial_date'], $data['billing_initial_reference']);
+        if ($enabled) {
+            abort_unless(\App\Services\EventCardBilling::canManage(auth()->user()), 403);
+        }
+
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($data, $enabled, $order, $initial) {
+            $event = parent::handleRecordCreation($data);
+            if ($enabled) {
+                $billing = app(\App\Services\EventCardBilling::class);
+                $cardOrder = $billing->saveOrder(auth()->user(), $event, $order, true);
+                if ((int) $initial['amount'] !== 0) {
+                    $billing->recordPayment(auth()->user(), $cardOrder, $initial);
+                }
+            }
+
+            return $event;
+        });
+    }
+
     /**
      * Record the event creation in the audit log.
      */
