@@ -14,3 +14,12 @@ No operational account may use the new role yet. Do not add `restricted_staff` t
 6. Review before deploying to main; roll out staging first with synthetic test users only.
 
 No user accounts or production configuration are changed in this phase.
+
+
+## Phase 2: opt-in read-only workspace
+
+An isolated staff workspace and Super Admin account/grant management screen are available behind `RESTRICTED_STAFF_WORKSPACE_ENABLED=false` (default). No changes to ordinary user roles. Do not enable on main. The existing two Filament panels are not accessible to restricted staff, and all web routes except an exact staff allowlist are denied to that role. The standalone sign-in is at `/staff/login`; the Super Admin can use Users > Restricted Staff when enabled.
+
+Only four implemented permissions may be assigned in this UI: event details, invitee list, campaign details and contributor list. Unimplemented permission keys are never displayed as links even if stored. Resource visibility is determined by live, unexpired grants for those exact features; no finance data or QR tokens are selected for read-only lists. Other action-specific permissions, same-interface integration, session revocation/recovery and staging verification remain outstanding. Feature flag remains off until tests and staging checks have passed.
+
+Do not provision actual employee accounts until security review and deployment validation are complete. Staging tests must verify auth session and legacy panel isolation (including forged Livewire actions), account expiry/deactivation, direct URLs and cross-scope access.

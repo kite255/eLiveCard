@@ -1,0 +1,54 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\User;
+use App\Services\ScopedFeaturePermissionService;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Only permissions with implemented workspace routes are assignable here.
+ */
+final class RestrictedStaffWorkspace
+{
+    public const FEATURES = [
+        'event' => ['events.view' => 'Event details', 'invitees.view' => 'Invitees'],
+        'campaign' => ['campaigns.view' => 'Campaign details', 'contributors.view' => 'Contributors'],
+    ];
+
+    public const ROUTES = [
+        'event' => ['events.view' => 'staff.event', 'invitees.view' => 'staff.invitees'],
+        'campaign' => ['campaigns.view' => 'staff.campaign', 'contributors.view' => 'staff.contributors'],
+    ];
+
+    public static function resources(User $user): array
+    {
+        $resources = [];
+        foreach (self::FEATURES as $scope => $features) {
+            $table = $scope === 'event' ? 'events' : 'contribution_campaigns';
+            $title = $scope === 'event' ? 'title' : 'name';
+            $grants = DB::table("user_{$scope}_permissions as grants")
+                ->join('users', 'users.id', '=', 'grants.user_id')
+                ->join($table, "$table.id", '=', 'grants.scope_id')
+                ->where('grants.user_id', $user->getKey())
+                ->where('users.role', ScopedFeaturePermissionService::ROLE)
+                ->where('users.is_active', true)
+                ->whereIn('grants.permission', array_keys($features))
+                ->where(fn ($query) => $query->whereNull('grants.expires_at')->orWhere('grants.expires_at', '>', now()))
+                ->orderBy("$table.$title")
+                ->get(['grants.scope_id', 'grants.permission', "$table.$title as title"]);
+            foreach ($grants->groupBy('scope_id') as $id => $rows) {
+                $links = [];
+                foreach ($rows as $row) {
+                    $links[] = [
+                        'label' => $features[$row->permission],
+                        'url' => route(self::ROUTES[$scope][$row->permission], ['id' => $id]),
+                    ];
+                }
+                $resources[] = ['scope' => $scope, 'title' => $rows->first()->title, 'links' => $links];
+            }
+        }
+
+        return $resources;
+    }
+}

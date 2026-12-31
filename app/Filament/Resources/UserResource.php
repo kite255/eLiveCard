@@ -40,7 +40,8 @@ class UserResource extends Resource
 
     public static function canEdit($record): bool
     {
-        return auth()->user()?->isSuperAdmin() ?? false;
+        return (auth()->user()?->isSuperAdmin() ?? false)
+            && $record->role !== \App\Services\ScopedFeaturePermissionService::ROLE;
     }
 
     public static function canDelete($record): bool
@@ -117,7 +118,7 @@ class UserResource extends Resource
                 Tables\Columns\TextColumn::make('role')
                     ->label('Role')
                     ->badge()
-                    ->formatStateUsing(fn (?string $state): string => User::roles()[$state] ?? 'Unknown Role')
+                    ->formatStateUsing(fn (?string $state): string => $state === \App\Services\ScopedFeaturePermissionService::ROLE ? 'Restricted Staff' : (User::roles()[$state] ?? 'Unknown Role'))
                     ->color(fn (?string $state): string => match ($state) {
                         User::ROLE_SUPER_ADMIN => 'danger',
                         User::ROLE_EVENT_ADMIN => 'primary',
@@ -131,6 +132,12 @@ class UserResource extends Resource
                     ->dateTime('d M Y, h:i A')
                     ->sortable()
                     ->toggleable(),
+            ])
+            ->headerActions([
+                Tables\Actions\Action::make('restrictedStaff')
+                    ->label('Restricted Staff')
+                    ->url(fn (): string => route('staff.admin.index'))
+                    ->visible(fn (): bool => config('restricted_staff.enabled') && (auth()->user()?->isSuperAdmin() ?? false)),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('role')
