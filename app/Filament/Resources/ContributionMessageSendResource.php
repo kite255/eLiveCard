@@ -65,6 +65,8 @@ class ContributionMessageSendResource extends Resource
             Tables\Columns\TextColumn::make('checked_at')->label('Status checked at')->dateTime('d M Y H:i')->placeholder('—'),
             Tables\Columns\TextColumn::make('error')->wrap()->placeholder('—'),
         ])->filters([
+            Tables\Filters\SelectFilter::make('contribution_campaign_id')->label('Campaign')
+                ->options(fn (): array => ContributionAccess::scope(ContributionCampaign::query(), auth()->user(), ContributionAccess::COMMUNICATION)->orderBy('name')->pluck('name', 'id')->all()),
             Tables\Filters\SelectFilter::make('channel')->options(['sms' => 'SMS', 'whatsapp' => 'WhatsApp']),
             Tables\Filters\SelectFilter::make('kind')->options(['contribution_card' => 'Contribution card'] + ContributionSmsService::smsKinds()),
             Tables\Filters\SelectFilter::make('contributor')->label('Contributor')
