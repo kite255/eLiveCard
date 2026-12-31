@@ -58,10 +58,10 @@ class ContributionRecipientsImportTest extends TestCase
         $this->assertDatabaseCount('contribution_recipients', 0);
     }
 
-    public function test_duplicate_phone_numbers_are_imported_as_separate_members(): void
+    public function test_duplicate_phone_numbers_are_imported_as_separate_members_with_explicit_override(): void
     {
         $event = $this->event();
-        $import = new ContributionRecipientsImport($this->campaign($event)->id);
+        $import = new ContributionRecipientsImport($this->campaign($event)->id, true);
 
         $import->collection(new Collection([
             new Collection(['name' => 'First Member', 'phone' => '0754123456']),
@@ -78,6 +78,27 @@ class ContributionRecipientsImportTest extends TestCase
             ['255754123456', '255754123456'],
             ContributionRecipient::query()->orderBy('id')->pluck('phone')->all()
         );
+    }
+
+    public function test_import_skips_shared_numbers_by_default_within_campaign_and_file(): void
+    {
+        $event = $this->event();
+        $campaign = $this->campaign($event);
+        $other = $this->campaign($event);
+        $campaign->recipients()->create(['name' => 'Existing', 'phone' => '255754123456']);
+        $other->recipients()->create(['name' => 'Other campaign', 'phone' => '255754123457']);
+        $import = new ContributionRecipientsImport($campaign->id);
+
+        $import->collection(new Collection([
+            new Collection(['name' => 'Existing phone', 'phone' => '0754123456']),
+            new Collection(['name' => 'New member', 'phone' => '+255754123457']),
+            new Collection(['name' => 'Repeated phone', 'phone' => '0754123457']),
+        ]));
+
+        $this->assertSame(1, $import->importedCount);
+        $this->assertSame(2, $import->skippedDuplicateCount);
+        $this->assertSame(2, $campaign->recipients()->count());
+        $this->assertSame(1, $other->recipients()->count());
     }
 
     private function event(): Event

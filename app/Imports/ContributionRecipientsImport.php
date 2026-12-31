@@ -16,11 +16,15 @@ class ContributionRecipientsImport implements ToCollection, WithHeadingRow
 
     public int $importedCount = 0;
 
-    public function __construct(protected int $campaignId) {}
+    public int $skippedDuplicateCount = 0;
+
+    public function __construct(protected int $campaignId, protected bool $allowSharedPhones = false) {}
 
     public function collection(Collection $rows): void
     {
         $campaign = ContributionCampaign::query()->findOrFail($this->campaignId);
+
+        $existingPhones = $this->allowSharedPhones ? [] : array_fill_keys($campaign->recipients()->pluck('phone')->all(), true);
 
         foreach ($rows as $index => $row) {
             $rowNumber = $index + 2;
@@ -46,6 +50,11 @@ class ContributionRecipientsImport implements ToCollection, WithHeadingRow
                 continue;
             }
 
+            if (! $this->allowSharedPhones && isset($existingPhones[$normalizedPhone])) {
+                $this->skippedDuplicateCount++;
+                continue;
+            }
+
             $campaign->recipients()->create([
                 'event_id' => $campaign->event_id,
                 'name' => preg_replace('/\s+/u', ' ', $name),
@@ -55,6 +64,7 @@ class ContributionRecipientsImport implements ToCollection, WithHeadingRow
                 'whatsapp_status' => ContributionRecipient::STATUS_NOT_SENT,
             ]);
 
+            $existingPhones[$normalizedPhone] = true;
             $this->importedCount++;
         }
 
