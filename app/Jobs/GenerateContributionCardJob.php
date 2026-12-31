@@ -31,9 +31,9 @@ class GenerateContributionCardJob implements ShouldQueue
 
     public function handle(ContributionCardService $service): void
     {
-        $recipient = ContributionRecipient::query()->find($this->recipientId);
+        $recipient = ContributionRecipient::with('campaign')->find($this->recipientId);
 
-        if ($recipient) {
+        if ($recipient && $recipient->campaign?->supportsCards()) {
             $recipient->forceFill([
                 'generation_status' => ContributionRecipient::STATUS_PROCESSING,
                 'last_error' => null,

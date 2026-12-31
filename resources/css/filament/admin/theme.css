@@ -526,7 +526,8 @@
 */
 
 .fi-section {
-    overflow: hidden;
+    /* Floating controls (selects, dates and menus) need their overflow visible. */
+    overflow: visible;
     background-color: #ffffff;
     border: 1px solid var(--elive-border);
     border-radius: var(--elive-radius-lg);
@@ -649,6 +650,89 @@
 .fi-input-wrp:focus-within {
     border-color: var(--elive-blue);
     box-shadow: 0 0 0 3px rgba(33, 59, 115, 0.1);
+}
+
+/*
+|--------------------------------------------------------------------------
+| Shared enhanced selects (Filament 3.3 / Choices)
+|--------------------------------------------------------------------------
+| Section overflow is visible, matching Filament's default. Open choice lists
+| must also escape table/filter wrappers. Do not disable table-body scrolling.
+*/
+.fi-ta:has(.fi-fo-select .choices.is-open),
+.fi-dropdown-panel:has(.fi-fo-select .choices.is-open) {
+    overflow: visible;
+}
+
+/* Raise only the open field, not the entire form or modal. */
+.fi-fo-select:has(.choices.is-open) {
+    position: relative;
+    z-index: 20;
+    overflow: visible;
+}
+
+.fi-fo-select:not(.fi-disabled):not(.fi-invalid):focus-within,
+.fi-fo-select:not(.fi-disabled):not(.fi-invalid):has(.choices.is-open) {
+    border-color: var(--elive-blue);
+    box-shadow: 0 0 0 2px var(--elive-blue);
+}
+
+.fi-fo-select.fi-invalid:focus-within,
+.fi-fo-select.fi-invalid:has(.choices.is-open) {
+    border-color: #dc2626;
+    box-shadow: 0 0 0 2px #dc2626;
+}
+
+.fi-fo-select .choices__list--dropdown,
+.fi-fo-select .choices__list[aria-expanded] {
+    z-index: 25;
+    margin-top: 0.375rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.65rem;
+    background-color: #ffffff;
+    box-shadow: 0 5px 14px rgb(15 23 42 / 12%);
+}
+
+.fi-fo-select .choices.is-flipped .choices__list--dropdown,
+.fi-fo-select .choices.is-flipped .choices__list[aria-expanded] {
+    top: auto;
+    bottom: 100%;
+    margin-top: 0;
+    margin-bottom: 0.375rem;
+}
+
+.fi-fo-select .choices__list--dropdown .choices__list,
+.fi-fo-select .choices__list[aria-expanded] .choices__list {
+    max-height: min(15rem, 45vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.fi-fo-select .choices__item--choice.choices__item--selectable {
+    padding: 0.5rem 0.625rem;
+    min-height: 2.25rem;
+    border-radius: 0.35rem;
+}
+
+.fi-fo-select .choices__item--selectable.is-highlighted {
+    background-color: #f8fafc;
+}
+
+.dark .fi-fo-select:not(.fi-disabled):not(.fi-invalid):focus-within,
+.dark .fi-fo-select:not(.fi-disabled):not(.fi-invalid):has(.choices.is-open) {
+    border-color: #93b4f8;
+    box-shadow: 0 0 0 2px #93b4f8;
+}
+
+.dark .fi-fo-select .choices__list--dropdown,
+.dark .fi-fo-select .choices__list[aria-expanded] {
+    background-color: #111827;
+    border-color: #334155;
+    box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
+}
+
+.dark .fi-fo-select .choices__item--selectable.is-highlighted {
+    background-color: #1e293b;
 }
 
 .fi-fo-field-wrp-label {
@@ -1539,5 +1623,78 @@
     }
     .fi-ta:has(.elive-delivery-status) .fi-ta-cell {
         vertical-align: middle;
+    }
+}
+
+
+/* Contribution recipients: keep each action on one line and avoid a sticky
+   action overlay that hides the financial columns. Scroll within the table. */
+.fi-ta:has(.elive-contributor-name-header) .fi-ta-content {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    max-width: 100%;
+}
+
+.fi-ta:has(.elive-contributor-name-header) .fi-ta-content table {
+    table-layout: auto;
+}
+
+.fi-ta:has(.elive-contributor-name-header) .fi-ta-actions {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    width: max-content;
+    max-width: none;
+    margin-inline-start: auto;
+    white-space: nowrap;
+}
+
+.fi-ta:has(.elive-contributor-name-header) .fi-ta-actions > * {
+    flex: 0 0 auto;
+}
+
+.fi-ta:has(.elive-contributor-name-header) td:has(.fi-ta-actions) {
+    width: 1%;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+.fi-ta:has(.elive-contributor-name-header) .fi-ta-actions .fi-btn {
+    padding-inline: 0.625rem;
+    padding-block: 0.375rem;
+}
+
+.fi-ta:has(.elive-contributor-name-header) .elive-contributor-name-cell {
+    min-width: 10rem;
+    max-width: 16rem;
+}
+
+.fi-ta:has(.elive-contributor-name-header) .elive-contributor-name-cell .fi-ta-text-item-label {
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+@media (min-width: 1280px) {
+    .fi-ta:has(.elive-contributor-name-header) .elive-contributor-name-header,
+    .fi-ta:has(.elive-contributor-name-header) .elive-contributor-name-cell {
+        position: sticky;
+        left: 0;
+        z-index: 2;
+        background-color: #fff;
+        box-shadow: 3px 0 5px -4px rgb(15 23 42 / 35%);
+    }
+
+    .dark .fi-ta:has(.elive-contributor-name-header) .elive-contributor-name-header,
+    .dark .fi-ta:has(.elive-contributor-name-header) .elive-contributor-name-cell {
+        background-color: #111827;
+    }
+}
+
+@media (max-width: 640px) {
+    .fi-ta:has(.elive-contributor-name-header) .fi-ta-actions .fi-btn {
+        min-height: 44px;
     }
 }

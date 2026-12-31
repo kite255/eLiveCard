@@ -25,6 +25,8 @@ class User extends Authenticatable implements FilamentUser
     public const ROLE_SUPER_ADMIN = 'super_admin';
     public const ROLE_EVENT_ADMIN = 'event_admin';
     public const ROLE_CHECK_IN_OFFICER = 'check_in_officer';
+    public const ROLE_CONTRIBUTION_MANAGER = 'contribution_manager';
+    public const ROLE_CONTRIBUTION_STAFF = 'contribution_staff';
 
     /*
     |--------------------------------------------------------------------------
@@ -144,6 +146,8 @@ class User extends Authenticatable implements FilamentUser
             self::ROLE_SUPER_ADMIN => 'Super Admin',
             self::ROLE_EVENT_ADMIN => 'Event Manager',
             self::ROLE_CHECK_IN_OFFICER => 'Check-in Officer',
+            self::ROLE_CONTRIBUTION_MANAGER => 'Contribution Owner',
+            self::ROLE_CONTRIBUTION_STAFF => 'Contribution Staff',
         ];
     }
 
@@ -169,8 +173,15 @@ class User extends Authenticatable implements FilamentUser
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->is_active
-            && $this->hasAnyRole(array_keys(self::roles()));
+        if (! $this->is_active) {
+            return false;
+        }
+
+        if ($panel->getId() === 'contributions') {
+            return \App\Support\ContributionAccess::eligible($this);
+        }
+
+        return ! $this->isContributionOnly() && $this->hasAnyRole(array_keys(self::roles()));
     }
 
     /*
@@ -194,6 +205,11 @@ class User extends Authenticatable implements FilamentUser
     | Main Role Checks
     |--------------------------------------------------------------------------
     */
+
+    public function isContributionOnly(): bool
+    {
+        return $this->hasAnyRole([self::ROLE_CONTRIBUTION_MANAGER, self::ROLE_CONTRIBUTION_STAFF]);
+    }
 
     public function isSuperAdmin(): bool
     {

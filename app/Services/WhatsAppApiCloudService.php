@@ -316,13 +316,13 @@ class WhatsAppApiCloudService
         );
     }
 
-    public function sendContributionRecipient(ContributionRecipient $recipient): array
+    public function sendContributionRecipient(ContributionRecipient $recipient, ?array $template = null): array
     {
         $recipient->loadMissing('campaign.event');
         $campaign = $recipient->campaign;
 
-        if (! $campaign) {
-            throw new RuntimeException('The contribution recipient is not attached to a campaign.');
+        if (! $campaign || ! $campaign->supportsCards()) {
+            throw new RuntimeException('Contribution cards are not enabled for this campaign.');
         }
 
         if (blank($recipient->generated_card_path)
@@ -336,22 +336,11 @@ class WhatsAppApiCloudService
             $imageUrl = url($imageUrl);
         }
 
-        $templateName = $campaign->whatsapp_template_name ?: 'contribution_card_sw';
-        $languageCode = $templateName === config('whatsapp_templates.contribution.name')
-            ? config('whatsapp_templates.contribution.language')
-            : ($campaign->whatsapp_language_code ?: MessageTemplate::LANGUAGE_SWAHILI);
-        if (WhatsAppPurposeRouter::enabled()) {
-            $configured = WhatsAppPurposeRouter::template('contribution');
-            if (! $configured) {
-                throw new RuntimeException('The configured contribution template is unavailable.');
-            }
-            $templateName = $configured->whatsapp_template_name;
-            $languageCode = $configured->whatsapp_language_code;
-        }
+        [$templateName, $languageCode, $includeName] = $template ?? $this->contributionCardDefinition($campaign);
         $components = [$this->imageHeaderComponent($imageUrl)];
 
         // contribution_plain has a static body: Meta rejects unexpected body parameters.
-        if ($templateName !== 'contribution_plain') {
+        if ($includeName) {
             $components[] = [
                 'type' => 'body',
                 'parameters' => [$this->textParameter($recipient->name)],
@@ -366,6 +355,27 @@ class WhatsAppApiCloudService
             messageType: MessageTemplate::TYPE_CONTRIBUTION,
             contributionRecipient: $recipient,
         );
+    }
+
+    public function contributionCardDefinition(\App\Models\ContributionCampaign $campaign): array
+    {
+        $templateName = $campaign->whatsapp_template_name ?: 'contribution_card_sw';
+        $languageCode = $templateName === config('whatsapp_templates.contribution.name')
+            ? config('whatsapp_templates.contribution.language')
+            : ($campaign->whatsapp_language_code ?: MessageTemplate::LANGUAGE_SWAHILI);
+        $assigned = ContributionWhatsAppTemplateRegistry::assignment($campaign, 'card');
+        if ($assigned) {
+            $templateName = $assigned->name;
+            $languageCode = $assigned->language_code;
+        } elseif (WhatsAppPurposeRouter::enabled()) {
+            $configured = WhatsAppPurposeRouter::template('contribution');
+            if (! $configured) {
+                throw new RuntimeException('The configured contribution template is unavailable.');
+            }
+            $templateName = $configured->whatsapp_template_name;
+            $languageCode = $configured->whatsapp_language_code;
+        }
+        return [$templateName, $languageCode, $assigned ? $assigned->body_parameters === 1 : $templateName !== 'contribution_plain'];
     }
 
     public function sendText(
@@ -398,6 +408,47 @@ class WhatsAppApiCloudService
             messageBody: trim($message),
             contributionRecipient: null,
         );
+    }
+
+    // Submit a contribution-management template without writing legacy card or
+    // invitation logs. The contribution outbox owns the submission and receipt state.
+    public function submitContributionManagementTemplate(string $phone, string $templateName, string $languageCode, array $parameters, ?string $imageUrl = null, ?string $buttonSuffix = null): string
+    {
+        $this->validateConfiguration();
+        $recipient = $this->normalizePhone($phone);
+        \App\Support\WhatsAppStagingRecipient::ensureAllowed($recipient);
+        if (($imageUrl === null) !== ($buttonSuffix === null)) {
+            throw new RuntimeException('Pledge request requires both the image and URL button.');
+        }
+        $components = [];
+        if ($imageUrl !== null) {
+            $components[] = $this->imageHeaderComponent($imageUrl);
+        }
+        $components[] = ['type' => 'body', 'parameters' => array_map(
+            fn (string $value): array => $this->textParameter($value), $parameters
+        )];
+        if ($buttonSuffix !== null) {
+            $components[] = ['type' => 'button', 'sub_type' => 'url', 'index' => '0',
+                'parameters' => [$this->textParameter($buttonSuffix)]];
+        }
+        $payload = [
+            'messaging_product' => 'whatsapp', 'recipient_type' => 'individual', 'to' => $recipient,
+            'type' => 'template',
+            'template' => ['name' => $templateName, 'language' => ['code' => $languageCode], 'components' => $components],
+        ];
+
+        // One POST only. Do not log the rendered template or raw provider response:
+        // it may contain the contributor's private pledge link.
+        $response = Http::withToken((string) config('services.whatsapp.access_token'))
+            ->acceptJson()->asJson()
+            ->connectTimeout((int) config('services.whatsapp.connect_timeout', 10))
+            ->timeout((int) config('services.whatsapp.timeout', 30))
+            ->post($this->messagesEndpoint(), $payload);
+        $id = trim((string) $response->json('messages.0.id'));
+        if (! $response->successful() || $id === '' || strlen($id) > 255) {
+            throw new RuntimeException('WhatsApp contribution submission was not confirmed.');
+        }
+        return $id;
     }
 
     public function sendTemplate(
@@ -519,7 +570,7 @@ class WhatsAppApiCloudService
                 // Invitation POSTs are not idempotent. A lost response can hide
                 // a successful Meta submission; do not automatically replay it.
                 ->retry(
-                    times: $messageType === 'invitation' ? 1 : (int) config('services.whatsapp.retry_times', 2),
+                    times: in_array($messageType, ['invitation', 'contribution'], true) ? 1 : (int) config('services.whatsapp.retry_times', 2),
                     sleepMilliseconds: (int) config('services.whatsapp.retry_delay', 500),
                     throw: false,
                 )
@@ -555,6 +606,10 @@ class WhatsAppApiCloudService
                     ''
                 )
             );
+
+            if ($contributionRecipient && $providerMessageId === '') {
+                throw new RuntimeException('WhatsApp contribution card submission was not confirmed.');
+            }
 
             $this->markMessageSubmitted(
                 messageLogId: $pendingLogId,

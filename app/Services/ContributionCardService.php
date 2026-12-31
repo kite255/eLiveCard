@@ -18,7 +18,7 @@ class ContributionCardService
         $recipient->loadMissing('campaign');
         $campaign = $recipient->campaign;
 
-        if (! $campaign || blank($campaign->template_image)) {
+        if (! $campaign || ! $campaign->supportsCards() || blank($campaign->template_image)) {
             throw new RuntimeException('The contribution campaign has no card template.');
         }
 
@@ -82,7 +82,9 @@ class ContributionCardService
         $path = "{$prefix}/contribution-cards/{$campaign->id}/{$recipient->id}-{$safeName}-{$version}.jpg";
 
         Storage::disk('public')->makeDirectory(dirname($path));
-        Storage::disk('public')->put($path, (string) $image->toJpeg(quality: 100, progressive: false));
+        if (! Storage::disk('public')->put($path, (string) $image->toJpeg(quality: 100, progressive: false))) {
+            throw new RuntimeException('The generated contribution card could not be saved.');
+        }
 
         $recipient->forceFill([
             'generated_card_path' => $path,

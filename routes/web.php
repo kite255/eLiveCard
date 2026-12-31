@@ -2,6 +2,7 @@
 
 use App\Exports\InviteeSampleExport;
 use App\Http\Controllers\CardTemplateDesignerController;
+use App\Http\Controllers\ContributionPledgeController;
 use App\Http\Controllers\GateCheckInController;
 use App\Http\Controllers\GateVerifyController;
 use App\Http\Controllers\InviteeLocationController;
@@ -65,6 +66,46 @@ Route::prefix('go/{event:gate_officer_token}')
         Route::post('/correct', [GateCheckInController::class, 'correct'])->name('correct');
     });
 
+Route::get('/p/{token}', [ContributionPledgeController::class, 'show'])
+    ->where('token', \App\Services\ContributionPledgeService::TOKEN_PATTERN)
+    ->middleware(['throttle:60,1', 'cache.headers:no_store'])
+    ->name('contribution.pledge.show');
+
+Route::post('/p/{token}', [ContributionPledgeController::class, 'store'])
+    ->where('token', \App\Services\ContributionPledgeService::TOKEN_PATTERN)
+    ->middleware(['throttle:15,1', 'cache.headers:no_store'])
+    ->name('contribution.pledge.store');
+
+Route::prefix('contribute/{token}')->where(['token' => '[a-f0-9]{48}'])
+    ->name('contribution.public.')->middleware([\App\Http\Middleware\ThrottlePublicContribution::class, 'cache.headers:no_store'])
+    ->group(function (): void {
+        Route::get('/', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'show'])->name('show');
+        Route::post('/start', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'start'])->block(60, 10)->name('start');
+        Route::post('/verify-phone', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'verifyPhone'])->block(60, 10)->name('verify-phone');
+        Route::post('/verify', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'verify'])->block(60, 10)->name('verify');
+        Route::post('/restart', [\App\Http\Controllers\ContributionPublicRegistrationController::class, 'restart'])->block(60, 10)->name('restart');
+    });
+
+Route::get('/contribution-reports/{campaign}/public-link.svg', \App\Http\Controllers\ContributionPublicQrController::class)
+    ->whereNumber('campaign')->middleware(['auth', 'throttle:15,1', 'cache.headers:no_store'])->name('contribution.public.qr');
+
+// Authenticated, campaign-scoped finance export; no invitation-panel permission required.
+Route::get('/contribution-reports/{campaign}/balances.csv', \App\Http\Controllers\ContributionReportExportController::class)
+    ->whereNumber('campaign')
+    ->middleware(['auth', 'throttle:15,1', 'cache.headers:no_store'])
+    ->name('contribution.reports.csv');
+
+Route::get('/contribution-reports/{campaign}/financial.xlsx', \App\Http\Controllers\ContributionFinancialExcelController::class)
+    ->whereNumber('campaign')->middleware(['auth', 'throttle:5,1', 'cache.headers:no_store'])->name('contribution.reports.xlsx');
+
+Route::get('/contribution-payments/{payment}/receipt', \App\Http\Controllers\ContributionPaymentReceiptController::class)
+    ->whereNumber('payment')->middleware(['auth', 'throttle:30,1', 'cache.headers:no_store'])->name('contribution.payments.receipt');
+
+Route::get('/contribution-reports/{campaign}/backup.xlsx', \App\Http\Controllers\ContributionCampaignBackupController::class)
+    ->whereNumber('campaign')
+    ->middleware(['auth', 'throttle:5,1', 'cache.headers:no_store'])
+    ->name('contribution.reports.backup');
+
 Route::view('/about', 'pages.about')
     ->name('about');
 
@@ -126,7 +167,7 @@ Route::get('/i/{shortCode}/media/{photo}', [InviteeMediaController::class, 'gues
 
 Route::get('/admin/invitee-media/{photo}', [InviteeMediaController::class, 'organizer'])
     ->whereNumber('photo')
-    ->middleware(['auth', 'throttle:120,1', 'cache.headers:no_store'])
+    ->middleware(['auth', \App\Http\Middleware\RestrictContributionOnly::class, 'throttle:120,1', 'cache.headers:no_store'])
     ->name('admin.invitee-media');
 
 Route::post('/i/{shortCode}/photo', [InviteePageController::class, 'storePhoto'])
@@ -288,7 +329,7 @@ Route::get('/gate/verify/{token}', [GateVerifyController::class, 'show'])
 | Authenticated Admin/User Routes
 |--------------------------------------------------------------------------
 */
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', \App\Http\Middleware\RestrictContributionOnly::class])->group(function () {
     /*
     |--------------------------------------------------------------------------
     | Invitee Sample Excel Download

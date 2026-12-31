@@ -43,7 +43,7 @@ class ContributionCampaignDesigner extends Page
             ->findOrFail($record);
 
         abort_unless(
-            ContributionCampaignResource::canEdit($this->campaign),
+            ContributionCampaignResource::canEdit($this->campaign) && $this->campaign->supportsCards(),
             403
         );
 
@@ -53,6 +53,8 @@ class ContributionCampaignDesigner extends Page
     protected function getHeaderActions(): array
     {
         return [
+            Actions\Action::make('workspace')->label('Back to Campaign')
+                ->url(ContributionCampaignResource::getUrl('view', ['record' => $this->campaign, 'section' => 'cards'])),
             Actions\Action::make('edit')
                 ->label('Campaign Settings')
                 ->icon('heroicon-o-cog-6-tooth')
@@ -74,6 +76,8 @@ class ContributionCampaignDesigner extends Page
 
     public function saveDesign(): void
     {
+        $this->campaign->refresh();
+        abort_unless(ContributionCampaignResource::canEdit($this->campaign) && $this->campaign->supportsCards(), 403);
         $data = $this->validate([
             'nameXPercent' => ['required', 'numeric', 'min:0', 'max:99'],
             'nameYPercent' => ['required', 'numeric', 'min:0', 'max:99'],

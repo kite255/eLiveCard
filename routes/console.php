@@ -108,3 +108,11 @@ Schedule::command('sms:process-scheduled-events')
     ->when(fn (): bool => (bool) config('scheduled_sms.enabled', false))
     ->withoutOverlapping(10)
     ->onOneServer();
+
+
+// Standalone contribution balance reminders, isolated from invitation schedules.
+Schedule::command('contributions:dispatch-reminders')
+    ->everyMinute()
+    ->when(fn (): bool => (bool) config('contribution_messaging.enabled', false) && (bool) config('contribution_messaging.scheduled_enabled', false))
+    ->withoutOverlapping(10)
+    ->onOneServer();
