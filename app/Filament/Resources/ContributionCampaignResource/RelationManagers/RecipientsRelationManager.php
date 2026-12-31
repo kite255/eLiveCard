@@ -65,6 +65,24 @@ class RecipientsRelationManager extends RelationManager
             && ($capability !== ContributionAccess::CARDS || $campaign->supportsCards()), 403);
     }
 
+    private function sortFinance(\Illuminate\Database\Eloquent\Builder $query, string $field, string $direction): \Illuminate\Database\Eloquent\Builder
+    {
+        if (! $this->getOwnerRecord()->supportsPledges() || ! $this->permitted($field === 'pledged' ? ContributionAccess::PLEDGES : ContributionAccess::FINANCE_VIEW)
+            && ! $this->permitted(ContributionAccess::FINANCE_VIEW)) {
+            return $query;
+        }
+        $direction = $direction === 'desc' ? 'DESC' : 'ASC';
+        $pledged = 'COALESCE((SELECT amount FROM contribution_pledges WHERE contribution_recipient_id = contribution_recipients.id ORDER BY id DESC LIMIT 1), 0)';
+        $paid = 'COALESCE((SELECT SUM(amount) FROM contribution_payments WHERE contribution_recipient_id = contribution_recipients.id AND status = ?), 0)';
+
+        return match ($field) {
+            'pledged' => $query->orderByRaw("$pledged $direction"),
+            'paid' => $query->orderByRaw("$paid $direction", [ContributionPayment::STATUS_VERIFIED]),
+            'outstanding' => $query->orderByRaw("CASE WHEN $pledged > $paid THEN $pledged - $paid ELSE 0 END $direction", [ContributionPayment::STATUS_VERIFIED, ContributionPayment::STATUS_VERIFIED]),
+            default => $query,
+        };
+    }
+
     public function form(Form $form): Form
     {
         return $form->schema([
@@ -103,31 +121,58 @@ class RecipientsRelationManager extends RelationManager
         return $table
             ->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->with('latestPledge')->withSum('verifiedPayments', 'amount')->withExists(['payments', 'messageSends', 'publicPaymentClaims']))
             ->defaultSort('created_at', 'desc')
+            ->description(function (): ?string {
+                if (! $this->getOwnerRecord()->supportsPledges() || ! $this->permitted(ContributionAccess::FINANCE_VIEW)) {
+                    return null;
+                }
+                $totals = app(\App\Services\ContributionReportService::class)->totals(auth()->user(), $this->getOwnerRecord()->id);
+
+                return number_format($totals->contributors).' contributors · '.number_format($totals->no_pledge).' no pledge · '.number_format($totals->unpaid).' unpaid · '.number_format($totals->partial).' partially paid · '.number_format($totals->settled).' settled';
+            })
             ->emptyStateHeading('No contributors yet')
             ->emptyStateDescription('Import an Excel file containing name and phone columns, or add a member manually.')
             ->columns([
-                Tables\Columns\TextColumn::make('name')->searchable()->sortable()->weight('bold')
+                Tables\Columns\TextColumn::make('name')->label('Contributor')->sortable()->weight('bold')
+                    ->description(fn (ContributionRecipient $record): string => (string) $record->phone)
+                    ->wrap()
+                    ->searchable(query: function (\Illuminate\Database\Eloquent\Builder $query, string $search): void {
+                        $query->where(function ($query) use ($search): void {
+                            $query->whereRaw('LOWER(contribution_recipients.name) LIKE ?', ['%'.mb_strtolower($search).'%']);
+                            if (preg_match('/^[+0-9\\s().-]+$/', $search)) {
+                                $digits = preg_replace('/\\D/', '', $search);
+                                if ($digits !== '') {
+                                    $query->orWhere('contribution_recipients.phone', 'like', '%'.$digits.'%');
+                                    if (str_starts_with($digits, '0')) {
+                                        $query->orWhere('contribution_recipients.phone', 'like', '255'.substr($digits, 1).'%');
+                                    }
+                                }
+                            }
+                        });
+                    })
                     ->extraHeaderAttributes(['class' => 'elive-contributor-name-header'])
                     ->extraCellAttributes(['class' => 'elive-contributor-name-cell']),
-                Tables\Columns\TextColumn::make('phone')->searchable()->copyable(),
+                Tables\Columns\TextColumn::make('phone')->copyable()->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('registration_source')->label('Registration')
                     ->getStateUsing(fn (ContributionRecipient $record): string => $record->public_registered_at ? 'Self-registered' : 'Manual / imported')
                     ->badge()->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('phone_verification')->label('Phone verification')
                     ->getStateUsing(fn (ContributionRecipient $record): string => $record->phone_verified_at ? 'Verified' : ($record->public_registered_at ? 'Unverified' : 'Not checked'))
                     ->badge()->color(fn (string $state): string => match ($state) { 'Verified' => 'success', 'Unverified' => 'warning', default => 'gray' })
-                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges())->toggleable(),
+                    ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges())->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('latestPledge.amount')
                     ->label('Pledged (TZS)')->numeric()->placeholder('No pledge')
+                    ->sortable(query: fn (\Illuminate\Database\Eloquent\Builder $query, string $direction) => $this->sortFinance($query, 'pledged', $direction))
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && ($this->permitted(ContributionAccess::PLEDGES) || $this->permitted(ContributionAccess::FINANCE_VIEW))),
                 Tables\Columns\TextColumn::make('verified_payment_total')
                     ->label('Paid (TZS)')->numeric()
+                    ->sortable(query: fn (\Illuminate\Database\Eloquent\Builder $query, string $direction) => $this->sortFinance($query, 'paid', $direction))
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW)),
                 Tables\Columns\TextColumn::make('outstanding_amount')
-                    ->label('Outstanding (TZS)')->numeric()
+                    ->label('Balance (TZS)')->numeric()
+                    ->sortable(query: fn (\Illuminate\Database\Eloquent\Builder $query, string $direction) => $this->sortFinance($query, 'outstanding', $direction))
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW)),
                 Tables\Columns\TextColumn::make('contribution_status')
-                    ->label('Contribution status')->badge()->color(fn (string $state): string => match ($state) {
+                    ->label('Status')->badge()->color(fn (string $state): string => match ($state) {
                         'Fully paid', 'Direct contribution', 'Exceeded pledge' => 'success',
                         'Partially paid' => 'warning', 'Unpaid' => 'danger', default => 'gray',
                     })
@@ -336,9 +381,28 @@ class RecipientsRelationManager extends RelationManager
                     ->fillForm(fn (): array => ['payment_date' => today()->toDateString(), 'request_key' => (string) Str::uuid()])
                     ->form([
                         Forms\Components\Placeholder::make('balance')->label('Outstanding balance')
-                            ->content(fn (ContributionRecipient $record): string => 'TZS '.number_format($record->fresh()->outstanding_amount)),
+                            ->content(function (ContributionRecipient $record): string {
+                                $current = $record->fresh();
+                                return 'Pledged: TZS '.number_format($current->latestPledge?->amount ?? 0)
+                                    .' · Verified paid: TZS '.number_format($current->verified_payment_total)
+                                    .' · Balance: TZS '.number_format($current->outstanding_amount);
+                            })
+                            ->visible(fn (): bool => $this->permitted(ContributionAccess::FINANCE_VIEW)),
                         Forms\Components\TextInput::make('amount')->label('Amount received')->prefix('TZS')
-                            ->integer()->required()->minValue(1)->maxValue(ContributionCampaign::MAX_PLEDGE_AMOUNT),
+                            ->integer()->required()->minValue(1)->maxValue(ContributionCampaign::MAX_PLEDGE_AMOUNT)->live(debounce: 350),
+                        Forms\Components\Placeholder::make('balance_preview')->label('Projected balance after verification')
+                            ->visible(fn (): bool => $this->permitted(ContributionAccess::FINANCE_VIEW))
+                            ->content(function (ContributionRecipient $record, Forms\Get $get): string {
+                                $amount = filter_var($get('amount'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => ContributionCampaign::MAX_PLEDGE_AMOUNT]]);
+                                if ($amount === false) {
+                                    return 'Enter a valid amount to preview the balance.';
+                                }
+                                $current = $record->fresh();
+                                $balance = $current->outstanding_amount;
+                                return 'TZS '.number_format(max(0, $balance - $amount))
+                                    .($amount > $balance ? ' · TZS '.number_format($amount - $balance).' above remaining pledge' : '')
+                                    .' (only after verification)';
+                            }),
                         Forms\Components\Select::make('method')->label('Payment method')
                             ->options(ContributionPayment::methods())->required()->native(false)->live(),
                         Forms\Components\DatePicker::make('payment_date')->label('Payment date')
@@ -373,6 +437,7 @@ class RecipientsRelationManager extends RelationManager
                         Notification::make()->title('Pledge recorded')->success()->send();
                     }),
                 Tables\Actions\ActionGroup::make([
+                    Tables\Actions\ActionGroup::make([
                     Tables\Actions\Action::make('send')
                         ->label('Send Card')
                         ->modalDescription(fn (): string => $this->getOwnerRecord()->supportsPledges() ? 'Send the personalized card with the pledge button using the assigned pledge-request template.' : 'Send the personalized contribution card via WhatsApp.')
@@ -422,8 +487,7 @@ class RecipientsRelationManager extends RelationManager
                             $this->authorizeCapability(ContributionAccess::COMMUNICATION);
                             $this->sendIndividualMessage($record, $data, 'WhatsApp');
                         }),
-                ])->label('Send')->icon('heroicon-o-chat-bubble-left-right')->button()->color('gray'),
-                Tables\Actions\ActionGroup::make([
+                    ])->dropdown(false),
                     Tables\Actions\ActionGroup::make([
                         Tables\Actions\Action::make('generate')
                             ->before(fn () => $this->authorizeCapability(ContributionAccess::CARDS))
@@ -512,13 +576,13 @@ class RecipientsRelationManager extends RelationManager
                     ->label('Payment History')->icon('heroicon-o-clock')
                     ->visible(fn (ContributionRecipient $record): bool => $this->permitted(ContributionAccess::FINANCE_VIEW) && (bool) $record->payments_exists)
                     ->url(fn (ContributionRecipient $record): string => ContributionPaymentResource::getUrl('index', [
-                        'tableFilters' => ['contributor' => ['value' => $record->id]],
+                        'tableFilters' => ['contribution_campaign_id' => ['value' => $this->getOwnerRecord()->id], 'contributor' => ['value' => $record->id]],
                     ])),
                     Tables\Actions\Action::make('message_history')
                         ->label('Message History')->icon('heroicon-o-chat-bubble-left-right')
                         ->visible(fn (): bool => $this->permitted(ContributionAccess::COMMUNICATION))
                         ->url(fn (ContributionRecipient $record): string => \App\Filament\Resources\ContributionMessageSendResource::getUrl('index', [
-                            'tableFilters' => ['contributor' => ['value' => $record->id]],
+                            'tableFilters' => ['contribution_campaign_id' => ['value' => $this->getOwnerRecord()->id], 'contributor' => ['value' => $record->id]],
                         ])),
                     ])->dropdown(false),
                     Tables\Actions\ActionGroup::make([
@@ -534,7 +598,7 @@ class RecipientsRelationManager extends RelationManager
                             }
                         }),
                     ])->dropdown(false),
-                ])->label('More')->icon('heroicon-o-ellipsis-vertical')->button()->color('gray'),
+                ])->label('More')->icon('heroicon-o-ellipsis-vertical')->color('gray'),
             ])
             ->bulkActions([
                 Tables\Actions\BulkAction::make('outstanding_reminders')
@@ -544,11 +608,27 @@ class RecipientsRelationManager extends RelationManager
                     ->form([
                         Forms\Components\Placeholder::make('details')->label('Selected contributors')
                             ->content('Only selected recipients with a positive outstanding pledge will receive a reminder.'),
-                        Forms\Components\Select::make('channel')->options(['sms' => 'SMS', 'whatsapp' => 'WhatsApp'])->required(),
-                        Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])->required(),
+                        Forms\Components\Select::make('channel')->options(['sms' => 'SMS', 'whatsapp' => 'WhatsApp'])->required()->live(),
+                        Forms\Components\Select::make('language')->options(['sw' => 'Kiswahili', 'en' => 'English'])->required()->live(),
+                        Forms\Components\Placeholder::make('message_preview')->label('Message preview')
+                            ->content(fn (Forms\Get $get): string => $get('channel') === 'whatsapp'
+                                ? 'WhatsApp uses the configured approved template; actual wording may differ. Example: '.\App\Services\ContributionSmsService::defaultTemplate('outstanding_reminder', $get('language'))
+                                : \App\Services\ContributionSmsService::defaultTemplate('outstanding_reminder', $get('language'))),
                         Forms\Components\Hidden::make('request_key'),
                     ])
-                    ->modalDescription('Queue outstanding reminders for eligible selected contributors. Maximum 200 per operation. The current balance is checked before sending.')
+                    ->modalDescription(function (Collection $records): string {
+                        $this->authorizeCapability(ContributionAccess::COMMUNICATION);
+                        $selected = $records->count();
+                        if ($selected > 200) {
+                            return "Selected: {$selected}. Select at most 200 contributors.";
+                        }
+                        $eligible = $this->getOwnerRecord()->recipients()->whereKey($records->pluck('id')->all())
+                            ->with('latestPledge')->withSum('verifiedPayments', 'amount')->get()
+                            ->filter(fn (ContributionRecipient $record): bool => $record->outstanding_amount > 0)->count();
+
+                        return "Selected: {$selected} · With outstanding balance: {$eligible}. Eligibility and delivery settings are checked again before sending.";
+                    })
+                    ->modalSubmitActionLabel('Queue Reminders')
                     ->action(function (Collection $records, array $data): void {
                         $this->authorizeCapability(ContributionAccess::COMMUNICATION);
                         abort_unless(in_array($data['channel'], ['sms', 'whatsapp'], true), 422);

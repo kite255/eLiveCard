@@ -160,4 +160,36 @@ class ContributionMoreActionsTest extends TestCase
         ])->assertTableActionVisible('copy_pledge_link', $recipient)
             ->assertTableActionVisible('revoke_pledge_link', $recipient);
     }
+    public function test_contributors_search_and_payment_preview_are_campaign_scoped(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        $this->actingAs($owner);
+        Filament::setCurrentPanel(Filament::getPanel('contributions'));
+        $campaign = ContributionCampaign::create(['created_by' => $owner->id, 'name' => 'Fund',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $other = ContributionCampaign::create(['created_by' => $owner->id, 'name' => 'Other Fund',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $recipient = $campaign->recipients()->create(['name' => 'Alpha Member', 'phone' => '255754123456']);
+        $second = $campaign->recipients()->create(['name' => 'Beta Member', 'phone' => '255754123457']);
+        $foreign = $other->recipients()->create(['name' => 'Foreign Member', 'phone' => '255754123456']);
+        $panel = Livewire::test(RecipientsRelationManager::class, [
+            'ownerRecord' => $campaign, 'pageClass' => EditContributionCampaign::class,
+        ]);
+        $panel->assertSee('2 contributors')
+            ->searchTable('0754123456')
+            ->assertCanSeeTableRecords([$recipient])
+            ->assertCanNotSeeTableRecords([$second, $foreign])
+            ->searchTable('+255754123457')
+            ->assertCanSeeTableRecords([$second])
+            ->assertCanNotSeeTableRecords([$recipient, $foreign])
+            ->searchTable('alpha')
+            ->assertCanSeeTableRecords([$recipient])
+            ->assertCanNotSeeTableRecords([$second, $foreign])
+            ->mountTableAction('record_payment', $recipient)
+            ->set('mountedTableActionsData.0.amount', 10000)
+            ->assertSee('Projected balance after verification')
+            ->assertSee('TZS 10,000 above remaining pledge');
+        $this->assertSame(0, $recipient->payments()->count());
+    }
+
 }
