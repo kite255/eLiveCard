@@ -5,6 +5,9 @@ WORKDIR /var/www/html
 # Increase PHP memory for bulk card ZIP downloads
 RUN printf "memory_limit=512M\n" > /usr/local/etc/php/conf.d/zz-memory-limit.ini
 
+# Allow the application to enforce its own 5 MB image validation limit.
+RUN printf "upload_max_filesize=10M\npost_max_size=16M\nmax_input_time=180\n" > /usr/local/etc/php/conf.d/zz-upload-limits.ini
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gosu \
     git \
