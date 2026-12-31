@@ -11,10 +11,11 @@ use Tests\TestCase;
 
 class PublicPledgePageDesignTest extends TestCase
 {
-    private function pledgePage(?int $pledged = null, int $paid = 0, string $language = 'sw', string $source = 'public'): TestView
+    private function pledgePage(?int $pledged = null, int $paid = 0, string $language = 'sw', string $source = 'public', ?string $deadline = null): TestView
     {
         $campaign = new ContributionCampaign([
             'name' => 'Example Wedding',
+            'deadline' => $deadline,
             'mode' => ContributionCampaign::MODE_PLEDGES,
             'minimum_pledge_enabled' => true,
             'minimum_pledge_amount' => 1000,
@@ -33,6 +34,21 @@ class PublicPledgePageDesignTest extends TestCase
             'token' => 'examplePledge123',
             'errors' => new ViewErrorBag(),
         ]);
+    }
+
+    public function test_private_page_matches_registration_header_without_asking_for_identity_again(): void
+    {
+        $this->pledgePage(deadline: '2026-12-31')
+            ->assertSee('images/elive-cardw-logo.png')
+            ->assertSee('Mwisho uliopangwa wa kuwasilisha ahadi')
+            ->assertSee('31 Desemba 2026')
+            ->assertSee('Weka ahadi ya mchango')
+            ->assertDontSee('name="phone"', false)
+            ->assertDontSee('name="name"', false);
+
+        $this->pledgePage(language: 'en', deadline: '2026-12-31')
+            ->assertSee('Planned pledge deadline')
+            ->assertSee('31 December 2026');
     }
 
     public function test_first_pledge_shows_submission_form_without_a_false_success_or_progress(): void
