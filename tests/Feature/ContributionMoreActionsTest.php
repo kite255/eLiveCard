@@ -238,7 +238,17 @@ class ContributionMoreActionsTest extends TestCase
             ->mountTableAction('record_payment', $recipient)
             ->set('mountedTableActionsData.0.amount', 10000)
             ->assertSee('Projected balance after verification')
-            ->assertSee('TZS 10,000 above remaining pledge');
+            ->assertSee('No active pledge · no outstanding balance.')
+            ->assertDontSee('above remaining pledge');
+        $this->assertSame(0, $recipient->payments()->count());
+
+        app(ContributionPledgeService::class)->recordAdmin($recipient, $owner, 5000, 0);
+        Livewire::test(RecipientsRelationManager::class, [
+            'ownerRecord' => $campaign, 'pageClass' => EditContributionCampaign::class,
+        ])->mountTableAction('record_payment', $recipient->fresh())
+            ->set('mountedTableActionsData.0.amount', 10000)
+            ->assertSee('Projected balance after verification')
+            ->assertSee('TZS 5,000 above remaining pledge');
         $this->assertSame(0, $recipient->payments()->count());
     }
 
