@@ -365,7 +365,7 @@ class ViewEvent extends ViewRecord
 
     public function getReportsUrl(): string
     {
-        return $this->getCheckInDashboardUrl();
+        return url('/admin/reports?event_id='.$this->record->getKey());
     }
 
     public function getLocationUrl(): ?string
@@ -688,16 +688,6 @@ class ViewEvent extends ViewRecord
             /*
              * 1. Event setup
              */
-            [
-                'title' => 'Event Checklist',
-                'description' => 'Monitor event readiness',
-                'icon' => 'heroicon-o-clipboard-document-check',
-                'url' => EventResource::getUrl('checklist', [
-                    'record' => $this->record,
-                ]),
-                'tone' => 'blue',
-                'visible' => $this->record->canBeManagedBy(auth()->user()),
-            ],
             [
                 'title' => 'Edit Event',
                 'description' => 'Update event details',
