@@ -39,7 +39,10 @@ class ContributionContributorReportResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->defaultSort('contribution_recipients.name')->columns([
+        return $table->defaultSort('contribution_recipients.name')
+            ->emptyStateHeading('No contributor balances available')
+            ->emptyStateDescription('Contributor balances appear when an accessible pledge-enabled campaign has contributors.')
+            ->columns([
             Tables\Columns\TextColumn::make('name')->label('Contributor')->searchable()->weight('bold'),
             Tables\Columns\TextColumn::make('campaign.name')->label('Campaign')->searchable(),
             Tables\Columns\TextColumn::make('report_pledged')->label('Pledged (TZS)')->numeric(decimalPlaces: 0)->sortable(),
