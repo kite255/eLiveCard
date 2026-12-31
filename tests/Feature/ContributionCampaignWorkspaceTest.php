@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\ContributionCampaignResource\Pages\CreateContributionCampaign;
+use App\Filament\Resources\ContributionCampaignResource\Pages\ListContributionCampaigns;
 use App\Filament\Resources\ContributionCampaignResource\Pages\ViewContributionCampaign;
 use App\Filament\Resources\ContributionCampaignResource\RelationManagers\RecipientsRelationManager;
 use App\Filament\Resources\ContributionPaymentResource\Pages\ListContributionPayments;
@@ -34,6 +35,36 @@ class ContributionCampaignWorkspaceTest extends TestCase
             'amount' => $amount, 'method' => 'cash', 'payment_date' => today()->toDateString(),
             'request_key' => (string) Str::uuid(),
         ]);
+    }
+
+    public function test_campaign_list_tabs_progress_deadlines_and_permissions(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_CONTRIBUTION_MANAGER, 'is_active' => true]);
+        $otherOwner = User::factory()->create(['role' => User::ROLE_CONTRIBUTION_MANAGER, 'is_active' => true]);
+        $staff = User::factory()->create(['role' => User::ROLE_CONTRIBUTION_STAFF, 'is_active' => true]);
+        $active = $this->campaign($owner, 'Active fund');
+        $active->update(['deadline' => today()]);
+        $draft = $this->campaign($owner, 'Draft fund', ContributionCampaign::STATUS_DRAFT);
+        $draft->update(['deadline' => today()->subDay()]);
+        $private = $this->campaign($otherOwner, 'Other owner fund');
+        $recipient = $active->recipients()->create(['name' => 'Test contributor', 'phone' => '255754123456']);
+        $this->payment($recipient, $owner, 54000);
+        $this->actingAs($owner);
+        Filament::setCurrentPanel(Filament::getPanel('contributions'));
+
+        $list = Livewire::test(ListContributionCampaigns::class)
+            ->assertCanSeeTableRecords([$active, $draft])
+            ->assertCanNotSeeTableRecords([$private])
+            ->assertSee('TZS 54,000')->assertSee('10.8%')->assertSee('Due today')->assertSee('Deadline passed')
+            ->assertSee('Open Campaign')->assertSee('Export Excel');
+        $list->set('activeTab', 'active')->assertCanSeeTableRecords([$active])->assertCanNotSeeTableRecords([$draft, $private]);
+        $list->set('activeTab', 'draft')->assertCanSeeTableRecords([$draft])->assertCanNotSeeTableRecords([$active]);
+
+        app(ContributionCommitteeService::class)->assign($active, $owner, ['email' => $staff->email, 'role' => 'communication']);
+        $this->actingAs($staff);
+        Livewire::test(ListContributionCampaigns::class)->assertCanSeeTableRecords([$active])
+            ->assertCanNotSeeTableRecords([$draft, $private])
+            ->assertDontSee('TZS 54,000')->assertDontSee('10.8%')->assertDontSee('Export Excel');
     }
 
     public function test_campaign_workspace_totals_and_contextual_payments_are_isolated(): void
