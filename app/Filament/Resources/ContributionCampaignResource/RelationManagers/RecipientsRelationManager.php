@@ -116,24 +116,62 @@ class RecipientsRelationManager extends RelationManager
         ])->columns(2);
     }
 
+    public function applyContributorStatusFilter(string $status): void
+    {
+        $this->authorizeCapability(ContributionAccess::FINANCE_VIEW);
+        abort_unless($this->getOwnerRecord()->fresh()?->supportsPledges(), 403);
+        abort_unless($status === 'all' || array_key_exists($status, $this->contributorStatusOptions()), 422);
+
+        // Use the same Filament filter state as the standard filter menu.
+        // Keep other filters and search intact, and let Filament reset the page and selection.
+        $this->tableFilters['financial_status']['value'] = $status === 'all' ? null : $status;
+        $this->updatedTableFilters();
+    }
+
+    private function contributorStatusOptions(): array
+    {
+        return ['settled_all' => 'Settled (fully paid or exceeded)'] + \App\Services\ContributionReportService::statuses();
+    }
+
+    private static function displayPhone(?string $phone): string
+    {
+        $phone = (string) $phone;
+        if (preg_match('/^255([0-9]{3})([0-9]{3})([0-9]{3})$/', $phone, $parts)) {
+            return '+255 '.$parts[1].' '.$parts[2].' '.$parts[3];
+        }
+
+        return preg_match('/^[0-9]{8,15}$/', $phone) ? '+'.$phone : $phone;
+    }
+
     public function table(Table $table): Table
     {
         return $table
             ->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->with('latestPledge')->withSum('verifiedPayments', 'amount')->withExists(['payments', 'messageSends', 'publicPaymentClaims']))
             ->defaultSort('created_at', 'desc')
-            ->description(function (): ?string {
+            ->description(function (): ?\Illuminate\Contracts\Support\Htmlable {
                 if (! $this->getOwnerRecord()->supportsPledges() || ! $this->permitted(ContributionAccess::FINANCE_VIEW)) {
                     return null;
                 }
                 $totals = app(\App\Services\ContributionReportService::class)->totals(auth()->user(), $this->getOwnerRecord()->id);
 
-                return number_format($totals->contributors).' contributors · '.number_format($totals->no_pledge).' no pledge · '.number_format($totals->unpaid).' unpaid · '.number_format($totals->partial).' partially paid · '.number_format($totals->settled).' settled';
+                return new \Illuminate\Support\HtmlString(view('filament.contributions.contributor-status-filters', [
+                    'counts' => [
+                        'all' => [number_format($totals->contributors).' contributors', 'All contribution statuses'],
+                        'no_pledge' => ['No pledge · '.number_format($totals->no_pledge), 'No pledge'],
+                        'unpaid' => ['Unpaid · '.number_format($totals->unpaid), 'Unpaid'],
+                        'partial' => ['Partially paid · '.number_format($totals->partial), 'Partially paid'],
+                        'settled_all' => ['Settled · '.number_format($totals->settled), 'Fully paid or exceeded'],
+                        'direct' => ['Direct · '.number_format($totals->direct), 'Direct contributions'],
+                        'cancelled' => ['Cancelled · '.number_format($totals->cancelled), 'Cancelled pledges'],
+                    ],
+                    'selected' => $this->tableFilters['financial_status']['value'] ?? 'all',
+                ])->render());
             })
             ->emptyStateHeading('No contributors yet')
             ->emptyStateDescription('Import an Excel file containing name and phone columns, or add a member manually.')
             ->columns([
                 Tables\Columns\TextColumn::make('name')->label('Contributor')->sortable()->weight('bold')
-                    ->description(fn (ContributionRecipient $record): string => (string) $record->phone)
+                    ->description(fn (ContributionRecipient $record): string => self::displayPhone($record->phone))
                     ->wrap()
                     ->searchable(query: function (\Illuminate\Database\Eloquent\Builder $query, string $search): void {
                         $query->where(function ($query) use ($search): void {
@@ -160,15 +198,17 @@ class RecipientsRelationManager extends RelationManager
                     ->badge()->color(fn (string $state): string => match ($state) { 'Verified' => 'success', 'Unverified' => 'warning', default => 'gray' })
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges())->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('latestPledge.amount')
-                    ->label('Pledged (TZS)')->numeric()->placeholder('No pledge')
+                    ->label('Pledged (TZS)')->numeric()->alignEnd()->placeholder('No pledge')
                     ->sortable(query: fn (\Illuminate\Database\Eloquent\Builder $query, string $direction) => $this->sortFinance($query, 'pledged', $direction))
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && ($this->permitted(ContributionAccess::PLEDGES) || $this->permitted(ContributionAccess::FINANCE_VIEW))),
                 Tables\Columns\TextColumn::make('verified_payment_total')
-                    ->label('Paid (TZS)')->numeric()
+                    ->label('Paid (TZS)')->numeric()->alignEnd()
+                    ->color(fn (ContributionRecipient $record): string => $record->verified_payment_total > 0 ? 'success' : 'gray')
                     ->sortable(query: fn (\Illuminate\Database\Eloquent\Builder $query, string $direction) => $this->sortFinance($query, 'paid', $direction))
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW)),
                 Tables\Columns\TextColumn::make('outstanding_amount')
-                    ->label('Balance (TZS)')->numeric()
+                    ->label('Balance (TZS)')->numeric()->alignEnd()
+                    ->color(fn (ContributionRecipient $record): string => $record->outstanding_amount > 0 ? 'warning' : 'gray')
                     ->sortable(query: fn (\Illuminate\Database\Eloquent\Builder $query, string $direction) => $this->sortFinance($query, 'outstanding', $direction))
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW)),
                 Tables\Columns\TextColumn::make('contribution_status')
@@ -221,7 +261,7 @@ class RecipientsRelationManager extends RelationManager
             ->filters([
                 Tables\Filters\SelectFilter::make('financial_status')
                     ->label('Contribution status')
-                    ->options(\App\Services\ContributionReportService::statuses())
+                    ->options($this->contributorStatusOptions())
                     ->visible(fn (): bool => $this->getOwnerRecord()->supportsPledges() && $this->permitted(ContributionAccess::FINANCE_VIEW))
                     ->query(function (\Illuminate\Database\Eloquent\Builder $query, array $data): \Illuminate\Database\Eloquent\Builder {
                         if (blank($data['value'] ?? null) || ! $this->getOwnerRecord()->supportsPledges()
@@ -598,7 +638,7 @@ class RecipientsRelationManager extends RelationManager
                             }
                         }),
                     ])->dropdown(false),
-                ])->label('More')->icon('heroicon-o-ellipsis-vertical')->color('gray'),
+                ])->label('More actions')->tooltip('More actions')->icon('heroicon-o-ellipsis-vertical')->color('gray'),
             ])
             ->bulkActions([
                 Tables\Actions\BulkAction::make('outstanding_reminders')
