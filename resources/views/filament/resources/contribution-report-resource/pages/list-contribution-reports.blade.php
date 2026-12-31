@@ -1,5 +1,10 @@
 <x-filament-panels::page>
     <x-filament::section>
+        @if ($campaignOptions->isEmpty())
+            <x-slot name="heading">No pledge-enabled campaigns available</x-slot>
+            <p class="mb-4 text-sm text-gray-500 dark:text-gray-400">Create a campaign with Pledge Management Only or Full Contribution Management to view its financial statistics and reports.</p>
+            <x-filament::button tag="a" :href="\App\Filament\Resources\ContributionCampaignResource::getUrl('index')">Go to Campaigns</x-filament::button>
+        @else
         <form method="GET" action="{{ \App\Filament\Resources\ContributionReportResource::getUrl('index') }}" class="flex flex-wrap items-end gap-3">
             <div class="min-w-0 flex-1">
                 <label for="report-campaign" class="mb-2 block text-sm font-medium text-gray-950 dark:text-white">Select campaign</label>
@@ -17,6 +22,7 @@
         @unless ($selectedCampaign)
             <p class="mt-4 text-sm text-gray-500 dark:text-gray-400">Select a campaign to view its financial statistics and reports.</p>
         @endunless
+        @endif
     </x-filament::section>
 
     @if ($selectedCampaign && $totals)

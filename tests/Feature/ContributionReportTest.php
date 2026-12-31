@@ -43,6 +43,61 @@ class ContributionReportTest extends TestCase
         ]);
     }
 
+    public function test_campaign_administrators_can_open_report_navigation_without_campaigns(): void
+    {
+        foreach ([User::ROLE_SUPER_ADMIN, User::ROLE_EVENT_ADMIN, User::ROLE_CONTRIBUTION_MANAGER] as $role) {
+            $user = $this->user($role);
+            $this->actingAs($user);
+            $this->assertTrue(ContributionReportResource::canViewAny());
+            $this->assertTrue(ContributionContributorReportResource::canViewAny());
+            $this->assertTrue(\App\Filament\Resources\ContributionPaymentResource::canViewAny());
+            $this->assertTrue(\App\Filament\Resources\ContributionMessageSendResource::canViewAny());
+            $this->assertTrue(\App\Filament\Resources\ContributionReminderScheduleResource::canViewAny());
+            $this->assertFalse(ContributionReportResource::getEloquentQuery()->exists());
+            $this->assertFalse(ContributionContributorReportResource::getEloquentQuery()->exists());
+            $panel = $role === User::ROLE_CONTRIBUTION_MANAGER ? '/contributions' : '/admin';
+            $this->get($panel.'/contribution-reports')->assertOk()
+                ->assertSeeText('No pledge-enabled campaigns available')
+                ->assertSeeText('Go to Campaigns');
+            $this->get($panel.'/contribution-contributor-reports')->assertOk()
+                ->assertSeeText('No contributor balances available');
+        }
+    }
+
+    public function test_report_navigation_stays_available_for_card_only_owner_without_exposing_other_campaigns(): void
+    {
+        $owner = $this->user();
+        $cards = ContributionCampaign::create(['name' => 'Cards', 'created_by' => $owner->id,
+            'mode' => ContributionCampaign::MODE_CARDS, 'template_image' => 'cards/template.png',
+            'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $private = $this->campaign($this->user(), 'Private Fund');
+        $this->recipient($private, 'Private contributor');
+
+        $this->actingAs($owner);
+        $this->assertTrue(ContributionReportResource::canViewAny());
+        $this->assertTrue(ContributionContributorReportResource::canViewAny());
+        $this->assertFalse(ContributionReportResource::getEloquentQuery()->exists());
+        $this->assertFalse(ContributionContributorReportResource::getEloquentQuery()->exists());
+        $this->get('/contributions/contribution-reports')->assertOk()
+            ->assertSeeText('No pledge-enabled campaigns available')->assertDontSeeText('Private Fund');
+        $this->get('/contributions/contribution-reports?campaign='.$cards->id)->assertNotFound();
+        $this->get('/contributions/contribution-reports?campaign='.$private->id)->assertNotFound();
+    }
+
+    public function test_report_navigation_does_not_grant_unassigned_or_inactive_users_financial_access(): void
+    {
+        foreach ([User::ROLE_CONTRIBUTION_STAFF, User::ROLE_CHECK_IN_OFFICER] as $role) {
+            $this->actingAs($this->user($role));
+            $this->assertFalse(ContributionReportResource::canViewAny());
+            $this->assertFalse(ContributionContributorReportResource::canViewAny());
+        }
+        $inactive = $this->user(User::ROLE_SUPER_ADMIN);
+        $inactive->update(['is_active' => false]);
+        $this->actingAs($inactive);
+        $this->assertFalse(ContributionReportResource::canViewAny());
+        $this->assertFalse(ContributionContributorReportResource::canViewAny());
+    }
+
     public function test_current_pledges_and_verified_payments_are_aggregated_without_cross_contributor_netting(): void
     {
         $owner = $this->user();

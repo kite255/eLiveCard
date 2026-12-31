@@ -23,7 +23,8 @@ class ContributionMessageSendResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return ContributionAccess::scope(ContributionCampaign::query(), auth()->user(), ContributionAccess::COMMUNICATION)->exists();
+        return ContributionAccess::canCreate(auth()->user())
+            || ContributionAccess::scope(ContributionCampaign::query(), auth()->user(), ContributionAccess::COMMUNICATION)->exists();
     }
 
     public static function canCreate(): bool { return false; }
