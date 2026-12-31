@@ -25,7 +25,7 @@ final class ScopedFeaturePermissionService
         return DB::table($this->table($scope))
             ->join('users', 'users.id', '=', $this->table($scope).'.user_id')
             ->where($this->table($scope).'.user_id', $user->getKey())
-            ->where('users.role', self::ROLE)
+            ->whereIn('users.role', [self::ROLE, DelegatedUserAdministration::ADMIN_ROLE])
             ->where('users.is_active', true)
             ->where('scope_id', $scopeId)
             ->where('permission', $permission)

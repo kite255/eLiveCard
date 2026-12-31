@@ -16,7 +16,7 @@ final class UserAdministratorController extends Controller
         $this->superAdmin($request);
 
         return view('staff.delegation-index', [
-            'users' => User::query()->where('role', DelegatedUserAdministration::ROLE)->orderBy('name')->paginate(25),
+            'users' => User::query()->whereIn('role', [DelegatedUserAdministration::ROLE, DelegatedUserAdministration::ADMIN_ROLE])->orderBy('name')->paginate(25),
         ]);
     }
 
@@ -27,6 +27,7 @@ final class UserAdministratorController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'min:12', 'max:128', 'confirmed'],
+            'role' => ['sometimes', 'required', Rule::in([DelegatedUserAdministration::ROLE, DelegatedUserAdministration::ADMIN_ROLE])],
         ]);
         $user = DB::transaction(function () use ($actor, $data) {
             $actor = User::query()->lockForUpdate()->findOrFail($actor->id);
@@ -57,6 +58,7 @@ final class UserAdministratorController extends Controller
 
         return view('staff.delegation-edit', [
             'user' => $user, 'grants' => $grants, 'features' => RestrictedStaffWorkspace::FEATURES,
+            'managementEnabled' => DelegatedUserAdministration::hasManagementAccess($user),
             'resources' => [
                 'event' => DelegatedUserAdministration::resources($actor, 'event'),
                 'campaign' => DelegatedUserAdministration::resources($actor, 'campaign'),
@@ -79,12 +81,23 @@ final class UserAdministratorController extends Controller
         $actor = $this->superAdmin($request);
         $data = $request->validate(['is_active' => ['required', 'boolean']]);
         DB::transaction(function () use ($actor, $id, $data): void {
-            $user = User::query()->where('role', DelegatedUserAdministration::ROLE)->lockForUpdate()->findOrFail($id);
+            $actor = User::query()->lockForUpdate()->findOrFail($actor->id);
+            abort_unless($actor->is_active && $actor->isSuperAdmin(), 403);
+            $user = User::query()->whereIn('role', [DelegatedUserAdministration::ROLE, DelegatedUserAdministration::ADMIN_ROLE])->lockForUpdate()->findOrFail($id);
             $user->update(['is_active' => $data['is_active']]);
             DelegatedUserAdministration::audit($actor, $user, $user->is_active ? 'administrator_activated' : 'administrator_deactivated');
         });
 
         return back()->with('status', 'Administrator status updated.');
+    }
+
+    public function management(Request $request, int $id)
+    {
+        $actor = $this->superAdmin($request);
+        $data = $request->validate(['enabled' => ['required', 'boolean']]);
+        app(DelegatedUserAdministration::class)->setManagement($actor, $this->target($id), (bool) $data['enabled']);
+
+        return back()->with('status', 'Staff management access updated.');
     }
 
     private function change(Request $request, int $id, bool $grant)
@@ -110,6 +123,6 @@ final class UserAdministratorController extends Controller
 
     private function target(int $id): User
     {
-        return User::query()->where('role', DelegatedUserAdministration::ROLE)->findOrFail($id);
+        return User::query()->whereIn('role', [DelegatedUserAdministration::ROLE, DelegatedUserAdministration::ADMIN_ROLE])->findOrFail($id);
     }
 }

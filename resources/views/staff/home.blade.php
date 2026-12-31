@@ -2,6 +2,9 @@
 @section('title', 'My workspace')
 @section('content')
 <h1>My workspace</h1>
+@if(\App\Services\DelegatedUserAdministration::isAdministrator(auth()->user()))
+<p><a class="button" href="{{ route('staff.admin.index') }}">Manage staff</a></p>
+@endif
 @forelse($resources as $resource)
     <section>
         <div class="muted">{{ $resource['scope'] === 'event' ? 'Event' : 'Contribution campaign' }}</div>

@@ -2,7 +2,9 @@
 @section('title', 'Restricted Staff')
 @section('content')
 @if(auth()->user()?->isSuperAdmin())
-<p class="links"><a href="{{ url('/admin/users') }}">Back to Users</a><a href="{{ route('staff.delegation.index') }}">User Administrators</a></p>
+<p class="links"><a href="{{ url('/admin/users') }}">Back to Users</a><a href="{{ route('staff.delegation.index') }}">Administrators</a></p>
+@elseif(auth()->user()?->role === \App\Services\DelegatedUserAdministration::ADMIN_ROLE)
+<p><a href="{{ route('staff.home') }}">My workspace</a></p>
 @endif
 <h1>Restricted Staff</h1>
 <section>
@@ -20,8 +22,8 @@
 </section>
 <section class="scroll">
     <h2>Staff accounts</h2>
-    <table><thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Access</th></tr></thead>
-    <tbody>@forelse($users as $user)<tr><td>{{ $user->name }}</td><td>{{ $user->email }}</td><td>{{ $user->is_active ? 'Active' : 'Inactive' }}</td><td><a href="{{ route('staff.admin.edit', $user->id) }}">Manage permissions</a></td></tr>@empty<tr><td colspan="4">No restricted staff accounts.</td></tr>@endforelse</tbody></table>
+    <table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Access</th></tr></thead>
+    <tbody>@forelse($users as $user)<tr><td>{{ $user->name }}</td><td>{{ $user->email }}</td><td>{{ $user->role === 'platform_admin' ? 'Admin' : 'Restricted Staff' }}</td><td>{{ $user->is_active ? 'Active' : 'Inactive' }}</td><td><a href="{{ route('staff.admin.edit', $user->id) }}">Manage permissions</a></td></tr>@empty<tr><td colspan="5">No restricted staff accounts.</td></tr>@endforelse</tbody></table>
     @if($users->hasPages())<p class="links">@if($users->previousPageUrl())<a href="{{ $users->previousPageUrl() }}">Previous</a>@endif @if($users->nextPageUrl())<a href="{{ $users->nextPageUrl() }}">Next</a>@endif</p>@endif
 </section>
 @endsection

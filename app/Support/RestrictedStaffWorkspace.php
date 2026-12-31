@@ -17,6 +17,8 @@ final class RestrictedStaffWorkspace
             'events.edit' => 'Edit event details', 'invitees.create' => 'Add invitee', 'invitees.edit' => 'Edit invitees',
             'rsvp.view' => 'RSVP responses', 'reports.view' => 'Event report',
             'billing.view' => 'Card order & billing',
+            'billing.quantity.view' => 'Card order quantity',
+            'billing.pricing.view' => 'Card order pricing & discount',
             'billing.payments.record' => 'Record client payment',
             'billing.payments.history' => 'Client payment history',
         ],
@@ -29,6 +31,8 @@ final class RestrictedStaffWorkspace
             'events.edit' => 'staff.event.edit', 'invitees.create' => 'staff.invitees.create', 'invitees.edit' => 'staff.invitees.edit-list',
             'rsvp.view' => 'staff.rsvp', 'reports.view' => 'staff.report',
             'billing.view' => 'staff.billing',
+            'billing.quantity.view' => 'staff.billing.quantity',
+            'billing.pricing.view' => 'staff.billing.pricing',
             'billing.payments.record' => 'staff.billing.payment',
             'billing.payments.history' => 'staff.billing.history',
         ],
@@ -45,7 +49,7 @@ final class RestrictedStaffWorkspace
                 ->join('users', 'users.id', '=', 'grants.user_id')
                 ->join($table, "$table.id", '=', 'grants.scope_id')
                 ->where('grants.user_id', $user->getKey())
-                ->where('users.role', ScopedFeaturePermissionService::ROLE)
+                ->whereIn('users.role', [ScopedFeaturePermissionService::ROLE, \App\Services\DelegatedUserAdministration::ADMIN_ROLE])
                 ->where('users.is_active', true)
                 ->whereIn('grants.permission', array_keys($features))
                 ->where(fn ($query) => $query->whereNull('grants.expires_at')->orWhere('grants.expires_at', '>', now()))

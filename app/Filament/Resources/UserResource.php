@@ -41,12 +41,12 @@ class UserResource extends Resource
     public static function canEdit($record): bool
     {
         return (auth()->user()?->isSuperAdmin() ?? false)
-            && ! in_array($record->role, [\App\Services\ScopedFeaturePermissionService::ROLE, \App\Services\DelegatedUserAdministration::ROLE], true);
+            && ! in_array($record->role, [\App\Services\ScopedFeaturePermissionService::ROLE, \App\Services\DelegatedUserAdministration::ROLE, \App\Services\DelegatedUserAdministration::ADMIN_ROLE], true);
     }
 
     public static function canDelete($record): bool
     {
-        return (auth()->user()?->isSuperAdmin() ?? false) && $record->role !== \App\Services\DelegatedUserAdministration::ROLE;
+        return (auth()->user()?->isSuperAdmin() ?? false) && ! in_array($record->role, [\App\Services\DelegatedUserAdministration::ROLE, \App\Services\DelegatedUserAdministration::ADMIN_ROLE], true);
     }
 
     public static function getEloquentQuery(): Builder
@@ -121,6 +121,7 @@ class UserResource extends Resource
                     ->formatStateUsing(fn (?string $state): string => match ($state) {
                         \App\Services\ScopedFeaturePermissionService::ROLE => 'Restricted Staff',
                         \App\Services\DelegatedUserAdministration::ROLE => 'User Administrator',
+                        \App\Services\DelegatedUserAdministration::ADMIN_ROLE => 'Admin',
                         default => User::roles()[$state] ?? 'Unknown Role',
                     })
                     ->color(fn (?string $state): string => match ($state) {

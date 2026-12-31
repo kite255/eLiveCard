@@ -12,6 +12,8 @@ final class ScopedFeaturePermissions
         'event' => [
             'events.view',
             'billing.view',
+            'billing.quantity.view',
+            'billing.pricing.view',
             'billing.payments.record',
             'billing.payments.history',
             'events.edit',

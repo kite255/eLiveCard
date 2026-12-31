@@ -23,7 +23,7 @@ final class RestrictedStaffController extends Controller
         abort_unless(config('restricted_staff.enabled'), 404);
         abort_if($request->user(), 403);
         $credentials = $request->validate(['email' => ['required', 'email'], 'password' => ['required', 'string']]);
-        if (! Auth::attempt($credentials + ['role' => [ScopedFeaturePermissionService::ROLE, \App\Services\DelegatedUserAdministration::ROLE], 'is_active' => true])) {
+        if (! Auth::attempt($credentials + ['role' => [ScopedFeaturePermissionService::ROLE, \App\Services\DelegatedUserAdministration::ROLE, \App\Services\DelegatedUserAdministration::ADMIN_ROLE], 'is_active' => true])) {
             return back()->withErrors(['email' => 'Unable to sign in with these credentials.'])->onlyInput('email');
         }
 
@@ -34,7 +34,7 @@ final class RestrictedStaffController extends Controller
 
     public function logout(Request $request)
     {
-        abort_unless(in_array($request->user()?->role, [ScopedFeaturePermissionService::ROLE, \App\Services\DelegatedUserAdministration::ROLE], true), 403);
+        abort_unless(in_array($request->user()?->role, [ScopedFeaturePermissionService::ROLE, \App\Services\DelegatedUserAdministration::ROLE, \App\Services\DelegatedUserAdministration::ADMIN_ROLE], true), 403);
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
@@ -193,6 +193,27 @@ final class RestrictedStaffController extends Controller
         ]);
     }
 
+    public function billingQuantity(Request $request, int $id)
+    {
+        $order = $this->billingOrder($request, $id, 'billing.quantity.view');
+
+        return view('staff.details', ['title' => $order->event->title, 'details' => [
+            'Cards ordered' => number_format($order->quantity),
+        ]]);
+    }
+
+    public function billingPricing(Request $request, int $id)
+    {
+        $order = $this->billingOrder($request, $id, 'billing.pricing.view');
+
+        return view('staff.details', ['title' => $order->event->title, 'details' => [
+            'Pricing method' => $order->pricing_mode === 'per_card' ? 'Per card' : 'Package',
+            'Unit price (TZS)' => $order->pricing_mode === 'per_card' ? number_format($order->unit_price) : 'Not applicable',
+            'Package price (TZS)' => $order->pricing_mode === 'per_card' ? 'Not applicable' : number_format($order->package_price),
+            'Discount (TZS)' => number_format($order->discount),
+        ]]);
+    }
+
     public function payment(Request $request, int $id)
     {
         $order = $this->billingOrder($request, $id, 'billing.payments.record');
@@ -232,7 +253,7 @@ final class RestrictedStaffController extends Controller
     private function staff(Request $request): \App\Models\User
     {
         $user = $request->user();
-        abort_unless(config('restricted_staff.enabled') && $user?->is_active && $user->role === ScopedFeaturePermissionService::ROLE, 403);
+        abort_unless(config('restricted_staff.enabled') && $user?->is_active && in_array($user->role, [ScopedFeaturePermissionService::ROLE, \App\Services\DelegatedUserAdministration::ADMIN_ROLE], true), 403);
 
         return $user;
     }

@@ -1,11 +1,24 @@
 @extends('staff.layout')
 @section('title', 'Manage delegation')
 @section('content')
-<p><a href="{{ route('staff.delegation.index') }}">Back to User Administrators</a></p>
+<p><a href="{{ route('staff.delegation.index') }}">Back to Administrators</a></p>
 <h1>{{ $user->name }}</h1><p class="muted">{{ $user->email }} · {{ $user->is_active ? 'Active' : 'Inactive' }}</p>
 <section>
 <form method="POST" action="{{ route('staff.delegation.status', $user->id) }}">@csrf<input type="hidden" name="is_active" value="{{ $user->is_active ? 0 : 1 }}"><button>{{ $user->is_active ? 'Deactivate administrator' : 'Activate administrator' }}</button></form>
 </section>
+@if($user->role === 'platform_admin')
+<section>
+<h2>Operational access</h2>
+<p>Assign only the features and resources this Admin needs.</p>
+<a class="button" href="{{ route('staff.admin.edit', $user->id) }}">Manage own permissions</a>
+</section>
+<section>
+<h2>Staff management</h2>
+<p>{{ $managementEnabled ? 'Enabled' : 'Disabled' }}. Delegation limits below apply only when staff management is enabled.</p>
+<form method="POST" action="{{ route('staff.delegation.management', $user->id) }}">@csrf<input type="hidden" name="enabled" value="{{ $managementEnabled ? 0 : 1 }}"><button>{{ $managementEnabled ? 'Disable staff management' : 'Enable staff management' }}</button></form>
+<p class="muted">Disabling management prevents new administrative actions. Revoke individual delegation permissions below to remove grants previously issued under them.</p>
+</section>
+@endif
 @foreach($features as $scope => $options)
 <section>
 <h2>{{ $scope === 'event' ? 'Event delegation' : 'Contribution delegation' }}</h2>
