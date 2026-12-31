@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\ContributionCampaign;
 use App\Models\ContributionPledge;
 use App\Models\ContributionRecipient;
+use Illuminate\Support\ViewErrorBag;
 use Illuminate\Testing\TestView;
 use Tests\TestCase;
 
@@ -30,6 +31,7 @@ class PublicPledgePageDesignTest extends TestCase
             'verifiedAmount' => $paid,
             'language' => $language,
             'token' => 'examplePledge123',
+            'errors' => new ViewErrorBag(),
         ]);
     }
 
