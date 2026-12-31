@@ -245,4 +245,39 @@ class ContributionMoreActionsTest extends TestCase
         $this->assertSame('255754123456', $members['Empty']->fresh()->phone);
     }
 
+    public function test_bulk_reminder_shared_phone_confirmation_and_personalized_preview(): void
+    {
+        Queue::fake();
+        Http::fake();
+        config(['contribution_messaging.enabled' => true, 'contribution_messaging.test_phone' => '255754123456', 'services.sms.driver' => 'log']);
+        $owner = User::factory()->create(['role' => User::ROLE_SUPER_ADMIN, 'is_active' => true]);
+        $this->actingAs($owner);
+        Filament::setCurrentPanel(Filament::getPanel('contributions'));
+        $campaign = ContributionCampaign::create(['created_by' => $owner->id, 'name' => 'Shared Fund',
+            'mode' => ContributionCampaign::MODE_PLEDGES, 'status' => ContributionCampaign::STATUS_ACTIVE]);
+        $first = $campaign->recipients()->create(['name' => 'Alpha Member', 'phone' => '255754123456']);
+        $second = $campaign->recipients()->create(['name' => 'Beta Member', 'phone' => '255754123456']);
+        $pledges = app(ContributionPledgeService::class);
+        $pledges->recordAdmin($first, $owner, 100000, 0);
+        $pledges->recordAdmin($second, $owner, 200000, 0);
+        $panel = Livewire::test(RecipientsRelationManager::class, ['ownerRecord' => $campaign, 'pageClass' => EditContributionCampaign::class])
+            ->mountTableBulkAction('outstanding_reminders', [$first, $second])
+            ->assertSee('2 eligible contributors share 1 phone number(s)')
+            ->assertSee('Habari Alpha Member')
+            ->assertSee('TZS 100,000')
+            ->set('mountedTableBulkActionData.preview_recipient', $second->id)
+            ->assertSee('Habari Beta Member')
+            ->assertSee('TZS 200,000')
+            ->callMountedTableBulkAction()
+            ->assertHasTableBulkActionErrors(['confirm_shared_phones']);
+        $this->assertSame(0, $first->messageSends()->count());
+        $this->assertSame(0, $second->messageSends()->count());
+        $panel->set('mountedTableBulkActionData.confirm_shared_phones', true)
+            ->callMountedTableBulkAction()
+            ->assertHasNoTableBulkActionErrors();
+        $this->assertSame(1, $first->messageSends()->count());
+        $this->assertSame(1, $second->messageSends()->count());
+        Http::assertNothingSent();
+    }
+
 }
