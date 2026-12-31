@@ -16,7 +16,11 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        //
+        // Preserve Livewire's signed route and existing per-file validation.
+        $this->app->bind(
+            \Livewire\Features\SupportFileUploads\FileUploadController::class,
+            \App\Http\Controllers\ValidatedLivewireFileUploadController::class,
+        );
     }
 
     public function boot(): void
