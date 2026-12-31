@@ -23,7 +23,8 @@ class ContributionReportResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return app(ContributionReportService::class)->campaigns(auth()->user())->exists();
+        return ContributionAccess::canCreate(auth()->user())
+            || app(ContributionReportService::class)->campaigns(auth()->user())->exists();
     }
 
     public static function canCreate(): bool { return false; }

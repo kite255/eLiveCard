@@ -25,7 +25,8 @@ class ContributionPaymentResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return ContributionAccess::eligible(auth()->user()) && ContributionAccess::scope(ContributionCampaign::query(), auth()->user(), ContributionAccess::FINANCE_VIEW)->exists();
+        return ContributionAccess::canCreate(auth()->user())
+            || ContributionAccess::scope(ContributionCampaign::query(), auth()->user(), ContributionAccess::FINANCE_VIEW)->exists();
     }
 
     public static function canCreate(): bool
