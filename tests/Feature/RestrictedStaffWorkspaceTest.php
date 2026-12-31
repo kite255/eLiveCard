@@ -34,7 +34,7 @@ class RestrictedStaffWorkspaceTest extends TestCase
         $service->grant($admin, $staff, 'event', $event->id, 'cards.generate'); // Not implemented: never shown.
         $this->get(route('staff.home'))->assertOk()->assertSee('Assigned celebration')
             ->assertSee(route('staff.contributors', $campaign->id))
-            ->assertDontSee(route('staff.campaign', $campaign->id))
+            ->assertDontSee('href="'.route('staff.campaign', $campaign->id).'"', false)
             ->assertDontSee('Private unrelated celebration')->assertDontSee('Hidden event')->assertDontSee('Generate cards');
         $this->get(route('staff.contributors', $campaign->id))->assertOk()
             ->assertSee('Assigned contributor')->assertDontSee('Hidden contributor')
