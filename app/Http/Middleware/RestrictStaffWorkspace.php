@@ -11,13 +11,20 @@ final class RestrictStaffWorkspace
 {
     public function handle(Request $request, Closure $next): Response
     {
+        if ($request->user()?->role === \App\Services\DelegatedUserAdministration::ROLE) {
+            if ($request->routeIs('staff.logout')) {
+                return $next($request);
+            }
+            abort_unless(config('restricted_staff.enabled') && $request->user()->is_active, 403);
+            abort_unless($request->routeIs('staff.admin.index', 'staff.admin.create', 'staff.admin.edit', 'staff.admin.grant', 'staff.admin.revoke', 'staff.admin.status', 'staff.admin.profile'), 403);
+        }
         if ($request->user()?->role === ScopedFeaturePermissionService::ROLE) {
             // Exact route names only; never rely on navigation visibility.
             if ($request->routeIs('staff.logout')) {
                 return $next($request);
             }
             abort_unless(config('restricted_staff.enabled') && $request->user()->is_active, 403);
-            abort_unless($request->routeIs('staff.home', 'staff.event', 'staff.invitees', 'staff.campaign', 'staff.contributors', 'staff.billing', 'staff.billing.payment', 'staff.billing.record', 'staff.billing.history'), 403);
+            abort_unless($request->routeIs('staff.home', 'staff.event', 'staff.invitees', 'staff.rsvp', 'staff.report', 'staff.campaign', 'staff.contributors', 'staff.billing', 'staff.billing.payment', 'staff.billing.record', 'staff.billing.history'), 403);
         }
 
         return $next($request);

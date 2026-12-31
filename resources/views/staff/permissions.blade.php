@@ -9,7 +9,23 @@
         @csrf<input type="hidden" name="is_active" value="{{ $user->is_active ? 0 : 1 }}"><button>{{ $user->is_active ? 'Deactivate account' : 'Activate account' }}</button>
     </form>
 </section>
+@if(auth()->user()?->isSuperAdmin())
+<section>
+    <h2>Permission profiles</h2>
+    <p class="muted">Profiles grant their listed features only. You can revoke each permission afterwards.</p>
+    @foreach($profiles as $key => $profile)
+    <form method="POST" action="{{ route('staff.admin.profile', $user->id) }}">
+        @csrf
+        <input type="hidden" name="profile" value="{{ $key }}">
+        <label for="profile-{{ $key }}">{{ $profile['label'] }}</label>
+        <select id="profile-{{ $key }}" name="scope_id" required><option value="">Choose {{ $profile['scope'] }}</option>@foreach($resources[$profile['scope']] as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach</select>
+        <p><button>Apply profile</button></p>
+    </form>
+    @endforeach
+</section>
+@endif
 @foreach($features as $scope => $options)
+@if(count($options) && count($resources[$scope]))
 <section>
     <h2>{{ $scope === 'event' ? 'Event permissions' : 'Contribution permissions' }}</h2>
     <form method="POST" action="{{ route('staff.admin.grant', $user->id) }}">
@@ -32,5 +48,6 @@
         </tbody></table>
     </div>
 </section>
+@endif
 @endforeach
 @endsection

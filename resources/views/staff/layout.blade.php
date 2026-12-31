@@ -22,7 +22,7 @@
 <body>
 <header>
     <img src="{{ asset('images/elive-card-logo.png') }}" alt="eLive Card">
-    @if(auth()->user()?->role === \App\Services\ScopedFeaturePermissionService::ROLE)
+    @if(in_array(auth()->user()?->role, [\App\Services\ScopedFeaturePermissionService::ROLE, \App\Services\DelegatedUserAdministration::ROLE], true))
         <form method="POST" action="{{ route('staff.logout') }}">@csrf<button>Sign out</button></form>
     @endif
 </header>

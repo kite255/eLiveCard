@@ -557,6 +557,8 @@ Route::prefix('staff')->name('staff.')->controller(\App\Http\Controllers\Restric
             Route::get('/', 'home')->name('home');
             Route::get('/events/{id}', 'event')->whereNumber('id')->name('event');
             Route::get('/events/{id}/invitees', 'invitees')->whereNumber('id')->name('invitees');
+            Route::get('/events/{id}/rsvp', 'rsvp')->whereNumber('id')->name('rsvp');
+            Route::get('/events/{id}/report', 'report')->whereNumber('id')->name('report');
             Route::get('/events/{id}/billing', 'billing')->whereNumber('id')->name('billing');
             Route::get('/events/{id}/billing/payment', 'payment')->whereNumber('id')->name('billing.payment');
             Route::post('/events/{id}/billing/payment', 'recordPayment')->whereNumber('id')->name('billing.record');
@@ -569,6 +571,19 @@ Route::prefix('staff')->name('staff.')->controller(\App\Http\Controllers\Restric
 Route::prefix('admin/restricted-staff')->name('staff.admin.')
     ->middleware(['auth', 'cache.headers:no_store'])
     ->controller(\App\Http\Controllers\RestrictedStaffAdminController::class)
+    ->group(function (): void {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'create')->name('create');
+        Route::get('/{id}', 'edit')->whereNumber('id')->name('edit');
+        Route::post('/{id}/grant', 'grant')->whereNumber('id')->name('grant');
+        Route::post('/{id}/revoke', 'revoke')->whereNumber('id')->name('revoke');
+        Route::post('/{id}/status', 'status')->whereNumber('id')->name('status');
+        Route::post('/{id}/profile', 'applyProfile')->whereNumber('id')->name('profile');
+    });
+
+Route::prefix('admin/user-administrators')->name('staff.delegation.')
+    ->middleware(['auth', 'cache.headers:no_store'])
+    ->controller(\App\Http\Controllers\UserAdministratorController::class)
     ->group(function (): void {
         Route::get('/', 'index')->name('index');
         Route::post('/', 'create')->name('create');

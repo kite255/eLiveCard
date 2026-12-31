@@ -77,8 +77,13 @@ final class ScopedFeaturePermissionService
             ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         $admin = $accounts->get($actor->getKey());
         $target = $accounts->get($user->getKey());
-        abort_unless($admin?->is_active && $admin->isSuperAdmin() && $target?->role === self::ROLE, 403);
+        abort_unless($admin && $target && DelegatedUserAdministration::manages($admin, $target), 403);
         abort_unless($scopeId > 0 && ScopedFeaturePermissions::accepts($scope, $permission), 422);
+        if (! $admin->isSuperAdmin()) {
+            abort_unless(config('restricted_staff.enabled') && DelegatedUserAdministration::canDelegate($admin, $scope, $scopeId, $permission), 403);
+            $existing = DB::table($this->table($scope))->where('user_id', $target->id)->where('scope_id', $scopeId)->where('permission', $permission)->first();
+            abort_if($existing && (int) $existing->granted_by !== (int) $admin->id, 403);
+        }
 
         $resource = match ($scope) {
             'event' => 'events',

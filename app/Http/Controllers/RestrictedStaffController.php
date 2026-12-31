@@ -23,18 +23,18 @@ final class RestrictedStaffController extends Controller
         abort_unless(config('restricted_staff.enabled'), 404);
         abort_if($request->user(), 403);
         $credentials = $request->validate(['email' => ['required', 'email'], 'password' => ['required', 'string']]);
-        if (! Auth::attempt($credentials + ['role' => ScopedFeaturePermissionService::ROLE, 'is_active' => true])) {
+        if (! Auth::attempt($credentials + ['role' => [ScopedFeaturePermissionService::ROLE, \App\Services\DelegatedUserAdministration::ROLE], 'is_active' => true])) {
             return back()->withErrors(['email' => 'Unable to sign in with these credentials.'])->onlyInput('email');
         }
 
         $request->session()->regenerate();
 
-        return redirect()->route('staff.home');
+        return redirect()->route($request->user()->role === \App\Services\DelegatedUserAdministration::ROLE ? 'staff.admin.index' : 'staff.home');
     }
 
     public function logout(Request $request)
     {
-        abort_unless($request->user()?->role === ScopedFeaturePermissionService::ROLE, 403);
+        abort_unless(in_array($request->user()?->role, [ScopedFeaturePermissionService::ROLE, \App\Services\DelegatedUserAdministration::ROLE], true), 403);
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
@@ -66,6 +66,31 @@ final class RestrictedStaffController extends Controller
         $rows = DB::table('invitees')->where('event_id', $id)->orderBy('id')->paginate(25, ['name', 'phone']);
 
         return view('staff.people', ['title' => $title, 'heading' => 'Invitees', 'rows' => $rows]);
+    }
+
+    public function rsvp(Request $request, int $id)
+    {
+        $this->authorizeFeature($request, 'event', $id, 'rsvp.view');
+        $title = DB::table('events')->where('id', $id)->value('title');
+        abort_unless($title !== null, 404);
+        $rows = DB::table('invitees')->where('event_id', $id)->orderBy('id')->paginate(25, ['name', 'rsvp_status']);
+
+        return view('staff.rsvp', ['title' => $title, 'rows' => $rows]);
+    }
+
+    public function report(Request $request, int $id)
+    {
+        $this->authorizeFeature($request, 'event', $id, 'reports.view');
+        $title = DB::table('events')->where('id', $id)->value('title');
+        abort_unless($title !== null, 404);
+        $query = DB::table('invitees')->where('event_id', $id);
+
+        return view('staff.details', ['title' => $title.' — Event report', 'details' => [
+            'Invitee records' => (clone $query)->count(),
+            'Attending responses' => (clone $query)->where('rsvp_status', 'attending')->count(),
+            'Not attending responses' => (clone $query)->where('rsvp_status', 'not_attending')->count(),
+            'Checked-in invitee records' => (clone $query)->where('checked_in_count', '>', 0)->count(),
+        ]]);
     }
 
     public function campaign(Request $request, int $id)

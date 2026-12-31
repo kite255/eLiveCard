@@ -41,12 +41,12 @@ class UserResource extends Resource
     public static function canEdit($record): bool
     {
         return (auth()->user()?->isSuperAdmin() ?? false)
-            && $record->role !== \App\Services\ScopedFeaturePermissionService::ROLE;
+            && ! in_array($record->role, [\App\Services\ScopedFeaturePermissionService::ROLE, \App\Services\DelegatedUserAdministration::ROLE], true);
     }
 
     public static function canDelete($record): bool
     {
-        return auth()->user()?->isSuperAdmin() ?? false;
+        return (auth()->user()?->isSuperAdmin() ?? false) && $record->role !== \App\Services\DelegatedUserAdministration::ROLE;
     }
 
     public static function getEloquentQuery(): Builder
@@ -118,7 +118,11 @@ class UserResource extends Resource
                 Tables\Columns\TextColumn::make('role')
                     ->label('Role')
                     ->badge()
-                    ->formatStateUsing(fn (?string $state): string => $state === \App\Services\ScopedFeaturePermissionService::ROLE ? 'Restricted Staff' : (User::roles()[$state] ?? 'Unknown Role'))
+                    ->formatStateUsing(fn (?string $state): string => match ($state) {
+                        \App\Services\ScopedFeaturePermissionService::ROLE => 'Restricted Staff',
+                        \App\Services\DelegatedUserAdministration::ROLE => 'User Administrator',
+                        default => User::roles()[$state] ?? 'Unknown Role',
+                    })
                     ->color(fn (?string $state): string => match ($state) {
                         User::ROLE_SUPER_ADMIN => 'danger',
                         User::ROLE_EVENT_ADMIN => 'primary',
@@ -134,6 +138,10 @@ class UserResource extends Resource
                     ->toggleable(),
             ])
             ->headerActions([
+                Tables\Actions\Action::make('userAdministrators')
+                    ->label('User Administrators')
+                    ->url(fn (): string => route('staff.delegation.index'))
+                    ->visible(fn (): bool => config('restricted_staff.enabled') && (auth()->user()?->isSuperAdmin() ?? false)),
                 Tables\Actions\Action::make('restrictedStaff')
                     ->label('Restricted Staff')
                     ->url(fn (): string => route('staff.admin.index'))

@@ -1,7 +1,9 @@
 @extends('staff.layout')
 @section('title', 'Restricted Staff')
 @section('content')
-<p><a href="{{ url('/admin/users') }}">Back to Users</a></p>
+@if(auth()->user()?->isSuperAdmin())
+<p class="links"><a href="{{ url('/admin/users') }}">Back to Users</a><a href="{{ route('staff.delegation.index') }}">User Administrators</a></p>
+@endif
 <h1>Restricted Staff</h1>
 <section>
     <h2>Create account</h2>
