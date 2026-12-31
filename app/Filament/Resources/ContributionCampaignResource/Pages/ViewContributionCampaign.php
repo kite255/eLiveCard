@@ -115,7 +115,16 @@ class ViewContributionCampaign extends Page
                     ->visible(fn (): bool => $this->campaign->supportsPledges() && $this->campaign->status === ContributionCampaign::STATUS_ACTIVE && $this->allows(ContributionAccess::SETTINGS))
                     ->action(fn () => $this->changeCampaignState('pause')),
                 Actions\Action::make('complete_campaign')->label('Complete Campaign')->color('gray')->requiresConfirmation()
-                    ->modalDescription('Closes pledges and public registration. Existing payments and records remain available for reconciliation.')
+                    ->modalDescription(function (): string {
+                        $description = 'Closes pledges and public registration. Existing payments and records remain available for reconciliation.';
+                        if (! $this->allows(ContributionAccess::FINANCE_VIEW)) {
+                            return $description;
+                        }
+                        $totals = app(ContributionReportService::class)->totals(auth()->user(), $this->campaign->id);
+                        return 'Outstanding pledges: TZS '.number_format($totals->outstanding)
+                            .' · Pending verification: TZS '.number_format($totals->pending).'. '.$description;
+                    })
+                    ->modalSubmitActionLabel('Complete Campaign')
                     ->visible(fn (): bool => $this->campaign->supportsPledges() && in_array($this->campaign->status, [ContributionCampaign::STATUS_ACTIVE, ContributionCampaign::STATUS_PAUSED], true) && $this->allows(ContributionAccess::SETTINGS))
                     ->action(fn () => $this->changeCampaignState('complete')),
                 Actions\Action::make('deactivate_public_link')->label('Deactivate Public Link')->color('danger')->requiresConfirmation()
