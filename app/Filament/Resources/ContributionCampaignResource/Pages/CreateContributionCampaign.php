@@ -7,6 +7,8 @@ use Filament\Resources\Pages\CreateRecord;
 
 class CreateContributionCampaign extends CreateRecord
 {
+    use \App\Filament\Resources\ContributionCampaignResource\Pages\Concerns\HandlesIncompleteUploads;
+
     use \Filament\Resources\Pages\CreateRecord\Concerns\HasWizard;
 
     protected static string $resource = ContributionCampaignResource::class;

@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Filament\Resources\ContributionCampaignResource\Pages\CreateContributionCampaign;
 use App\Filament\Resources\ContributionCampaignResource\Pages\EditContributionCampaign;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
+use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
@@ -31,6 +33,7 @@ class ContributionUploadReliabilityTest extends TestCase
 
     public function test_valid_signed_upload_still_returns_a_temporary_file_path(): void
     {
+        Storage::fake('tmp-for-tests');
         $url = URL::temporarySignedRoute('livewire.upload-file', now()->addMinutes(5));
 
         $response = $this->post($url, [
@@ -38,7 +41,9 @@ class ContributionUploadReliabilityTest extends TestCase
         ], ['Accept' => 'application/json']);
 
         $response->assertOk()->assertJsonCount(1, 'paths');
-        $this->assertNotEmpty($response->json('paths.0'));
+        $path = $response->json('paths.0');
+        $this->assertNotEmpty($path);
+        Storage::disk('tmp-for-tests')->assertExists(FileUploadConfiguration::path($path));
     }
 
     public function test_unsigned_upload_is_still_rejected(): void
