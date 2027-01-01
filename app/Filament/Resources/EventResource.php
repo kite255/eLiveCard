@@ -151,6 +151,15 @@ class EventResource extends Resource
         return $query->whereRaw('1 = 0');
     }
 
+    private static function billingOrderForEvent(?Event $record): ?\App\Models\EventCardOrder
+    {
+        if (! $record?->exists || ! \App\Services\EventCardBilling::canManage(auth()->user()?->fresh())) {
+            return null;
+        }
+
+        return \App\Models\EventCardOrder::query()->where('event_id', $record->id)->withSum('payments', 'amount')->first();
+    }
+
     public static function form(Form $form): Form
     {
         return $form
@@ -238,22 +247,62 @@ class EventResource extends Resource
                     ->columns(2),
 
                 Forms\Components\Section::make('Card Order & Billing')
-                    ->description('Required for every new event. Enter the agreed order details; use a zero price for a complimentary order. Initial payment is optional.')
-                    ->visible(fn (string $operation): bool => $operation === 'create' && \App\Services\EventCardBilling::canManage(auth()->user()))
+                    ->description(fn (string $operation): string => $operation === 'create'
+                        ? 'Required for every new event. Enter the agreed order details; use a zero price for a complimentary order. Initial payment is optional.'
+                        : 'Update this event’s card order here. Enter order details for older events without billing. Previously recorded payments are preserved.')
+                    ->visible(fn (string $operation): bool => in_array($operation, ['create', 'edit'], true) && \App\Services\EventCardBilling::canManage(auth()->user()))
                     ->schema([
                         ...\App\Support\CardOrderFields::schema('billing_'),
+                        Forms\Components\Placeholder::make('billing_payment_summary')->label('Saved payment summary')
+                            ->visible(fn (string $operation): bool => $operation === 'edit' && \App\Services\EventCardBilling::canManage(auth()->user()))
+                            ->content(function (?Event $record): string {
+                                $order = static::billingOrderForEvent($record);
+                                if (! $order) {
+                                    return 'No card order recorded yet.';
+                                }
+
+                                return 'Order amount: TZS '.number_format($order->agreed_amount)
+                                    .' | Received: TZS '.number_format($order->received())
+                                    .' | Outstanding balance: TZS '.number_format($order->balance())
+                                    .' | '.$order->paymentStatus();
+                            })->columnSpanFull(),
+                        Forms\Components\Actions::make([
+                            Forms\Components\Actions\Action::make('recordEventPayment')->label('Record payment')->icon('heroicon-o-banknotes')
+                                ->visible(fn (?Event $record): bool => static::billingOrderForEvent($record) !== null)
+                                ->form([
+                                    Forms\Components\TextInput::make('amount')->label('Amount (TZS)')->integer()->required()->minValue(1)->maxValue(1000000000000),
+                                    Forms\Components\Select::make('method')->options(['cash' => 'Cash', 'mobile_money' => 'Mobile money', 'bank' => 'Bank transfer', 'other' => 'Other'])->required(),
+                                    Forms\Components\DatePicker::make('payment_date')->default(today())->maxDate(today())->required(),
+                                    Forms\Components\TextInput::make('reference')->label('Payment reference')->maxLength(150),
+                                    Forms\Components\Hidden::make('request_key')->default(fn (): string => (string) \Illuminate\Support\Str::uuid())->required(),
+                                ])->action(function (?Event $record, array $data): void {
+                                    $order = static::billingOrderForEvent($record);
+                                    abort_unless($order, 403);
+                                    app(\App\Services\EventCardBilling::class)->recordPayment(auth()->user(), $order, $data);
+                                    \Filament\Notifications\Notification::make()->success()->title('Payment recorded')->send();
+                                }),
+                            Forms\Components\Actions\Action::make('eventPaymentHistory')->label('Payment history')->icon('heroicon-o-clock')
+                                ->visible(fn (?Event $record): bool => static::billingOrderForEvent($record) !== null)
+                                ->modalHeading('Client payment history')
+                                ->modalContent(function (?Event $record) {
+                                    $order = static::billingOrderForEvent($record);
+                                    abort_unless($order, 403);
+
+                                    return view('filament.billing.payment-history', ['payments' => $order->payments()->latest('payment_date')->latest('id')->limit(100)->get()]);
+                                })->modalSubmitAction(false),
+                        ])->visible(fn (string $operation): bool => $operation === 'edit' && \App\Services\EventCardBilling::canManage(auth()->user()))->columnSpanFull(),
                         Forms\Components\TextInput::make('billing_initial_amount')->label('Initial client payment (optional)')
                             ->prefix('TZS')->integer()->minValue(0)->maxValue(1000000000000)
-                            ->live(onBlur: true),
+                            ->visible(fn (string $operation): bool => $operation === 'create')->live(onBlur: true),
                         Forms\Components\Select::make('billing_initial_method')->label('Payment method')
                             ->options(['cash' => 'Cash', 'mobile_money' => 'Mobile money', 'bank' => 'Bank transfer', 'other' => 'Other'])
-                            ->visible(fn (Forms\Get $get): bool => (int) $get('billing_initial_amount') > 0)
-                            ->required(fn (Forms\Get $get): bool => (int) $get('billing_initial_amount') > 0),
+                            ->visible(fn (Forms\Get $get, string $operation): bool => $operation === 'create' && (int) $get('billing_initial_amount') > 0)
+                            ->required(fn (Forms\Get $get, string $operation): bool => $operation === 'create' && (int) $get('billing_initial_amount') > 0),
                         Forms\Components\DatePicker::make('billing_initial_date')->label('Payment date')->default(today())->maxDate(today())
-                            ->visible(fn (Forms\Get $get): bool => (int) $get('billing_initial_amount') > 0)
-                            ->required(fn (Forms\Get $get): bool => (int) $get('billing_initial_amount') > 0),
+                            ->visible(fn (Forms\Get $get, string $operation): bool => $operation === 'create' && (int) $get('billing_initial_amount') > 0)
+                            ->required(fn (Forms\Get $get, string $operation): bool => $operation === 'create' && (int) $get('billing_initial_amount') > 0),
                         Forms\Components\TextInput::make('billing_initial_reference')->label('Payment reference')->maxLength(150)
-                            ->visible(fn (Forms\Get $get): bool => (int) $get('billing_initial_amount') > 0),
+                            ->visible(fn (Forms\Get $get, string $operation): bool => $operation === 'create' && (int) $get('billing_initial_amount') > 0),
                     ])
                     ->columns(2),
 
