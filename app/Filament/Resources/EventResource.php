@@ -63,10 +63,7 @@ class EventResource extends Resource
 
     public static function canCreate(): bool
     {
-        return auth()->user()?->hasAnyRole([
-            User::ROLE_SUPER_ADMIN,
-            User::ROLE_EVENT_ADMIN,
-        ]) ?? false;
+        return \App\Services\EventCardBilling::canManage(auth()->user());
     }
 
     public static function canEdit(Model $record): bool
@@ -178,7 +175,7 @@ class EventResource extends Resource
                             ->disabled(fn (): bool => ! (auth()->user()?->isSuperAdmin() ?? false))
                             ->dehydrated()
                             ->required()
-                            ->helperText('Super Admin can assign the event owner. Event Managers automatically own the events they create.'),
+                            ->helperText('Super Admin can assign the event owner. The designated Event Manager can manage the event after creation.'),
 
                         Forms\Components\TextInput::make('title')
                             ->label('Event Name')
@@ -241,23 +238,22 @@ class EventResource extends Resource
                     ->columns(2),
 
                 Forms\Components\Section::make('Card Order & Billing')
-                    ->description('Record the invitation card order for this client. Payments are recorded separately.')
+                    ->description('Required for every new event. Enter the agreed order details; use a zero price for a complimentary order. Initial payment is optional.')
                     ->visible(fn (string $operation): bool => $operation === 'create' && \App\Services\EventCardBilling::canManage(auth()->user()))
                     ->schema([
-                        Forms\Components\Toggle::make('billing_enabled')->label('Record a card order')->default(false)->live()->columnSpanFull(),
-                        ...\App\Support\CardOrderFields::schema('billing_', true),
+                        ...\App\Support\CardOrderFields::schema('billing_'),
                         Forms\Components\TextInput::make('billing_initial_amount')->label('Initial client payment (optional)')
                             ->prefix('TZS')->integer()->minValue(0)->maxValue(1000000000000)
-                            ->visible(fn (Forms\Get $get): bool => (bool) $get('billing_enabled'))->live(onBlur: true),
+                            ->live(onBlur: true),
                         Forms\Components\Select::make('billing_initial_method')->label('Payment method')
                             ->options(['cash' => 'Cash', 'mobile_money' => 'Mobile money', 'bank' => 'Bank transfer', 'other' => 'Other'])
-                            ->visible(fn (Forms\Get $get): bool => $get('billing_enabled') && (int) $get('billing_initial_amount') > 0)
-                            ->required(fn (Forms\Get $get): bool => $get('billing_enabled') && (int) $get('billing_initial_amount') > 0),
+                            ->visible(fn (Forms\Get $get): bool => (int) $get('billing_initial_amount') > 0)
+                            ->required(fn (Forms\Get $get): bool => (int) $get('billing_initial_amount') > 0),
                         Forms\Components\DatePicker::make('billing_initial_date')->label('Payment date')->default(today())->maxDate(today())
-                            ->visible(fn (Forms\Get $get): bool => $get('billing_enabled') && (int) $get('billing_initial_amount') > 0)
-                            ->required(fn (Forms\Get $get): bool => $get('billing_enabled') && (int) $get('billing_initial_amount') > 0),
+                            ->visible(fn (Forms\Get $get): bool => (int) $get('billing_initial_amount') > 0)
+                            ->required(fn (Forms\Get $get): bool => (int) $get('billing_initial_amount') > 0),
                         Forms\Components\TextInput::make('billing_initial_reference')->label('Payment reference')->maxLength(150)
-                            ->visible(fn (Forms\Get $get): bool => $get('billing_enabled') && (int) $get('billing_initial_amount') > 0),
+                            ->visible(fn (Forms\Get $get): bool => (int) $get('billing_initial_amount') > 0),
                     ])
                     ->columns(2),
 
