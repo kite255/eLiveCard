@@ -542,3 +542,63 @@ Route::middleware(['auth', \App\Http\Middleware\RestrictContributionOnly::class]
         ->middleware('throttle:120,1')
         ->name('gate.verify.check-in');
 });
+
+/*
+|--------------------------------------------------------------------------
+| Restricted staff (isolated, opt-in workspace)
+|--------------------------------------------------------------------------
+*/
+Route::prefix('staff')->name('staff.')->controller(\App\Http\Controllers\RestrictedStaffController::class)
+    ->middleware('cache.headers:no_store')->group(function (): void {
+        Route::get('/login', 'login')->name('login');
+        Route::post('/login', 'authenticate')->middleware('throttle:5,1')->name('authenticate');
+        Route::middleware('auth')->group(function (): void {
+            Route::post('/logout', 'logout')->name('logout');
+            Route::get('/', 'home')->name('home');
+            Route::get('/events/{id}', 'event')->whereNumber('id')->name('event');
+            Route::get('/events/{id}/invitees', 'invitees')->whereNumber('id')->name('invitees');
+            Route::get('/events/{id}/edit', 'editEvent')->whereNumber('id')->name('event.edit');
+            Route::post('/events/{id}/edit', 'updateEvent')->whereNumber('id')->name('event.update');
+            Route::get('/events/{id}/invitees/create', 'createInvitee')->whereNumber('id')->name('invitees.create');
+            Route::post('/events/{id}/invitees/create', 'storeInvitee')->whereNumber('id')->name('invitees.store');
+            Route::get('/events/{id}/invitees/edit', 'editInvitees')->whereNumber('id')->name('invitees.edit-list');
+            Route::get('/events/{id}/invitees/{inviteeId}/edit', 'editInvitee')->whereNumber(['id', 'inviteeId'])->name('invitees.edit');
+            Route::post('/events/{id}/invitees/{inviteeId}/edit', 'updateInvitee')->whereNumber(['id', 'inviteeId'])->name('invitees.update');
+            Route::get('/events/{id}/rsvp', 'rsvp')->whereNumber('id')->name('rsvp');
+            Route::get('/events/{id}/report', 'report')->whereNumber('id')->name('report');
+            Route::get('/events/{id}/billing', 'billing')->whereNumber('id')->name('billing');
+            Route::get('/events/{id}/billing/quantity', 'billingQuantity')->whereNumber('id')->name('billing.quantity');
+            Route::get('/events/{id}/billing/pricing', 'billingPricing')->whereNumber('id')->name('billing.pricing');
+            Route::get('/events/{id}/billing/payment', 'payment')->whereNumber('id')->name('billing.payment');
+            Route::post('/events/{id}/billing/payment', 'recordPayment')->whereNumber('id')->name('billing.record');
+            Route::get('/events/{id}/billing/history', 'paymentHistory')->whereNumber('id')->name('billing.history');
+            Route::get('/campaigns/{id}', 'campaign')->whereNumber('id')->name('campaign');
+            Route::get('/campaigns/{id}/contributors', 'contributors')->whereNumber('id')->name('contributors');
+        });
+    });
+
+Route::prefix('admin/restricted-staff')->name('staff.admin.')
+    ->middleware(['auth', 'cache.headers:no_store'])
+    ->controller(\App\Http\Controllers\RestrictedStaffAdminController::class)
+    ->group(function (): void {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'create')->name('create');
+        Route::get('/{id}', 'edit')->whereNumber('id')->name('edit');
+        Route::post('/{id}/grant', 'grant')->whereNumber('id')->name('grant');
+        Route::post('/{id}/revoke', 'revoke')->whereNumber('id')->name('revoke');
+        Route::post('/{id}/status', 'status')->whereNumber('id')->name('status');
+        Route::post('/{id}/profile', 'applyProfile')->whereNumber('id')->name('profile');
+    });
+
+Route::prefix('admin/user-administrators')->name('staff.delegation.')
+    ->middleware(['auth', 'cache.headers:no_store'])
+    ->controller(\App\Http\Controllers\UserAdministratorController::class)
+    ->group(function (): void {
+        Route::post('/{id}/management', 'management')->whereNumber('id')->name('management');
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'create')->name('create');
+        Route::get('/{id}', 'edit')->whereNumber('id')->name('edit');
+        Route::post('/{id}/grant', 'grant')->whereNumber('id')->name('grant');
+        Route::post('/{id}/revoke', 'revoke')->whereNumber('id')->name('revoke');
+        Route::post('/{id}/status', 'status')->whereNumber('id')->name('status');
+    });
