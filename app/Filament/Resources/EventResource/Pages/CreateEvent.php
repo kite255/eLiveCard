@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\EventResource\Pages;
 
 use App\Filament\Resources\EventResource;
-use App\Models\User;
 use App\Services\AuditLogService;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Notifications\Notification;
@@ -15,37 +14,20 @@ class CreateEvent extends CreateRecord
     /**
      * Enforce event ownership before the record is created.
      *
-     * Super Admin:
-     * - May create an event for any eligible active owner selected in the form.
-     *
-     * Event Manager:
-     * - May create an event only for themselves.
-     *
-     * Check-in Officer:
-     * - May not create events.
+     * Only the Super Admin may create the event and its mandatory card order.
+     * An eligible Event Manager may be assigned as the owner.
      */
     protected function mutateFormDataBeforeCreate(array $data): array
     {
-        $user = auth()->user();
-
-        abort_unless(
-            $user?->hasAnyRole([
-                User::ROLE_SUPER_ADMIN,
-                User::ROLE_EVENT_ADMIN,
-            ]),
-            403
-        );
-
-        if ($user->isEventAdmin()) {
-            $data['user_id'] = $user->getKey();
-        }
+        abort_unless(\App\Services\EventCardBilling::canManage(auth()->user()?->fresh()), 403);
 
         return $this->normalizeSmsOverrides($data);
     }
 
     protected function handleRecordCreation(array $data): \Illuminate\Database\Eloquent\Model
     {
-        $enabled = (bool) ($data['billing_enabled'] ?? false);
+        $actor = auth()->user()?->fresh();
+        abort_unless(\App\Services\EventCardBilling::canManage($actor), 403);
         $order = [];
         foreach (['quantity', 'pricing_mode', 'unit_price', 'package_price', 'discount'] as $key) {
             $order[$key] = $data['billing_'.$key] ?? null;
@@ -59,18 +41,27 @@ class CreateEvent extends CreateRecord
             'request_key' => (string) \Illuminate\Support\Str::uuid(),
         ];
         unset($data['billing_enabled'], $data['billing_initial_amount'], $data['billing_initial_method'], $data['billing_initial_date'], $data['billing_initial_reference']);
-        if ($enabled) {
-            abort_unless(\App\Services\EventCardBilling::canManage(auth()->user()), 403);
+        // Always validate the order, including requests with an obsolete billing_enabled=false flag.
+        try {
+            \App\Services\EventCardBilling::amounts($order);
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $errors = [];
+            foreach ($exception->errors() as $key => $messages) {
+                $errors['data.billing_'.$key] = $messages;
+            }
+            throw \Illuminate\Validation\ValidationException::withMessages($errors);
         }
+        \Illuminate\Support\Facades\Validator::make(
+            ['data' => ['billing_initial_amount' => $initial['amount']]],
+            ['data.billing_initial_amount' => ['nullable', 'integer', 'min:0', 'max:1000000000000']],
+        )->validate();
 
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($data, $enabled, $order, $initial) {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($actor, $data, $order, $initial) {
             $event = parent::handleRecordCreation($data);
-            if ($enabled) {
-                $billing = app(\App\Services\EventCardBilling::class);
-                $cardOrder = $billing->saveOrder(auth()->user(), $event, $order, true);
-                if ((int) $initial['amount'] !== 0) {
-                    $billing->recordPayment(auth()->user(), $cardOrder, $initial);
-                }
+            $billing = app(\App\Services\EventCardBilling::class);
+            $cardOrder = $billing->saveOrder($actor, $event, $order, true);
+            if ((int) $initial['amount'] > 0) {
+                $billing->recordPayment($actor, $cardOrder, $initial);
             }
 
             return $event;
