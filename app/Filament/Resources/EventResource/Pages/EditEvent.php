@@ -24,12 +24,6 @@ class EditEvent extends EditRecord
                 ->label('Open Event Workspace')
                 ->icon('heroicon-o-folder-open'),
 
-            Actions\Action::make('cardOrderBilling')
-                ->label('Card Order & Billing')
-                ->icon('heroicon-o-banknotes')
-                ->visible(fn (): bool => \App\Services\EventCardBilling::canManage(auth()->user()))
-                ->url(fn (): string => \App\Filament\Resources\EventCardOrderResource::getUrl('index')),
-
             Actions\DeleteAction::make()
                 ->label('Delete Event')
                 ->successNotificationTitle('eLive Card • Event deleted successfully')
@@ -54,6 +48,61 @@ class EditEvent extends EditRecord
                     );
                 }),
         ];
+    }
+
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        if (\App\Services\EventCardBilling::canManage(auth()->user()?->fresh())) {
+            $order = \App\Models\EventCardOrder::query()->where('event_id', $this->record->id)->first();
+            if ($order) {
+                foreach (['quantity', 'pricing_mode', 'unit_price', 'package_price', 'discount'] as $key) {
+                    $data['billing_'.$key] = $order->{$key};
+                }
+            }
+        }
+
+        return $data;
+    }
+
+    protected function handleRecordUpdate(\Illuminate\Database\Eloquent\Model $record, array $data): \Illuminate\Database\Eloquent\Model
+    {
+        $actor = auth()->user()?->fresh();
+        abort_unless($record instanceof \App\Models\Event && $actor?->is_active && $actor->canManageEvent($record), 403);
+        $canManageBilling = \App\Services\EventCardBilling::canManage($actor);
+        $orderData = [];
+        foreach (['quantity', 'pricing_mode', 'unit_price', 'package_price', 'discount'] as $key) {
+            if (array_key_exists('billing_'.$key, $data)) {
+                abort_unless($canManageBilling, 403);
+            }
+            $orderData[$key] = $data['billing_'.$key] ?? null;
+            unset($data['billing_'.$key]);
+        }
+        // Payment actions use their own validated form; never accept payment fields in an event update.
+        foreach (array_keys($data) as $key) {
+            if (str_starts_with($key, 'billing_')) {
+                unset($data[$key]);
+            }
+        }
+        if ($canManageBilling) {
+            try {
+                \App\Services\EventCardBilling::amounts($orderData);
+            } catch (\Illuminate\Validation\ValidationException $exception) {
+                $errors = [];
+                foreach ($exception->errors() as $key => $messages) {
+                    $errors['data.billing_'.$key] = $messages;
+                }
+                throw \Illuminate\Validation\ValidationException::withMessages($errors);
+            }
+        }
+
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($actor, $record, $data, $canManageBilling, $orderData) {
+            $event = parent::handleRecordUpdate($record, $data);
+            if ($canManageBilling) {
+                app(\App\Services\EventCardBilling::class)->saveOrder($actor, $event, $orderData);
+            }
+
+            return $event;
+        });
     }
 
     protected function mutateFormDataBeforeSave(array $data): array
